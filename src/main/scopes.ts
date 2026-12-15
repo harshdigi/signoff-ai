@@ -1,6 +1,6 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { execFile } from 'child_process'
+import { runGit } from './git-run'
 import type { Store } from './store'
 import { changeSetAt, diffBase, type SessionBase, listWorktrees, parseNameStatus, reposOf, tryGit, type Change, type ChangeSet } from './workspace'
 
@@ -17,10 +17,7 @@ export type ScopedSet = Omit<ChangeSet, 'files'> & { files: (Change & { reviewed
 export type Scoped = { scope: Scope; groups: ScopedSet[]; outside: string[]; commits: Commit[]; commit: string | null }  // commit: the one shown (Commit scope)
 
 // Async: these run in the main process, which must never block (the window would stall).
-const git = (root: string, args: string[], input?: string): Promise<string> => new Promise((resolve, reject) => {
-  const p = execFile('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }, (e, out) => (e ? reject(e) : resolve(out)))
-  if (input !== undefined) p.stdin?.end(input)
-})
+const git = (root: string, args: string[], input?: string): Promise<string> => runGit(root, args, { input })
 const midnight = (): string => {
   const d = new Date()
   d.setHours(0, 0, 0, 0)

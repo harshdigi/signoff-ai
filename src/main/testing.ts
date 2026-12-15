@@ -1,10 +1,9 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { execFile } from 'child_process'
 import { existsSync, mkdtempSync, readFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { basename, dirname, join } from 'path'
-import { promisify } from 'util'
+import { runGit } from './git-run'
 import { inUserShell, type TerminalManager } from './terminals'
 
 // Test panel (IDE/D16 E): find specs, pick the ones related to a change, run one file or one example
@@ -18,7 +17,6 @@ export type TestRun = {
   started_at: number; finished_at: number | null
 }
 
-const run = promisify(execFile)
 const read = (p: string): string => (existsSync(p) ? readFileSync(p, 'utf8') : '')
 
 export function detectFramework(root: string): Framework | null {
@@ -41,7 +39,7 @@ const SPEC: Record<Framework, RegExp> = {
 
 // Tracked and new (not ignored) files, from git: fast even in large repos.
 export async function listSpecs(root: string, fw: Framework): Promise<string[]> {
-  const { stdout } = await run('git', ['ls-files', '--cached', '--others', '--exclude-standard'], { cwd: root, maxBuffer: 64 * 1024 * 1024 })
+  const stdout = await runGit(root, ['ls-files', '--cached', '--others', '--exclude-standard'])
   return stdout.split('\n').filter((f) => SPEC[fw].test(f) && !f.includes('node_modules/')).sort()
 }
 

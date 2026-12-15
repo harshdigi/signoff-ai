@@ -1,9 +1,8 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { execFile } from 'child_process'
 import { existsSync, readFileSync } from 'fs'
 import { join } from 'path'
-import { promisify } from 'util'
+import { runGit } from './git-run'
 import { detectFramework, listSpecs, relatedSpecs } from './testing'
 import type { Change, ChangeSet } from './workspace'
 import type { Anchor } from './flows'
@@ -20,7 +19,6 @@ export type Impact = {
   flows: { doc: string; line: number; heading: string; anchor: string; touched: boolean }[]
 }
 
-const run = promisify(execFile)
 const MAX_SYMBOLS = 8
 const MAX_REFS = 40
 
@@ -108,7 +106,7 @@ const isSpec = (f: string): boolean => /(^spec\/.*_spec\.rb$)|(\.(test|spec)\.[c
 
 async function grep(root: string, word: string): Promise<Ref[]> {
   try {
-    const { stdout } = await run('git', ['grep', '-n', '-w', '-F', '-I', '--untracked', word], { cwd: root, maxBuffer: 16 * 1024 * 1024 })
+    const stdout = await runGit(root, ['grep', '-n', '-w', '-F', '-I', '--untracked', word], { maxBuffer: 16 * 1024 * 1024 })
     return stdout.split('\n').filter(Boolean).slice(0, 400).map((l) => {
       const m = /^([^:]+):(\d+):(.*)$/.exec(l)!
       return { file: m[1], line: Number(m[2]), text: m[3].trim().slice(0, 160), kind: kindOf(m[1]) }
@@ -125,7 +123,7 @@ export async function impact(set: ChangeSet, change: Change, anchors: Anchor[] =
   const lines = existsSync(disk) ? readFileSync(disk, 'utf8').split('\n') : []
   let diff = ''
   if (change.status === 'untracked') diff = lines.map((l) => '+' + l).join('\n').replace(/^/, `@@ -0,0 +1,${lines.length} @@\n`)
-  else diff = (await run('git', ['diff', '-U0', ref, '--', path], { cwd: root, maxBuffer: 16 * 1024 * 1024 })).stdout
+  else diff = await runGit(root, ['diff', '-U0', ref, '--', path], { maxBuffer: 16 * 1024 * 1024 })
   const h = readHunks(diff)
   const names = new Set<string>([...h.added, ...h.removed])
   for (const at of h.changedNew) for (const n of enclosing(lines, at)) names.add(n)
