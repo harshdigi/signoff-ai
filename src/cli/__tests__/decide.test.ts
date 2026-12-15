@@ -1,7 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { execFileSync, spawnSync } from 'child_process'
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'fs'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { beforeEach, describe, expect, it } from 'vitest'
@@ -9,6 +9,7 @@ import { openStore } from '../../main/store'
 import { answer, postDecision, queueMessage } from '../../shared/board'
 import { saveSettings } from '../../main/settings'
 import { setAutonomy } from '../../shared/autonomy'
+import { GOD_MODE_BRIEF, setGodMode } from '../../shared/project-map'
 
 // Runs the bundled CLI (npm run build:cli first; `npm test` does it) against a throwaway store.
 const CLI = join(__dirname, '../../../out/cli/decide.cjs')
@@ -165,7 +166,34 @@ describe('decide CLI', () => {
     const hookAt = (cwd: string): string => (decide(['hook', 'session-start'], {}, JSON.stringify({ session_id: id, cwd })), JSON.parse(decide([...S, 'register']).out).cwd)
     expect(realpathSync(hookAt(dir))).toBe(realpathSync(sub))
     const other = mkdtempSync(join(tmpdir(), 'other-'))
+    execFileSync('git', ['init', '-q'], { cwd: other })
     expect(realpathSync(hookAt(other))).toBe(realpathSync(other))
+  })
+
+  it('session-start from $HOME or a folder outside git keeps the recorded folder and transcript, gone or not', () => {
+    const home = realpathSync(mkdtempSync(join(tmpdir(), 'home-')))
+    const plain = realpathSync(mkdtempSync(join(tmpdir(), 'plain-')))
+    const wt = join(realpathSync(dir), 'wt')
+    mkdirSync(wt)
+    decide([...S, 'register', '--cwd', wt])
+    const db = openStore(join(dir, 'board.db'))
+    db.prepare('UPDATE sessions SET transcript = ? WHERE id = ?').run('/t/s1.jsonl', 's1')
+    const row = (): unknown => db.prepare('SELECT cwd, transcript FROM sessions WHERE id = ?').get('s1')
+    const start = (cwd: string): unknown => decide(['hook', 'session-start'], { HOME: home }, JSON.stringify({ session_id: 's1', cwd, transcript_path: join(cwd, 'x.jsonl') })).code
+    expect([start(home), row()]).toEqual([0, { cwd: wt, transcript: '/t/s1.jsonl' }])
+    expect([start(plain), row()]).toEqual([0, { cwd: wt, transcript: '/t/s1.jsonl' }])
+    rmSync(wt, { recursive: true })
+    expect([start(home), row()]).toEqual([0, { cwd: wt, transcript: '/t/s1.jsonl' }])
+    db.close()
+  })
+
+  it('session-start in a git folder for a session with no folder yet registers it there, as before', () => {
+    const repo = realpathSync(mkdtempSync(join(tmpdir(), 'repo-')))
+    execFileSync('git', ['init', '-q', '-b', 'KA-3-fix'], { cwd: repo })
+    decide(['hook', 'session-start'], {}, JSON.stringify({ session_id: 'fresh', cwd: repo, transcript_path: '/t/fresh.jsonl' }))
+    const db = openStore(join(dir, 'board.db'))
+    expect(db.prepare('SELECT cwd, branch, ticket, transcript FROM sessions WHERE id = ?').get('fresh')).toEqual({ cwd: repo, branch: 'KA-3-fix', ticket: 'KA-3', transcript: '/t/fresh.jsonl' })
+    db.close()
   })
 
   it('register --parent nests this session under another one, by the start of its id', () => {
@@ -224,6 +252,170 @@ describe('decide CLI', () => {
     expect(decide(['review', '--id', 'R-1']).out).toBe('R-1 [accepted] PR 1\n  overall note: Accepted by claude (Plan first, then run)\n  C1 a.rb: accept')
   })
 
+  it('propose: unlabelled summary points are refused and nothing is posted (SIGNOFF-44-REVIEW/D4)', () => {
+    writeFileSync(join(dir, 'p.diff'), '# a.rb  (new)\n+x\n')
+    writeFileSync(join(dir, 's.md'), 'Why:\n- [verified a.rb:1] adds x\n- probably fine\n  - [inferred] nested is labelled\n')
+    const r = decide([...S, 'propose', '--ticket', 'ABC-1', '--title', 'PR 1', '--patch', 'p.diff', '--summary-file', 's.md'])
+    expect([r.code, r.err]).toEqual([1, 'signoff: each summary point starts with [verified <file:line or test>] or [inferred]; not labelled:\n  - probably fine'])
+    expect(decide(['list']).out).not.toContain('R-1')
+    writeFileSync(join(dir, 's.md'), 'Why:\n- [verified a.rb:1] adds x\n- [inferred] callers are internal\n')
+    expect(decide([...S, 'propose', '--ticket', 'ABC-1', '--title', 'PR 1', '--patch', 'p.diff', '--summary-file', 's.md']).code).toBe(0)
+  })
+
+  it('propose: a sensitive change waits for the user even under Full auto; Claude can mark one too; others still auto-accept (D1, D2)', () => {
+    decide([...S, 'register'])
+    const db = openStore(join(dir, 'board.db'))
+    setAutonomy(db, 's1', { mode: 'full' })
+    db.prepare("UPDATE sessions SET mode = 'auto' WHERE id = 's1'").run()
+    writeFileSync(join(dir, 'm.diff'), '# db/migrate/2026_add_x.rb  (new)\n+add_column :x, :y\n')
+    expect(decide([...S, 'propose', '--ticket', 'ABC-1', '--title', 'Mig', '--patch', 'm.diff', '--assumption', 'table is small']).out)
+      .toBe('R-1\n  C1 db/migrate/2026_add_x.rb\nsensitive (migration): waits for the user')
+    expect(decide(['review', '--id', 'R-1']).out).toBe('R-1 [open] Mig\n  C1 db/migrate/2026_add_x.rb: pending')
+    writeFileSync(join(dir, 'p.diff'), '# app/x.rb  (new)\n+x = 1\n')
+    expect(decide([...S, 'propose', '--ticket', 'ABC-2', '--title', 'Mine', '--patch', 'p.diff', '--sensitive', 'merchant contract: Acme tier']).out)
+      .toBe('R-2\n  C1 app/x.rb\nsensitive (claude): waits for the user')
+    expect(decide([...S, 'propose', '--ticket', 'ABC-3', '--title', 'Plain', '--patch', 'p.diff', '--assumption', 'x is unused']).out)
+      .toBe('R-3\n  C1 app/x.rb\naccepted by claude (Full auto): apply it now, no need to wait')
+    // No checks list any more: sensitive reviews record why, and nothing to tick (the user removed that section).
+    const rows = db.prepare('SELECT id, sensitive, checks FROM reviews ORDER BY id').all() as { id: string; sensitive: string | null; checks: string | null }[]
+    expect(rows.map((r) => [r.id, r.sensitive && JSON.parse(r.sensitive), r.checks])).toEqual([
+      ['R-1', [{ area: 'migration', why: ['db/migrate/2026_add_x.rb'] }], null],
+      ['R-2', [{ area: 'claude', why: ['merchant contract: Acme tier'] }], null],
+      ['R-3', null, null]
+    ])
+  })
+
+  it('propose: with a code graph, lists what else the change affects; a broken graph is said, not fatal (SIGNOFF-46-GRAPH)', () => {
+    const repo = realpathSync(dir)
+    execFileSync('git', ['init', '-q'], { cwd: repo })
+    mkdirSync(join(repo, 'graphify-out'))
+    writeFileSync(join(repo, 'graphify-out', 'graph.json'), JSON.stringify({
+      nodes: [{ id: 'm', label: 'migrate()', source_file: 'db/migrate/x.rb' }, { id: 'svc', label: 'svc.rb', source_file: 'app/svc.rb' }],
+      edges: [{ source: 'svc', target: 'm', relation: 'calls' }]
+    }))
+    const bin = join(repo, 'bin')
+    mkdirSync(bin)
+    writeFileSync(join(bin, 'graphify'), '#!/bin/sh\necho "$@" >> "$GRAPHIFY_LOG"\n[ -n "$GRAPHIFY_FAIL" ] && { echo "graph broke" >&2; exit 1; }\nexit 0\n', { mode: 0o755 })
+    const env = { PATH: `${bin}:${process.env.PATH}`, GRAPHIFY_LOG: join(repo, 'g.log') }
+    decide([...S, 'register', '--cwd', repo], env)
+    writeFileSync(join(repo, 'm.diff'), '# db/migrate/x.rb  (new)\n+add_column :x, :y\n')
+    expect(decide([...S, 'propose', '--ticket', 'ABC-1', '--title', 'Mig', '--patch', 'm.diff'], env).out)
+      .toBe('R-1\n  C1 db/migrate/x.rb\nalso affects 1 file outside the diff (code graph)\nsensitive (migration): waits for the user')
+    expect(readFileSync(join(repo, 'g.log'), 'utf8')).toBe(`update ${repo} --no-cluster\n`)
+    expect(readFileSync(join(repo, '.git', 'info', 'exclude'), 'utf8')).toContain('graphify-out/')
+    const db = openStore(join(dir, 'board.db'))
+    const row = db.prepare("SELECT impact, checks FROM reviews WHERE id = 'R-1'").get() as { impact: string; checks: string | null }
+    expect(JSON.parse(row.impact).files).toEqual([{ file: 'app/svc.rb', via: ['migrate() (calls)'] }])
+    expect(row.checks).toBeNull()
+    const failed = decide([...S, 'propose', '--ticket', 'ABC-2', '--title', 'Mig 2', '--patch', 'm.diff'], { ...env, GRAPHIFY_FAIL: '1' })
+    expect(failed.out.split('\n').slice(0, 3)).toEqual(['R-2', '  C1 db/migrate/x.rb', expect.stringMatching(/^code graph not used: Command failed: .*graphify update/)])
+  })
+
+  it('propose: lists related paths not changed, the other callers of what the diff calls (SIGNOFF-51)', () => {
+    const repo = realpathSync(dir)
+    execFileSync('git', ['init', '-q'], { cwd: repo })
+    mkdirSync(join(repo, 'graphify-out'))
+    writeFileSync(join(repo, 'graphify-out', 'graph.json'), JSON.stringify({
+      nodes: [{ id: 'pay', label: 'charge()', source_file: 'app/pay.rb' }, { id: 'otp', label: 'verify()', source_file: 'app/otp.rb' }, { id: 'refund', label: 'refund()', source_file: 'app/refund.rb' }],
+      edges: [{ source: 'pay', target: 'otp', relation: 'calls' }, { source: 'refund', target: 'otp', relation: 'calls' }]
+    }))
+    const bin = join(repo, 'bin')
+    mkdirSync(bin)
+    writeFileSync(join(bin, 'graphify'), '#!/bin/sh\nexit 0\n', { mode: 0o755 })
+    const env = { PATH: `${bin}:${process.env.PATH}` }
+    decide([...S, 'register', '--cwd', repo], env)
+    writeFileSync(join(repo, 'p.diff'), '# app/pay.rb\n@@ -1 +1 @@\n-a\n+b\n')
+    expect(decide([...S, 'propose', '--ticket', 'ABC-1', '--title', 'Pay', '--patch', 'p.diff'], env).out)
+      .toBe('R-1\n  C1 app/pay.rb\nalso affects 0 files outside the diff (code graph)\nrelated paths not changed: 1 file call what your diff calls; intended? (code graph)')
+    const db = openStore(join(dir, 'board.db'))
+    expect(JSON.parse((db.prepare("SELECT impact FROM reviews WHERE id = 'R-1'").get() as { impact: string }).impact).related).toEqual({ files: [{ file: 'app/refund.rb', via: ['verify()'] }], more: 0 })
+  })
+
+  it('map: add checks the name near the line, then link, prop, trace and show build on the repo map (SIGNOFF-51)', () => {
+    const repo = realpathSync(dir)
+    execFileSync('git', ['init', '-q'], { cwd: repo })
+    mkdirSync(join(repo, 'app'))
+    writeFileSync(join(repo, 'app', 'otp.rb'), 'class OtpService\n  EXPIRES_IN = 5\n  def verify(code)\n  end\nend\n')
+    writeFileSync(join(repo, 'app', 'orders.rb'), 'class OrdersController\nend\n')
+    decide([...S, 'register', '--cwd', repo])
+    expect(decide([...S, 'map', 'add', '--name', 'OtpService', '--kind', 'service', '--file', 'app/otp.rb', '--line', '1', '--about', 'One-time codes']).out).toBe('#1 OtpService: verified (app/otp.rb:1)')
+    expect(decide([...S, 'map', 'add', '--name', 'Mailer', '--kind', 'client', '--file', join(repo, 'app/orders.rb'), '--line', '1']).out).toBe('#2 Mailer: inferred (Mailer is not within 5 lines of app/orders.rb:1)')
+    expect(decide([...S, 'map', 'add', '--name', 'OrdersController', '--kind', 'endpoint', '--file', 'app/orders.rb', '--line', '1', '--module', 'Orders']).out).toBe('#3 OrdersController: verified (app/orders.rb:1)')
+    expect(decide([...S, 'map', 'add', '--name', 'X', '--kind', 'widget', '--file', 'a', '--line', '1'])).toMatchObject({ code: 2, err: 'signoff: --kind is one of endpoint, service, table, job, client, screen, other' })
+    expect(decide([...S, 'map', 'link', '--from', 'OrdersController', '--to', '1', '--label', 'verify']).out).toBe('link 1: OrdersController -> 1 (verify)')
+    expect(decide([...S, 'map', 'prop', '--entity', 'OtpService', '--key', 'expiry', '--label', 'Expires after', '--value', '5', '--options', '3,5,10', '--bind', 'app/otp.rb:2']).out).toBe('expiry = 5 @ app/otp.rb:2')
+    expect(decide([...S, 'map', 'trace', '--title', 'Verify a code', '--step', 'OrdersController :: POST /verify', '--step', 'OtpService :: verify']).out).toBe('trace 1: Verify a code (2 steps, inferred)')
+    expect(decide([...S, 'map', 'trace', '--title', 'Bad', '--step', 'Nobody :: x', '--step', 'OtpService :: y'])).toMatchObject({ code: 1, err: 'signoff: no map entity named Nobody in this repo (signoff map show lists them)' })
+    expect(decide([...S, 'map', 'show']).out).toBe([
+      `Project map of ${repo}: 3 entities, 1 links (inferred = not checked in code)`,
+      'Orders/', '  #3 endpoint OrdersController  app/orders.rb:1', '      -> OtpService (verify)',
+      'app/', '  #1 service OtpService  app/otp.rb:1  One-time codes', '      expiry = 5 @ app/otp.rb:2', '  #2 client Mailer  app/orders.rb:1  [inferred]',
+      'trace Verify a code [inferred]: OrdersController :: POST /verify  >  OtpService :: verify'
+    ].join('\n'))
+    expect(decide([...S, 'map', 'draw'])).toMatchObject({ code: 2, err: 'signoff: signoff map add | link | prop | trace | show' })
+  })
+
+  it('map: a session in a folder that holds several repos uses --repo, and says so when it is missing (SIGNOFF-51)', () => {
+    const parent = realpathSync(dir)
+    const repo = join(parent, 'svc')
+    mkdirSync(join(repo, 'app'), { recursive: true })
+    execFileSync('git', ['init', '-q'], { cwd: repo })
+    writeFileSync(join(repo, 'app', 'otp.rb'), 'class OtpService\nend\n')
+    decide([...S, 'register', '--cwd', parent])
+    expect(decide([...S, 'map', 'show'])).toMatchObject({ code: 1, err: `signoff: not in a git repo: ${parent} (run it inside the repo, or pass --repo <path>)` })
+    expect(decide([...S, 'map', 'show', '--repo', join(parent, 'nope')])).toMatchObject({ code: 1, err: `signoff: not a git repo: ${join(parent, 'nope')}` })
+    expect(decide([...S, 'map', 'add', '--repo', repo, '--name', 'OtpService', '--kind', 'service', '--file', 'app/otp.rb', '--line', '1']).out).toBe('#1 OtpService: verified (app/otp.rb:1)')
+    expect(decide([...S, 'map', 'show', '--repo', repo]).out.split('\n')[0]).toBe(`Project map of ${repo}: 1 entities, 0 links (inferred = not checked in code)`)
+  })
+
+  it('map add --suggested --reason records a candidate; show lists suggestions apart (SIGNOFF-51)', () => {
+    const repo = realpathSync(dir)
+    execFileSync('git', ['init', '-q'], { cwd: repo })
+    mkdirSync(join(repo, 'app'))
+    writeFileSync(join(repo, 'app', 'otp.rb'), 'class OtpService\nend\n')
+    writeFileSync(join(repo, 'app', 'refund.rb'), 'class RefundService\nend\n')
+    decide([...S, 'register', '--cwd', repo])
+    expect(decide([...S, 'map', 'add', '--name', 'OtpService', '--kind', 'service', '--file', 'app/otp.rb', '--line', '1']).out).toBe('#1 OtpService: verified (app/otp.rb:1)')
+    expect(decide([...S, 'map', 'add', '--name', 'RefundService', '--kind', 'service', '--file', 'app/refund.rb', '--line', '1', '--suggested', '--reason', 'also sends codes']).out)
+      .toBe('#2 RefundService: suggested, verified (app/refund.rb:1)')
+    expect(decide([...S, 'map', 'add', '--name', 'X', '--kind', 'service', '--file', 'app/otp.rb', '--line', '1', '--suggested'])).toMatchObject({ code: 2, err: 'signoff: --reason is required' })
+    expect(decide([...S, 'map', 'add', '--name', 'X', '--kind', 'service', '--file', 'app/otp.rb', '--line', '1', '--reason', 'why'])).toMatchObject({ code: 2, err: 'signoff: --reason goes with --suggested' })
+    expect(decide([...S, 'map', 'show']).out).toBe([
+      `Project map of ${repo}: 1 entities, 0 links (inferred = not checked in code)`, 'app/', '  #1 service OtpService  app/otp.rb:1',
+      'Suggested, waiting for the user to accept or dismiss (1):', '  #2 service RefundService  app/refund.rb:1  why: also sends codes'
+    ].join('\n'))
+    const db = openStore(join(dir, 'board.db'))
+    expect(db.prepare('SELECT name, status, reason FROM map_entities ORDER BY id').all()).toEqual([
+      { name: 'OtpService', status: 'accepted', reason: null }, { name: 'RefundService', status: 'suggested', reason: 'also sends codes' }
+    ])
+  })
+
+  it('hook session-start tells a God mode session to keep the map, only while the beta and the session have it on (SIGNOFF-51)', () => {
+    const brief = (): string => JSON.parse(decide(['hook', 'session-start'], {}, JSON.stringify({ session_id: 'g1', cwd: dir })).out).hookSpecificOutput.additionalContext
+    expect(brief()).not.toContain(GOD_MODE_BRIEF)
+    const db = openStore(join(dir, 'board.db'))
+    saveSettings(db, { betaGodMode: true })
+    expect(brief()).toContain(GOD_MODE_BRIEF)
+    setGodMode(db, 'g1', false)
+    expect(brief()).not.toContain(GOD_MODE_BRIEF)
+    db.close()
+  })
+
+  it('signoff graph: only the read-only commands, against this repo\'s graph; says when there is none', () => {
+    expect(decide(['graph', 'extract', '.']).err).toBe('signoff: signoff graph query|explain|path|affected ...   asks the code graph of this repo')
+    execFileSync('git', ['init', '-q'], { cwd: dir })
+    const bin = join(dir, 'bin')
+    mkdirSync(bin)
+    writeFileSync(join(bin, 'graphify'), '#!/bin/sh\necho "ran: $@"\n', { mode: 0o755 })
+    const env = { PATH: `${bin}:${process.env.PATH}` }
+    expect(decide(['graph', 'query', 'refund'], env).err).toBe('signoff: no code graph for this repo yet (the user builds it in Settings → Code graph)')
+    mkdirSync(join(dir, 'graphify-out'))
+    writeFileSync(join(dir, 'graphify-out', 'graph.json'), '{"nodes":[],"edges":[]}')
+    const top = realpathSync(dir)
+    // The update before it runs quietly; only the answer is printed.
+    expect(decide(['graph', 'affected', 'Refund'], env).out).toBe(`ran: affected Refund --graph ${top}/graphify-out/graph.json`)
+  })
+
   it('register for another session never takes this process tty or pid', () => {
     const out = JSON.parse(decide(['--session', 'someone-else', 'register']).out)
     expect([out.tty, out.pid]).toEqual([null, null])
@@ -238,6 +430,22 @@ describe('decide CLI', () => {
       '# Signoff AI session\nRegistered on the board as session s2.\n' +
       'Ticket: ABC-12. Decisions on the board for it (cite them by id; do not re-ask settled ones):\nABC-12/D1 [open] Q?' +
       '\n\nAutonomy: Ask as you go. Nothing is handed to you: every decision and action waits for the user.' } })
+  })
+
+  it('hook session-start leaves a ready mark for this run (the chat types only after it); compact does not', () => {
+    const at = (): unknown => {
+      const db = openStore(join(dir, 'board.db'))
+      const r = db.prepare('SELECT status, at_ms FROM session_activity WHERE session_id = ?').get('s4') as { status: string; at_ms: number } | undefined
+      db.close()
+      return r
+    }
+    const before = Date.now()
+    decide(['hook', 'session-start'], {}, JSON.stringify({ session_id: 's4', cwd: dir, source: 'resume' }))
+    const ready = at() as { status: string; at_ms: number }
+    expect(ready.status).toBe('idle')
+    expect(ready.at_ms).toBeGreaterThanOrEqual(before)
+    decide(['hook', 'session-start'], {}, JSON.stringify({ session_id: 's4', cwd: dir, source: 'compact' }))
+    expect(at()).toEqual(ready)
   })
 
   it('hook session-start without an issue key asks Claude to set one', () => {
@@ -378,6 +586,33 @@ describe('decide CLI', () => {
 
   it('hook failures exit 1, never 2', () => {
     expect(decide(['hook', 'stop'], {}, '{}')).toMatchObject({ code: 1, err: 'signoff hook: hook input has no session_id' })
+  })
+
+  it('hook activity records live status per session; it never fails the turn (exit 0, error on stderr)', () => {
+    openStore(join(dir, 'board.db')).close()
+    const act = (event: string, input: object): { code: number; err: string } => decide(['hook', 'activity', event], {}, JSON.stringify({ session_id: 's1', ...input }))
+    const row = (): unknown => { const db = openStore(join(dir, 'board.db')); const r = db.prepare('SELECT status, detail FROM session_activity').get(); db.close(); return r }
+    expect(act('PreToolUse', { tool_name: 'Bash', tool_input: { command: 'npm test' } })).toMatchObject({ code: 0, err: '' })
+    expect(row()).toEqual({ status: 'working', detail: 'Bash: npm test' })
+    act('Notification', { notification_type: 'permission_prompt', message: 'Claude needs your permission to use Bash' })
+    expect(row()).toEqual({ status: 'waiting', detail: 'permission' })
+    act('Stop', {})
+    expect(row()).toEqual({ status: 'done', detail: null })
+    expect(decide(['hook', 'activity', 'Stop'], {}, '{}')).toEqual({ code: 0, out: '', err: 'signoff hook activity: hook input has no session_id' })
+    expect(decide(['hook', 'activity', 'Stop'], { DECISION_IDE_DB: join(dir, 'missing.db') }, '{"session_id":"s1"}')).toMatchObject({ code: 0, err: expect.stringContaining('signoff hook activity:') })
+  })
+
+  it('the plugin wrapper sends status hooks to the small hook bundle, which writes the same row', () => {
+    openStore(join(dir, 'board.db')).close()
+    const wrapper = join(__dirname, '../../../resources/decision-protocol/bin/signoff')
+    const r = spawnSync(wrapper, ['hook', 'activity', 'UserPromptSubmit'], {
+      encoding: 'utf8', cwd: dir, input: JSON.stringify({ session_id: 's2', prompt: 'hi' }),
+      env: { PATH: process.env.PATH!, DECISION_IDE_DB: join(dir, 'board.db'), DECISION_IDE_CLI: CLI, DECISION_IDE_NODE: process.execPath }
+    })
+    expect({ code: r.status, err: r.stderr }).toEqual({ code: 0, err: '' })
+    const db = openStore(join(dir, 'board.db'))
+    expect(db.prepare('SELECT session_id, status, detail FROM session_activity').all()).toEqual([{ session_id: 's2', status: 'working', detail: null }])
+    db.close()
   })
 
   it('the plugin wrapper runs this CLI with the app-provided node', () => {

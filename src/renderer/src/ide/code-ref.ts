@@ -23,3 +23,8 @@ export function around(text: string, line: number, before = 3, after = 12): { n:
   const to = Math.min(lines.length, line + after)
   return lines.slice(from - 1, to).map((t, i) => ({ n: from + i, text: t }))
 }
+
+// Opens a file at a line in the editor (App listens for open-code).
+export const openCode = (r: { root: string; path: string; line: number }): void => void window.dispatchEvent(new CustomEvent('open-code', { detail: r }))
+// A flow doc (a path in the flow docs folder) opened in a tab from anywhere, like openCode.
+export const openDoc = (doc: string): void => void window.dispatchEvent(new CustomEvent('open-doc', { detail: doc }))

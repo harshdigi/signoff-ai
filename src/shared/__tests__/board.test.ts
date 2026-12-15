@@ -157,7 +157,7 @@ describe('reviews', () => {
   })
 
   it('submit needs every file settled unless accept-all', () => {
-    const r = b.addReview(db, { ticket: 'ABC-1', session: 's', title: 'PR 1', patch: PATCH })
+    const r = b.addReview(db, { ticket: 'ABC-1', session: 's', title: 'PR 1', patch: PATCH, sensitive: [], checks: [], impact: null })
     expect(r).toEqual({ id: 'R-1', changes: [{ id: 'C1', file: 'db/migrate/x_add_vat.rb' }, { id: 'C2', file: 'packs/billing/app/models/invoice.rb' }], replaced: [], kept: [] })
     b.setVerdict(db, 'R-1', 'C1', 'reject', 'use a generator')
     expect(() => b.submitReview(db, 'R-1')).toThrow(/still pending: C2/)
@@ -167,11 +167,11 @@ describe('reviews', () => {
   })
 
   it('a new review replaces the open one for the same session and ticket, keeping accepted unchanged files', () => {
-    b.addReview(db, { ticket: 'ABC-1', session: 's', title: 'PR 1', patch: PATCH })
+    b.addReview(db, { ticket: 'ABC-1', session: 's', title: 'PR 1', patch: PATCH, sensitive: [], checks: [], impact: null })
     b.setVerdict(db, 'R-1', 'C1', 'accept')
     b.setVerdict(db, 'R-1', 'C2', 'accept')
     const changed = PATCH.replace('customer_vat :string', 'customer_vat :text')
-    const r2 = b.addReview(db, { ticket: 'abc-1', session: 's', title: 'PR 1 v2', patch: changed })
+    const r2 = b.addReview(db, { ticket: 'abc-1', session: 's', title: 'PR 1 v2', patch: changed, sensitive: [], checks: [], impact: null })
     expect(r2).toEqual({ id: 'R-2', changes: [{ id: 'C1', file: 'db/migrate/x_add_vat.rb' }, { id: 'C2', file: 'packs/billing/app/models/invoice.rb' }], replaced: ['R-1'], kept: ['C1'] })
     const rows = db.prepare('SELECT id, status, note FROM reviews ORDER BY rowid').all()
     expect(rows).toEqual([{ id: 'R-1', status: 'replaced', note: 'Replaced by R-2' }, { id: 'R-2', status: 'open', note: null }])
@@ -180,11 +180,11 @@ describe('reviews', () => {
     expect(db.prepare("SELECT who, text FROM review_thread WHERE review_id = 'R-2'").all())
       .toEqual([{ who: 'board', text: 'You accepted this in R-1; the diff is unchanged.' }])
     // Another ticket, or another session, is left alone.
-    expect(b.addReview(db, { ticket: 'XYZ-9', session: 's', title: 'other', patch: PATCH }).replaced).toEqual([])
+    expect(b.addReview(db, { ticket: 'XYZ-9', session: 's', title: 'other', patch: PATCH, sensitive: [], checks: [], impact: null }).replaced).toEqual([])
   })
 
   it('dismiss closes an open review and tells its session', () => {
-    b.addReview(db, { ticket: 'ABC-1', session: 's', title: 'PR 1', patch: PATCH })
+    b.addReview(db, { ticket: 'ABC-1', session: 's', title: 'PR 1', patch: PATCH, sensitive: [], checks: [], impact: null })
     expect(b.dismissReview(db, 'R-1')).toBe('s')
     expect(db.prepare("SELECT status, note FROM reviews WHERE id = 'R-1'").get()).toEqual({ status: 'dismissed', note: 'Dismissed on the board' })
     expect(b.popMessages(db, 's').map((m) => m.text)).toEqual(['The user dismissed R-1 ("PR 1"). Do not apply it; stop waiting for it.'])
@@ -192,7 +192,7 @@ describe('reviews', () => {
   })
 
   it('the session that posted a review can withdraw it; others cannot', () => {
-    b.addReview(db, { ticket: 'ABC-1', session: 's', title: 'PR 1', patch: PATCH })
+    b.addReview(db, { ticket: 'ABC-1', session: 's', title: 'PR 1', patch: PATCH, sensitive: [], checks: [], impact: null })
     expect(() => b.withdrawReview(db, 'R-1', 's', ' ')).toThrow('say why it is withdrawn')
     expect(() => b.withdrawReview(db, 'R-1', 'other', 'stale')).toThrow('R-1 was posted by another session; the user can Dismiss it on the board')
     b.withdrawReview(db, 'R-1', 's', 'replaced by R-9')
@@ -201,7 +201,7 @@ describe('reviews', () => {
   })
 
   it('a question on a file and the submitted result reach the session', () => {
-    b.addReview(db, { ticket: 'ABC-1', session: 's', title: 'PR 1', patch: PATCH })
+    b.addReview(db, { ticket: 'ABC-1', session: 's', title: 'PR 1', patch: PATCH, sensitive: [], checks: [], impact: null })
     expect(b.setVerdict(db, 'R-1', 'C1', 'accept')).toBeNull()
     expect(b.popMessages(db, 's')).toEqual([])
     expect(b.setVerdict(db, 'R-1', 'C2', 'question', 'why a new column?')).toBe('s')
@@ -322,7 +322,7 @@ describe('delete a removed session', () => {
     b.setParent(db, 'kid', 'gone')
     b.postDecision(db, { ticket: 'KA-1', number: 'D1', session: 'gone', question: 'Q?', options: ['A', 'B'] })
     b.postDecision(db, { ticket: 'KA-1', number: 'D2', session: 'keep', question: 'Other?', options: ['A', 'B'] })
-    b.addReview(db, { ticket: 'KA-1', session: 'gone', title: 'r', patch: '# a.rb  (new)\n+x\n' })
+    b.addReview(db, { ticket: 'KA-1', session: 'gone', title: 'r', patch: '# a.rb  (new)\n+x\n', sensitive: [], checks: [], impact: null })
     b.queueMessage(db, 'gone', 'hi', 'board')
     db.prepare("INSERT INTO chat_events (session_id, seq, event, created_at) VALUES ('gone', 1, '{}', 't')").run()
     expect(() => b.deleteSession(db, 'gone')).toThrow('only a removed session can be deleted: remove it first')

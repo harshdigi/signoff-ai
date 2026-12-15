@@ -17,17 +17,21 @@ export function registerTerminalIpc(terms: TerminalManager, window: () => Browse
   ipcMain.handle('term:spawn', (_e, opts: SpawnOptions) => {
     if (!ALLOWED.has(opts?.command)) throw new Error(`command not allowed: ${opts?.command}`)
     const cwd = folder() || homedir()
-    if (opts.command !== 'claude') return terms.spawn({ ...opts, cwd: opts.cwd || cwd })
+    if (opts.command !== 'claude') return terms.spawn({ ...opts, cwd: opts.cwd || cwd, closeAfterExit: !!opts.session })
     const claude = launch(cwd)
     const args = [...claude.args, ...(opts.args || [])]
     checkClaudeArgs(args) // the window cannot start claude with a permission-skipping flag
-    return terms.spawn({ ...opts, cwd, args, env: { ...opts.env, ...claude.env } })
+    return terms.spawn({ ...opts, cwd, args, env: { ...opts.env, ...claude.env }, closeAfterExit: !!opts.session })
   })
   ipcMain.on('term:write', (_e, id: string, data: string) => terms.write(id, data))
   ipcMain.on('term:resize', (_e, id: string, cols: number, rows: number) => terms.resize(id, cols, rows))
-  ipcMain.handle('term:replay', (_e, id: string) => terms.replay(id))
+  ipcMain.handle('term:show', (_e, id: string) => terms.show(id))
+  ipcMain.on('term:hide', (_e, id: string) => terms.hide(id))
+  ipcMain.on('term:hideAll', () => terms.hideAll())
   ipcMain.handle('term:list', () => terms.list())
   ipcMain.handle('term:close', (_e, id: string) => terms.close(id))
-  terms.onData((ev) => sendTo(window(), 'term:data', ev))
+  // Only terminals on screen: a hidden one's redraws (Claude's spinner) cost the window nothing.
+  terms.onShownData((ev) => sendTo(window(), 'term:data', ev))
   terms.onExit((ev) => sendTo(window(), 'term:exit', ev))
+  terms.onClose((ev) => sendTo(window(), 'term:closed', ev))
 }

@@ -1,6 +1,6 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { errText, type CatalogItem, type Role, type Workflow } from './types'
 import { flowSteps, readsOnly, recommend, sessionsLine, warnings, type Answers } from './workflow-guide'
 import { SideHead } from './SideHead'
@@ -19,7 +19,7 @@ type Draft = Omit<Workflow, 'builtIn' | 'line'>
 const HOW = [
   'Pick a setup and press ▶. That starts the lead session; give it the task.',
   'The lead proposes a split as a decision: which pieces, and who does each.',
-  'You approve it (and can drop pieces). The app starts one session per piece, up to the cap in Settings.',
+  'You approve it (and can drop pieces). The app starts one session per piece.',
   'Each implementer gets its own branch and worktree, so parallel work never overwrites.',
   'When a piece is done, the reviewer reads the diff. Problems come to you as decisions or reviews.',
   'The lead merges passed pieces into its branch, after asking you. Nothing merges or pushes on its own.'
@@ -28,15 +28,11 @@ const HOW = [
 export default function WorkflowsView({ workflows, reload, trusted, start, routines, run }: Props): React.JSX.Element {
   const [editing, setEditing] = useState<Draft | null>(null)
   const [open, setOpen] = useState<string | null>(null)
-  const [cap, setCap] = useState(3)
   const [err, setErr] = useState<string | null>(null)
-  useEffect(() => {
-    void window.api.settings.get().then((s: { maxChildren: number }) => setCap(s.maxChildren))
-  }, [])
   const remove = (id: string): void => void window.api.workflows.remove(id).then(reload, (e: unknown) => setErr(errText(e)))
   const [panel, setPanel] = useState<'how' | 'pick' | null>(null) // ⓘ how it works, ? which setup
   const newSetup = (): void => setEditing({ id: '', name: '', description: '', team: [{ role: 'implementer', count: 1, does: '' }, { role: 'reviewer', count: 1, does: 'Reads each diff from the implementers and posts findings as a review. Never edits code.', readsOnly: true }], goodFor: [], notFor: [] })
-  if (editing) return <Editor w={editing} cap={cap} done={(saved) => { setEditing(null); if (saved) reload() }} />
+  if (editing) return <Editor w={editing} done={(saved) => { setEditing(null); if (saved) reload() }} />
   return (
     <div className="side-body">
       <SideHead title="TEAMS" hint="Team setups: several sessions on one task, each on its own branch" actions={[
@@ -62,7 +58,7 @@ export default function WorkflowsView({ workflows, reload, trusted, start, routi
               {!w.builtIn && <button className="row-act" title="Delete" onClick={() => remove(w.id)}>×</button>}
             </span>
           </div>
-          {open === w.id && <Details w={w} cap={cap} />}
+          {open === w.id && <Details w={w} />}
         </div>
       ))}
       <div className="side-group">Routines</div>
@@ -77,18 +73,14 @@ export default function WorkflowsView({ workflows, reload, trusted, start, routi
   )
 }
 
-// A setup shown outside the Workflows tab (a session's proposal card), checked against the cap in Settings.
+// A setup shown outside the Workflows tab (a session's proposal card).
 export function SetupPreview({ w }: { w: Pick<Workflow, 'description' | 'team' | 'goodFor' | 'notFor'> }): React.JSX.Element {
-  const [cap, setCap] = useState<number | null>(null)
-  useEffect(() => {
-    void window.api.settings.get().then((s: { maxChildren: number }) => setCap(s.maxChildren))
-  }, [])
-  return cap === null ? <div className="meta">Loading…</div> : <Details w={w} cap={cap} />
+  return <Details w={w} />
 }
 
 // One setup, opened: its purpose, team, flow, when to use it, cost and warnings.
-export function Details({ w, cap }: { w: Pick<Workflow, 'description' | 'team' | 'goodFor' | 'notFor'>; cap: number }): React.JSX.Element {
-  const warn = warnings(w.team, cap)
+export function Details({ w }: { w: Pick<Workflow, 'description' | 'team' | 'goodFor' | 'notFor'> }): React.JSX.Element {
+  const warn = warnings(w.team)
   return (
     <div className="wf-details">
       {w.description && <p>{w.description}</p>}
@@ -131,7 +123,7 @@ function Picker({ workflows, reveal }: { workflows: Workflow[]; reveal: (id: str
   )
 }
 
-function Editor({ w, cap, done }: { w: Draft; cap: number; done: (saved: boolean) => void }): React.JSX.Element {
+function Editor({ w, done }: { w: Draft; done: (saved: boolean) => void }): React.JSX.Element {
   const [f, setF] = useState(w)
   const [err, setErr] = useState<string | null>(null)
   const setRole = (i: number, patch: Partial<Role>): void => setF({ ...f, team: f.team.map((r, j) => (j === i ? { ...r, ...patch } : r)) })
@@ -163,7 +155,7 @@ function Editor({ w, cap, done }: { w: Draft; cap: number; done: (saved: boolean
       <label>Good for (one per line) <textarea value={f.goodFor.join('\n')} placeholder={'e.g. API + frontend + specs for one feature'} onChange={(e) => setF({ ...f, goodFor: list(e.target.value) })} /></label>
       <label>Not for (one per line) <textarea value={f.notFor.join('\n')} placeholder={'e.g. quick fixes'} onChange={(e) => setF({ ...f, notFor: list(e.target.value) })} /></label>
       <div className="side-group">Preview</div>
-      <Details w={{ ...f, goodFor: f.goodFor.filter((x) => x.trim()), notFor: f.notFor.filter((x) => x.trim()) }} cap={cap} />
+      <Details w={{ ...f, goodFor: f.goodFor.filter((x) => x.trim()), notFor: f.notFor.filter((x) => x.trim()) }} />
       <div className="bar"><button className="primary" onClick={save}>Save</button><button onClick={() => done(false)}>Cancel</button></div>
       {err && <div className="err">{err}</div>}
     </div>

@@ -1,13 +1,15 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { Fragment, useEffect, useState } from 'react'
-import { forLater, forProduct, waitingOn, type BoardState } from '../board/types'
+import { activityLine, forLater, forProduct, waitingOn, type BoardState } from '../board/types'
 import { base, errText, itemKey, type CatalogItem, type EditorTab, type Pin } from './types'
 import { SideHead } from './SideHead'
-import { Chev } from './icons'
+import { Chev, Icon } from './icons'
 import { Menu } from './Menu'
+import { inFolder, sessionsHere } from './session-list'
 
-export type View = 'decisions' | 'sessions' | 'search' | 'run' | 'mcps' | 'workflows' | 'skills' | 'background'
+import type { View } from './simple-layout'
+export type { View }
 
 
 // Open items per session (IDE/D20): click one to go to that session's Decisions tab; "All decisions" opens the overview.
@@ -49,7 +51,6 @@ export function DecisionsSideView({ board, openSession, openAll }: { board: Boar
 
 // Sessions (IDE/D20): tickets, then every Claude session in this folder (and its worktrees), wherever it was started.
 // Sessions started in a Terminal window carry a tag. Each has Rename and Remove; removed ones are hidden, not deleted.
-const inFolder = (cwd: string | null, folder: string | null): boolean => !!cwd && !!folder && (cwd === folder || cwd.startsWith(folder + '/'))
 // Where a session runs, when that is not the open folder itself: "api-service". Claude Code loads MCPs and
 // settings from that folder, so it can differ from a session started here.
 const subfolder = (cwd: string | null, folder: string | null): string | null => (cwd && folder && cwd !== folder && cwd.startsWith(folder + '/') ? cwd.slice(folder.length + 1) : null)
@@ -58,7 +59,7 @@ export function SessionsView({ board, folder, current, openSession, newSession, 
   board: BoardState; folder: string | null; current: string | null; openSession: (id: string) => void; newSession: () => void; resume: () => void; openTab: (t: EditorTab) => void
 }): React.JSX.Element {
   const [showRemoved, setShowRemoved] = useState(false)
-  const here = board.sessions.filter((s) => inFolder(s.cwd, folder) && !s.archived)
+  const here = sessionsHere(board.sessions, folder)
   const removed = board.sessions.filter((s) => s.archived && inFolder(s.cwd, folder))
   const open = (sid: string): number => waitingOn(board, sid)
   const removeIt = (id: string): void => {
@@ -117,6 +118,19 @@ export function SessionsView({ board, folder, current, openSession, newSession, 
   const tickets = board.tickets.filter((t) => t.folder === folder && !t.closed_at)
   const closed = board.tickets.filter((t) => t.folder === folder && t.closed_at)
   const plans = new Map(tickets.filter((t) => t.plan_session).map((t) => [t.plan_session!, { key: t.key, done: t.subtasks.filter((x) => x.status === 'done').length, total: t.subtasks.length }]))
+  // Its worktree can be added again from its parent's folder (main checks that folder is a git repo).
+  const restorable = (s: (typeof here)[number]): boolean => {
+    const parent = board.sessions.find((x) => x.id === s.parent_id)
+    return s.folderMissing && !!s.branch && !!parent?.cwd && !parent.folderMissing
+  }
+  // Row +: start a chat under this session, unfold it so the new row shows, and open the new chat.
+  const addChild = (parent: string): void => {
+    setMoveErr(null)
+    window.api.chat.createChild(parent).then((id) => {
+      setFolded((f) => { const n = new Set(f); n.delete(parent); return n })
+      openSession(id)
+    }, (e: unknown) => setMoveErr(errText(e)))
+  }
   const tree = (s: (typeof here)[number], depth: number): React.JSX.Element => {
     const children = grouped ? kids(s.id) : []
     const shut = folded.has(s.id)
@@ -132,7 +146,7 @@ export function SessionsView({ board, folder, current, openSession, newSession, 
           {children.length > 0
             ? <button className="row-act fold" title={shut ? `Show ${children.length}` : 'Collapse'} onClick={fold}><Chev open={!shut} /></button>
             : grouped ? <span className="fold-gap" /> : null /* same slot on every row, so names line up */}
-          <SessionRow s={s} label={s.title || s.ticket || s.id.slice(0, 8)} where={place(s.cwd)} active={current === s.id} count={open(s.id)} onOpen={() => openSession(s.id)} onRemove={() => removeIt(s.id)}
+          <SessionRow s={s} label={s.title || s.ticket || s.id.slice(0, 8)} where={place(s.cwd)} restorable={restorable(s)} active={current === s.id} count={open(s.id)} onOpen={() => openSession(s.id)} onRemove={() => removeIt(s.id)} onAddChild={() => addChild(s.id)}
             plan={plans.get(s.id)} openTicket={(key) => openTab({ kind: 'ticket', id: key })} showKey={!grouped || byId.get(s.parent_id ?? '')?.ticket !== s.ticket}
             moveTo={{ options: parentsFor(s.id).map((x) => ({ id: x.id, name: nameOf(x) })), nested: !!s.parent_id, move: (p) => move(s.id, p) }} />
           {shut && <span className="kids" title={`${children.length} session${children.length === 1 ? '' : 's'} under this one (folded)`}>{children.length}</span>}
@@ -148,7 +162,7 @@ export function SessionsView({ board, folder, current, openSession, newSession, 
           ? { icon: 'list', title: 'Show every session on its own line', onClick: () => setView('flat') }
           : { icon: 'tree', title: 'Group team members and subtask sessions under the session that started them', onClick: () => setView('grouped') },
         { icon: 'clock', title: 'History: resume a conversation Claude Code saved for this folder (like claude --resume)', onClick: resume },
-        { icon: 'plus', title: 'New session', onClick: newSession }
+        { icon: 'plus', title: 'New session', onClick: newSession, tour: 'new-session' }
       ]} />
       {/* A ticket from Start ticket whose plan session is not in the list (removed, or another folder's): still reachable. */}
       {tickets.filter((t) => !t.plan_session || !ids.has(t.plan_session)).map((t) => (
@@ -199,16 +213,58 @@ function Confirmed({ label, ask, run }: { label: string; ask: string; run: () =>
   )
 }
 
+// A session whose folder is gone cannot start. Restore adds its worktree again (asks first: it runs git);
+// Pick folder moves it to another folder, as signoff register --cwd does.
+function FolderFix({ s, restorable, onError }: { s: BoardState['sessions'][number]; restorable: boolean; onError: (e: string | null) => void }): React.JSX.Element {
+  const [sure, setSure] = useState(false)
+  const act = (p: Promise<unknown>): void => { onError(null); p.catch((e: unknown) => onError(errText(e))) }
+  if (sure) return (
+    <span className="row-confirm" onClick={(e) => e.stopPropagation()} title={`git worktree add ${s.cwd} ${s.branch}`}>
+      <button className="row-act" onClick={() => { setSure(false); act(window.api.sessions.restoreFolder(s.id)) }}>Restore</button>
+      <button className="row-act" onClick={() => setSure(false)}>Keep</button>
+    </span>
+  )
+  return (
+    <>
+      {restorable && <button className="row-act plan" title={`Add the worktree again at ${s.cwd} on ${s.branch}`} onClick={(e) => { e.stopPropagation(); setSure(true) }}>Restore</button>}
+      <button className="row-act plan" title={`${s.cwd} is gone. Move this session to another folder`} onClick={(e) => { e.stopPropagation(); act(window.api.sessions.pickFolder(s.id)) }}>Pick folder</button>
+    </>
+  )
+}
+
+// Re-renders a waiting row so its "waiting 3 min" stays current. Only while it waits; minutes need no faster tick.
+const WAIT_TICK_MS = 30_000
+function useWaitClock(waiting: boolean): number {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    if (!waiting) return
+    const t = setInterval(() => setNow(Date.now()), WAIT_TICK_MS)
+    return () => clearInterval(t)
+  }, [waiting])
+  return now
+}
+
 // One row: click to open; ✎ renames in place (Enter saves, Esc cancels); × asks once, then removes.
 // plan: this session plans a ticket (Start ticket): its subtasks' progress, and a link to the ticket's page.
-export function SessionRow({ s, label, where, active, count, onOpen, onRemove, plan, openTicket, showKey = true, moveTo }: {
-  s: BoardState['sessions'][number]; label: string; where: string | null; active: boolean; count: number; onOpen: () => void; onRemove: () => void
+export function SessionRow({ s, label, where, restorable, active, count, onOpen, onRemove, onAddChild, plan, openTicket, showKey = true, moveTo }: {
+  s: BoardState['sessions'][number]; label: string; where: string | null; restorable: boolean; active: boolean; count: number; onOpen: () => void; onRemove: () => void
   plan?: { key: string; done: number; total: number }; openTicket?: (key: string) => void
   showKey?: boolean // false under a parent on the same ticket: the key is already shown there
   moveTo?: { options: { id: string; name: string }[]; nested: boolean; move: (parent: string | null) => void } // "Move under…"
+  onAddChild?: () => void // + : a new chat nested under this session
 }): React.JSX.Element {
+  // Live status from the hooks: the dot follows it, and its line leads the grey line. Waiting time ticks each WAIT_TICK_MS.
+  const now = useWaitClock(s.activity?.status === 'waiting')
+  const live = activityLine(s.activity, now)
+  // The watchdog found it crashed or stuck: Resume starts it again with --resume (a stuck one is stopped first).
+  const broken = s.activity?.status === 'crashed' || s.activity?.status === 'stuck'
+  const [rowErr, setRowErr] = useState<string | null>(null)
+  const resume = (): void => {
+    setRowErr(null)
+    window.api.chat.restart(s.id).catch((e: unknown) => setRowErr(errText(e)))
+  }
   // The issue key (from Start ticket, its branch, or a ticket link in its first message), the folder, the team role.
-  const meta = [showKey && s.ticket && !label.startsWith(s.ticket) ? s.ticket : null, where, s.role && s.role !== label ? s.role : null].filter((x): x is string => !!x)
+  const meta = [rowErr, s.folderMissing ? 'Folder missing' : null, live,showKey && s.ticket && !label.startsWith(s.ticket) ? s.ticket : null, where, s.role && s.role !== label ? s.role : null].filter((x): x is string => !!x)
   const [editing, setEditing] = useState(false)
   const [name, setName] = useState(label)
   const [confirm, setConfirm] = useState(false)
@@ -223,14 +279,16 @@ export function SessionRow({ s, label, where, active, count, onOpen, onRemove, p
     </div>
   )
   return (
-    <div className={'side-item session-row' + (active ? ' on' : '')} onClick={onOpen} title={s.description || ''}>
-      <span className={'state-dot ' + s.state} />
+    <div className={'side-item session-row' + (active ? ' on' : '')} onClick={onOpen} title={s.description || ''} data-tour={active ? 'active-session' : undefined}>
+      <span className={'state-dot ' + (s.activity?.status ?? s.state)} />
       {/* Two quiet lines: the name, then one grey line with the issue key, where it runs and its team role. */}
       <span className="sess-text">
         <span className="name">{label}</span>
         {meta.length > 0 && <span className="sess-meta" title={where ? `Runs in ${s.cwd}: its MCPs and settings come from there` : undefined}>{meta.join(' · ')}</span>}
       </span>
       {s.via !== 'chat' && <span className="sess-term" title={s.tmux ? 'Started in a Terminal window; shared, so you can use it here too' : 'Started in a Terminal window without the shared wrapper; the app can only leave it messages'}>›_</span>}
+      {s.folderMissing && <FolderFix s={s} restorable={restorable} onError={setRowErr} />}
+      {broken && !s.folderMissing && <button className="row-act plan" title={s.activity?.detail ?? 'Start it again; the conversation is saved'} onClick={(e) => { e.stopPropagation(); resume() }}>Resume</button>}
       {plan && <button className="row-act plan" title={`${plan.key}: ${plan.done} of ${plan.total} subtasks done. Open the ticket`} onClick={(e) => { e.stopPropagation(); openTicket?.(plan.key) }}>{plan.done}/{plan.total}</button>}
       {count > 0 && <span className="count">{count}</span>}
       {confirm ? (
@@ -240,6 +298,7 @@ export function SessionRow({ s, label, where, active, count, onOpen, onRemove, p
         </span>
       ) : (
         <span className="row-acts" onClick={(e) => e.stopPropagation()}>
+          {onAddChild && !s.folderMissing && <button className="row-act" title="New session under this one (same folder and ticket)" onClick={onAddChild}><Icon name="plus" /></button>}
           <button className="row-act" title="Rename" onClick={() => { setName(label); setEditing(true) }}>✎</button>
           {moveTo && (moveTo.options.length > 0 || moveTo.nested) && (
             <Menu className="more-wrap" align="right" trigger={({ toggle }) => <button className="row-act" title={moveTo.nested ? 'Move to the top level, or under another session' : 'Move under another session'} onClick={toggle}>⤷</button>}>
@@ -256,7 +315,7 @@ export function SessionRow({ s, label, where, active, count, onOpen, onRemove, p
   )
 }
 
-type Nearby = { on: boolean; dirs: string[]; skipped: { dir: string; sameAs: string }[] }
+type Nearby = { on: boolean; dirs: string[]; skipped: { dir: string; sameAs: string }[]; untrusted: string[] }
 
 export function SkillsView({ catalog, run, pins, togglePin, created }: {
   catalog: CatalogItem[]; run: (c: CatalogItem) => void; pins: Pin[]; togglePin: (c: CatalogItem) => void; created: () => void
@@ -281,6 +340,12 @@ export function SkillsView({ catalog, run, pins, togglePin, created }: {
           <summary>{nearby.on ? `Skills from ${nearby.dirs.length} nearby folder${nearby.dirs.length === 1 ? '' : 's'} load in every Claude session` : 'Nearby folder skills are off (Settings)'}</summary>
           {nearby.on && nearby.dirs.map((d) => <div key={d} className="ref" title={d}>+ {d.replace(/^\/Users\/[^/]+/, '~')}</div>)}
           {nearby.on && nearby.skipped.map((s) => <div key={s.dir} className="ref meta" title={`Same skills as ${s.sameAs}`}>skipped {s.dir.replace(/^\/Users\/[^/]+/, '~')} (same as {base(s.sameAs)})</div>)}
+          {nearby.on && nearby.untrusted.length > 0 && (
+            <details className="ref meta" title="Adding a folder Claude Code has not trusted would stop every session at start. Start Claude in that folder once and trust it there to include it.">
+              <summary>{nearby.untrusted.length} not trusted yet, left out</summary>
+              {nearby.untrusted.map((d) => <div key={d}>{d.replace(/^\/Users\/[^/]+/, '~')}</div>)}
+            </details>
+          )}
         </details>
       )}
       {catalog.length === 0 && <div className="side-empty">No skills found in ~/.claude, this folder's .claude, or enabled plugins.</div>}

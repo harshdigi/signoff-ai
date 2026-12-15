@@ -10,8 +10,8 @@ import { modeLabel, type Autonomy, type Catalog, type Choice } from './autonomy-
 // and told to the session at once. The default for new sessions is in Settings.
 type Info = Catalog & { autonomy: Autonomy; claudeMode: string | null }
 
-// place: where the panel opens from its icon (down from the session tab bar).
-export default function AutonomyPanel({ session, place = 'down' }: { session: string | null; place?: 'up' | 'down' }): React.JSX.Element {
+// place: where the panel opens from its icon (down from the session tab bar); inline: in the page's flow (Simple's ⋯ menu).
+export default function AutonomyPanel({ session, place = 'down' }: { session: string | null; place?: 'up' | 'down' | 'inline' }): React.JSX.Element {
   const [info, setInfo] = useState<Info | null>(null)
   const [open, setOpen] = useState(false)
   const [err, setErr] = useState<string | null>(null)

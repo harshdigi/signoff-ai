@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { existsSync, readdirSync, readFileSync, statSync } from 'fs'
 import { basename, dirname, join, relative, resolve } from 'path'
+import { matchScore } from '../shared/search-score'
 
 // Flow docs (IDE/D16 G): Markdown docs whose claims carry `path:line` anchors into the code, like Claude Docs.
 // The app reads a folder of them (Settings) and answers: which docs cover this file, which docs a change touches,
@@ -36,9 +37,10 @@ export function parseAnchors(doc: string, text: string): Anchor[] {
 }
 
 // Re-read only when a doc changed (cheap mtime check).
+// stamp: the docs' paths and times (changes when any doc does).
 const cache = new Map<string, { stamp: string; anchors: Anchor[]; docs: string[] }>()
-export function indexDocs(dir: string): { anchors: Anchor[]; docs: string[] } {
-  if (!dir || !existsSync(dir)) return { anchors: [], docs: [] }
+export function indexDocs(dir: string): { anchors: Anchor[]; docs: string[]; stamp: string } {
+  if (!dir || !existsSync(dir)) return { anchors: [], docs: [], stamp: '' }
   const files = walk(dir)
   const stamp = files.map((f) => `${f}:${statSync(f).mtimeMs}`).join('|')
   const hit = cache.get(dir)
@@ -48,6 +50,69 @@ export function indexDocs(dir: string): { anchors: Anchor[]; docs: string[] } {
   const v = { stamp, anchors, docs }
   cache.set(dir, v)
   return v
+}
+
+// Each doc cut at its headings (text before the first heading: heading ''). Re-read only when a doc changed.
+export type DocSection = { doc: string; heading: string; line: number; lines: string[] }
+const sectionCache = new Map<string, { stamp: string; sections: DocSection[] }>()
+export function docSections(dir: string): DocSection[] {
+  const { docs, stamp } = indexDocs(dir)
+  const hit = sectionCache.get(dir)
+  if (hit && hit.stamp === stamp) return hit.sections
+  const sections: DocSection[] = []
+  for (const doc of docs) {
+    let cur: DocSection = { doc, heading: '', line: 1, lines: [] }
+    sections.push(cur)
+    readFileSync(join(dir, doc), 'utf8').split('\n').forEach((line, i) => {
+      const h = /^#{1,6}\s+(.*)$/.exec(line)
+      if (h) { cur = { doc, heading: h[1].trim(), line: i + 1, lines: [] }; sections.push(cur) } else cur.lines.push(line)
+    })
+  }
+  sectionCache.set(dir, { stamp, sections })
+  return sections
+}
+// Docs whose heading, or one line, holds every word (case ignored); heading matches first. anchors: the section's.
+export type DocHit = { doc: string; heading: string; line: number; text: string; anchors: Anchor[] }
+export const DOC_HITS = 20
+export function searchDocs(dir: string, words: string[]): DocHit[] {
+  const ws = words.map((w) => w.toLowerCase()).filter(Boolean)
+  if (!ws.length) return []
+  const all = (t: string): boolean => ws.every((w) => t.toLowerCase().includes(w))
+  const { anchors } = indexDocs(dir)
+  const heads: DocHit[] = []
+  const lines: DocHit[] = []
+  for (const sec of docSections(dir)) {
+    const own = anchors.filter((a) => a.doc === sec.doc && a.heading === sec.heading)
+    if (sec.heading && all(sec.heading)) { heads.push({ doc: sec.doc, heading: sec.heading, line: sec.line, text: sec.heading, anchors: own }); continue }
+    const k = sec.lines.findIndex(all)
+    if (k >= 0) lines.push({ doc: sec.doc, heading: sec.heading, line: sec.line + k + (sec.heading ? 1 : 0), text: sec.lines[k].trim().slice(0, 160), anchors: own })
+  }
+  return [...heads, ...lines].slice(0, DOC_HITS)
+}
+// Ask Claude's doc input (Map β search): sections naming the question's terms, best first, cut to a budget.
+// - Score: each term a word in the heading counts 3, in the body 1.
+export type DocExcerpt = { doc: string; heading: string; line: number; text: string; anchors: Anchor[] }
+export const ASK_DOC_SECTIONS = 8
+export const ASK_DOC_SECTION_CHARS = 2_000
+export const ASK_DOC_BUDGET = 10_000
+export function docSectionsFor(dir: string, terms: string[]): DocExcerpt[] {
+  if (!terms.length) return []
+  const { anchors } = indexDocs(dir)
+  const ranked = docSections(dir).map((sec) => {
+    const body = sec.lines.join('\n')
+    const score = terms.reduce((n, t) => n + (matchScore(sec.heading, t) >= 60 ? 3 : 0) + (matchScore(body, t) >= 60 ? 1 : 0), 0)
+    return { sec, body, score }
+  }).filter((x) => x.score > 0).sort((a, b) => b.score - a.score)
+  const out: DocExcerpt[] = []
+  let used = 0
+  for (const { sec, body } of ranked) {
+    if (out.length >= ASK_DOC_SECTIONS) break
+    const text = body.replace(/\n{3,}/g, '\n\n').trim().slice(0, ASK_DOC_SECTION_CHARS)
+    if (used + text.length > ASK_DOC_BUDGET) continue
+    used += text.length
+    out.push({ doc: sec.doc, heading: sec.heading, line: sec.line, text, anchors: anchors.filter((a) => a.doc === sec.doc && a.heading === sec.heading) })
+  }
+  return out
 }
 
 // Anchors on this file. Known limit: a doc folder covering several repos can match the same path in another repo.
@@ -142,15 +207,20 @@ export function reposNear(docsDir: string): string[] {
 export type Broken = { doc: string; docLine: number; anchor: string; problem: 'missing file' | 'line past the end' }
 export type Verified = { checked: number; skipped: number; broken: Broken[] }
 type MetaRepo = { path?: string; prefixes?: string[] }
+export type DocsMeta = { repos?: Record<string, MetaRepo> }
 const home = (p: string): string => (p.startsWith('~/') ? join(process.env.HOME ?? '', p.slice(2)) : p)
 
-export function verifyDocs(dir: string, roots: string[] = reposNear(dir)): Verified {
-  let meta: { repos?: Record<string, MetaRepo> } = {}
+// docs-meta.json of a docs folder. {} when it is missing or not JSON: callers then treat the docs as having no repo prefixes.
+export function readDocsMeta(dir: string): DocsMeta {
   try {
-    meta = JSON.parse(readFileSync(join(dir, 'docs-meta.json'), 'utf8'))
+    return JSON.parse(readFileSync(join(dir, 'docs-meta.json'), 'utf8')) as DocsMeta
   } catch {
-    meta = {} // no docs-meta.json (or not JSON): check against the repos next to the folder
+    return {}
   }
+}
+
+export function verifyDocs(dir: string, roots: string[] = reposNear(dir)): Verified {
+  const meta = readDocsMeta(dir) // {}: check against the repos next to the folder
   const scoped = Object.values(meta.repos ?? {}).filter((r): r is Required<MetaRepo> => !!r.path && !!r.prefixes?.length)
   const out: Verified = { checked: 0, skipped: 0, broken: [] }
   for (const a of indexDocs(dir).anchors) {

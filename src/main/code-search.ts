@@ -4,6 +4,7 @@ import { spawn } from 'child_process'
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'fs'
 import { join, sep } from 'path'
 import { createInterface } from 'readline'
+import { findOnPath } from './headless'
 import { tryGit } from './workspace'
 
 // Code search (Search tab): file names and file contents in the git repos of the open folder.
@@ -31,10 +32,11 @@ export async function reposIn(folder: string): Promise<string[]> {
 // "*.rb, app/" -> git pathspecs. Empty means the whole repo.
 const pathspecs = (include?: string): string[] => (include ?? '').split(',').map((s) => s.trim()).filter(Boolean)
 
-// Lines a git command prints, stopping it once `max` are read. Exit code 1 (no match) is not an error.
-function gitLines(root: string, args: string[], max: number): Promise<{ lines: string[]; truncated: boolean }> {
+// Lines a command prints, stopping it once `max` are read. Exit code 1 (no match) is not an error.
+const gitLines = (root: string, args: string[], max: number): Promise<{ lines: string[]; truncated: boolean }> => commandLines('git', root, args, max)
+function commandLines(program: string, root: string, args: string[], max: number): Promise<{ lines: string[]; truncated: boolean }> {
   return new Promise((resolve, reject) => {
-    const p = spawn('git', args, { cwd: root })
+    const p = spawn(program, args, { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] })
     const lines: string[] = []
     let truncated = false
     let err = ''
@@ -44,7 +46,7 @@ function gitLines(root: string, args: string[], max: number): Promise<{ lines: s
       else if (!truncated) { truncated = true; p.kill() }
     })
     p.on('error', reject)
-    p.on('close', (code) => (truncated || code === 0 || code === 1 ? resolve({ lines, truncated }) : reject(new Error(`git ${args[0]} in ${root}: ${err.trim() || `exit ${code}`}`))))
+    p.on('close', (code) => (truncated || code === 0 || code === 1 ? resolve({ lines, truncated }) : reject(new Error(`${program} ${args[0]} in ${root}: ${err.trim() || `exit ${code}`}`))))
   })
 }
 
@@ -78,6 +80,27 @@ export async function grep(folder: string, o: CodeQuery): Promise<Found<LineHit>
   }))
   const hits = per.flatMap((p) => p.hits)
   return { hits: hits.slice(0, MAX_LINES), truncated: hits.length > MAX_LINES || per.some((p) => p.truncated) }
+}
+
+// ---- Ask Claude's code search (Map β search) -----------------------------------------------------------------------
+// Lines matching any of the patterns (regex, case ignored) in one checkout, tests and vendored code left out.
+// - ripgrep when it is installed; else git grep over tracked files only (--untracked took minutes on a large repo).
+export type AskGrep = { tool: 'rg' | 'git grep'; hits: { path: string; line: number; text: string }[]; truncated: boolean }
+export const ASK_EXCLUDED_DIRS = ['spec', 'specs', 'test', 'tests', '__tests__', 'api-tests', 'features', 'e2e', 'fixtures', 'factories', 'vendor', 'node_modules', 'log', 'tmp', 'coverage', '.*']
+const ASK_EXCLUDED_FILES = ['*_spec.rb', '*_test.rb', '*.test.*', '*.spec.*', '*.min.js', '*.lock', '*.md']
+const ASK_PER_FILE = 30 // matching lines read per file
+const ASK_MAX_LINES = 5000 // matching lines read in all
+export async function grepForAsk(root: string, patterns: string[], rg = findOnPath('rg')): Promise<AskGrep> {
+  if (!patterns.length) return { tool: rg ? 'rg' : 'git grep', hits: [], truncated: false }
+  const each = patterns.flatMap((p) => ['-e', p])
+  const { lines, truncated } = rg
+    ? await commandLines(rg, root, ['-n', '-i', '--no-heading', '--no-messages', '--color', 'never', '--max-count', String(ASK_PER_FILE), '--max-filesize', '1M',
+      ...[...ASK_EXCLUDED_DIRS.map((d) => `!**/${d}/**`), ...ASK_EXCLUDED_FILES.map((f) => `!${f}`)].flatMap((g) => ['-g', g]), ...each, '.'], ASK_MAX_LINES)
+    : await gitLines(root, ['grep', '-n', '-I', '-i', '-P', '--no-color', '--max-count', String(ASK_PER_FILE), ...each, '--', '.',
+      ...ASK_EXCLUDED_DIRS.map((d) => `:(exclude,glob)**/${d}/**`), ...ASK_EXCLUDED_FILES.map((f) => `:(exclude,glob)**/${f}`)], ASK_MAX_LINES)
+  const hits = lines.map((l) => /^(?:\.\/)?(.*?):(\d+):(.*)$/.exec(l)).filter((m): m is RegExpExecArray => !!m)
+    .map((m) => ({ path: m[1], line: Number(m[2]), text: m[3].slice(0, MAX_TEXT) }))
+  return { tool: rg ? 'rg' : 'git grep', hits, truncated }
 }
 
 // Roots a file may be read from: the open folder's repos, plus their worktrees inside the folder (team and subtask

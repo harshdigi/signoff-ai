@@ -9,10 +9,14 @@ import { createPortal } from 'react-dom'
 //   or the page scrolling or resizing under it;
 // - drawn on top of the page (a portal at the button's position), so a row or panel that clips its overflow, such as
 //   a session row, cannot hide it; near the bottom of the window it opens upward.
-export function Menu({ trigger, align = 'left', className = '', children }: {
+// - closeOnPick false: a panel with its own buttons (Map β's ⋯) stays open on a click inside it.
+export function Menu({ trigger, align = 'left', className = '', panelClass = '', closeOnPick = true, children }: {
   trigger: (m: { open: boolean; toggle: () => void }) => ReactNode
   align?: 'left' | 'right'
   className?: string
+  // Extra class on the dropped-down panel itself (className goes on the button's wrapper).
+  panelClass?: string
+  closeOnPick?: boolean
   children: ReactNode
 }): React.JSX.Element {
   const [at, setAt] = useState<CSSProperties | null>(null)
@@ -24,7 +28,8 @@ export function Menu({ trigger, align = 'left', className = '', children }: {
     const close = (): void => setAt(null)
     const inside = (t: EventTarget | null): boolean => !!t && (!!box?.contains(t as Node) || !!drop.current?.contains(t as Node))
     const outside = (e: MouseEvent): void => { if (!inside(e.target)) close() }
-    const esc = (e: KeyboardEvent): void => { if (e.key === 'Escape') close() }
+    // Marked handled, so a page's own Escape (Map β deselects) leaves it to the menu.
+    const esc = (e: KeyboardEvent): void => { if (e.key === 'Escape') { e.preventDefault(); close() } }
     const scrolled = (e: Event): void => { if (!drop.current?.contains(e.target as Node)) close() }
     document.addEventListener('mousedown', outside, true)
     document.addEventListener('keydown', esc)
@@ -48,16 +53,17 @@ export function Menu({ trigger, align = 'left', className = '', children }: {
     const above = r.top - 12
     const up = below < 240 && above > below
     const v: CSSProperties = up ? { bottom: window.innerHeight - r.top + 4, top: 'auto', maxHeight: Math.min(above, window.innerHeight * 0.6) } : { top: r.bottom + 4, maxHeight: Math.min(below, window.innerHeight * 0.6) }
-    setAt({ ...v, ...(align === 'right' ? { right: window.innerWidth - r.right } : { left: r.left }) })
+    setAt({ ...v, ...(align === 'right' ? { right: window.innerWidth - r.right, left: 'auto' } : { left: r.left }) })
   }
   const picked = (e: React.MouseEvent): void => {
+    if (!closeOnPick) return
     const row = (e.target as HTMLElement).closest('.dropdown > div')
     if (row && !row.classList.contains('dd-head') && !row.classList.contains('off')) setAt(null)
   }
   return (
     <span ref={setBox} className={className}>
       {trigger({ open, toggle })}
-      {at && createPortal(<div ref={drop} className="dropdown floating" style={at} onClick={picked} onMouseDown={(e) => e.stopPropagation()}>{children}</div>, document.body)}
+      {at && createPortal(<div ref={drop} className={`dropdown floating ${panelClass}`.trim()} style={at} onClick={picked} onMouseDown={(e) => e.stopPropagation()}>{children}</div>, document.body)}
     </span>
   )
 }

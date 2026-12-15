@@ -2,12 +2,11 @@
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { answer, BoardError, postDecision, queueMessage, touchSession } from './board'
 import type { Store } from '../main/store'
-import { getSettings } from '../main/settings'
 import { checkWorkflow, getWorkflow, listWorkflows, readsOnly, saveWorkflow, teamLine, type WorkflowInput } from '../main/workflows'
 
 // Teams (IDE/D22): a session started with a team setup splits its task into child sessions.
 // - The lead proposes the split as a decision (kind 'split'); you approve it, optionally dropping pieces.
-// - The app then starts one session per piece, up to the cap in Settings (maxChildren).
+// - The app then starts one session per piece.
 // - Children report back with `signoff done`, which messages the lead and the reviewers.
 
 export type Piece = { title: string; task: string; role: string }
@@ -55,9 +54,6 @@ export function startPlan(db: Store, decision: string, keep: number[]): { lead: 
   const pieces = keep.map((i) => all[i]).filter(Boolean)
   need(pieces.length, 'keep at least one piece, or answer "Not now"')
   const lead = session(db, d!.session_id)
-  const cap = getSettings(db).maxChildren
-  const running = children(db, lead.id).length
-  need(running + pieces.length <= cap, `that would run ${running + pieces.length} child sessions; the cap is ${cap} (Settings). Drop some pieces or raise the cap.`)
   return { lead, pieces }
 }
 
@@ -116,7 +112,7 @@ export function teamBrief(db: Store, id: string): string[] {
       `## Your team: ${w.name} (${teamLine(w)})`,
       ...w.team.map((r) => `- ${r.role}${r.count === null ? ' (you propose how many)' : ` x${r.count}`}${readsOnly(r) ? ' (reads only)' : ''}: ${r.does}`),
       'You lead. Once the task is clear, propose the split: signoff split --ticket <KEY> --id D<n> --piece "Title :: what to do" (one --piece per piece of work).',
-      `The user approves it and the app starts one session per piece (at most ${getSettings(db).maxChildren} at once). Do not start sessions yourself. Their reports reach you as board messages.`,
+      `The user approves it and the app starts one session per piece. Do not start sessions yourself. Their reports reach you as board messages.`,
       'Roles that edit code work in their own worktrees and branches, cut from yours; reads-only roles work in your folder. When the reviewer passes a piece, merge its branch into yours: merging makes a commit, so ask first (signoff post --action consent). After the merge, remove its worktree: git worktree remove <folder>.'
     ]
   }

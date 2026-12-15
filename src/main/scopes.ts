@@ -1,5 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { statSync } from 'fs'
+import { join } from 'path'
 import { runGit } from './git-run'
 import type { Store } from './store'
 import { changeSetAt, diffBase, type SessionBase, listWorktrees, parseNameStatus, reposOf, tryGit, type Change, type ChangeSet } from './workspace'
@@ -34,6 +36,28 @@ async function commitsOf(root: string, base: string | null): Promise<Commit[]> {
   })
 }
 
+// Files changed in a repo since a time: in its own commits made from then on (base..HEAD), and uncommitted files whose
+// modification time is from then on. Paths are repo-relative.
+async function changedSince(root: string, base: string | null, since: string): Promise<string[]> {
+  const out = new Set<string>()
+  const log = await tryGit(root, ['log', `--since=${since}`, '--format=', '--name-only', ...(base ? [`${base}..HEAD`] : ['HEAD'])])
+  for (const p of (log ?? '').split('\n')) if (p.trim()) out.add(p.trim())
+  const status = (await tryGit(root, ['status', '--porcelain', '-z'])) ?? ''
+  const from = Date.parse(since)
+  const entries = status.split('\0')
+  for (let i = 0; i < entries.length; i++) {
+    const p = entries[i].slice(3)
+    if (/^[RC]/.test(entries[i])) i++ // a rename or copy is followed by its old path, which has no status
+    if (!p) continue
+    try {
+      if (statSync(join(root, p)).mtimeMs >= from) out.add(p)
+    } catch {
+      out.add(p) // deleted since: a removal also counts as a change in that window
+    }
+  }
+  return [...out]
+}
+
 // What each file's content is now (or at the commit), as git blob hashes; compared with what was marked reviewed.
 async function withReviewed(db: Store, set: ChangeSet): Promise<ScopedSet> {
   const live = set.files.filter((f) => f.status !== 'deleted')
@@ -57,9 +81,10 @@ async function withReviewed(db: Store, set: ChangeSet): Promise<ScopedSet> {
 // own: the repo or worktree the session runs in, and whether that worktree is the session's alone (a team member or
 // subtask session). Its repo is always looked at, even when the transcript shows no edits (changes made through Bash
 // or scripts leave no Edit call); in its own worktree, everything on the branch is the session's work.
-// shellRoots: repos the session changed through shell commands (SIGNOFF-19/D1); their whole branch counts as its work,
-// since which files the commands touched is not known.
-export async function scoped(db: Store, o: { folder: string; sessionFiles: string[] | null; scope: Scope; commit?: string | null; sessionBase: (root: string) => SessionBase | null; own?: { root: string; whole: boolean } | null; shellRoots?: string[] }): Promise<Scoped> {
+// shellRoots: repos the session changed through shell commands (SIGNOFF-19/D1). Which files the commands touched is not
+// known, so in the session scope such a repo shows what changed there since the session began (since, SIGNOFF-50):
+// files in commits made from then on, and uncommitted files modified from then on. Without since, its whole branch.
+export async function scoped(db: Store, o: { folder: string; sessionFiles: string[] | null; scope: Scope; commit?: string | null; sessionBase: (root: string) => SessionBase | null; own?: { root: string; whole: boolean } | null; shellRoots?: string[]; since?: string | null }): Promise<Scoped> {
   const { byRoot, outside } = o.sessionFiles ? await reposOf(o.sessionFiles) : { byRoot: new Map<string, Set<string>>(), outside: [] }
   if (o.own && !byRoot.has(o.own.root)) byRoot.set(o.own.root, new Set())
   const shell = new Set(o.shellRoots ?? [])
@@ -85,7 +110,14 @@ export async function scoped(db: Store, o: { folder: string; sessionFiles: strin
     if (o.scope === 'ticket') set = await onBranch()
     else if (o.scope === 'session') {
       const all = await onBranch()
-      set = (o.own?.whole && root === o.own.root) || (shell.has(root) && !rels.size) ? all : { ...all, files: all.files.filter((f) => rels.has(f.path)) }
+      if (o.own?.whole && root === o.own.root) set = all
+      else if (shell.has(root) && !o.since && !rels.size) set = all
+      else {
+        // The session's files: those it edited, plus (a repo it changed through the shell) those changed since it began.
+        const mine = new Set(rels)
+        if (shell.has(root) && o.since) for (const p of await changedSince(root, mergeBase, o.since)) mine.add(p)
+        set = { ...all, files: all.files.filter((f) => mine.has(f.path)) }
+      }
     } else if (o.scope === 'uncommitted') set = await changeSetAt(root, branch, 'HEAD')
     else if (o.scope === 'today') {
       // This branch's own work since today began: from its last commit made before midnight, or (no such commit)

@@ -164,6 +164,15 @@ export async function addWorktree(root: string, branch: string, base: string): P
   return path
 }
 
+// Puts a worktree whose folder was deleted back at that folder, on its branch. prune first: git still lists the
+// missing folder and would refuse to add it again.
+export async function restoreWorktree(root: string, path: string, branch: string): Promise<void> {
+  if ((await tryGit(root, ['rev-parse', '--is-inside-work-tree'])) !== 'true') throw new Error(`${root} is not a git repo`)
+  if ((await tryGit(root, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`])) === null) throw new Error(`branch ${branch} no longer exists in ${root}`)
+  await gitA(root, ['worktree', 'prune'])
+  await gitA(root, ['worktree', 'add', path, branch])
+}
+
 // git diff --name-status -z: "M\0path\0", renames "R100\0old\0new\0".
 export function parseNameStatus(out: string): Change[] {
   const p = out.split('\0')
