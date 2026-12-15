@@ -1,9 +1,9 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { execFile, execFileSync } from 'child_process'
-import { promisify } from 'util'
+import { execFileSync } from 'child_process'
 import { existsSync, readFileSync, realpathSync, statSync } from 'fs'
 import { dirname, join, relative } from 'path'
+import { runGit } from './git-run'
 import type { Store } from './store'
 
 // The open folder (IDE/D12) and its git changes (IDE/D11).
@@ -91,8 +91,7 @@ export type ChangeSet = { root: string; branch: string | null; base: string | nu
 export type Review = { git: boolean; groups: ChangeSet[] }
 
 // Async git: the review runs in the main process, which must never block (the window would freeze).
-const run = promisify(execFile)
-const gitA = async (cwd: string, args: string[]): Promise<string> => (await run('git', args, { cwd, maxBuffer: 64 * 1024 * 1024 })).stdout
+const gitA = (cwd: string, args: string[]): Promise<string> => runGit(cwd, args)
 // A git command that may fail by design (no such branch, not a repo): null means "not there".
 export const tryGit = async (cwd: string, args: string[]): Promise<string | null> => {
   try {
@@ -202,10 +201,23 @@ export async function review(folder: string, mode: DiffMode, sessionBase: (root:
   const trees = await listWorktrees(folder)
   if (!trees.length) return { git: false, groups: [] }
   const groups = await Promise.all(trees.map((t, i) => changeSet(t.path, t.branch, i === 0, mode, sessionBase(t.path))))
-  // Worktrees kept inside the repo (Claude Code uses .claude/worktrees/) are not changes of the main folder.
-  const inOther = (g: ChangeSet, path: string): boolean =>
+  return { git: true, groups: groups.map((g) => withoutNested(g, trees)) }
+}
+
+// Worktrees kept inside the repo (Claude Code uses .claude/worktrees/) are not changes of the main folder.
+function withoutNested(g: ChangeSet, trees: { path: string }[]): ChangeSet {
+  const inOther = (path: string): boolean =>
     trees.some((t) => t.path.startsWith(g.root + '/') && (join(g.root, path) + '/').startsWith(t.path + '/'))
-  return { git: true, groups: groups.map((g) => ({ ...g, files: g.files.filter((f) => !inOther(g, f.path)) })) }
+  return { ...g, files: g.files.filter((f) => !inOther(f.path)) }
+}
+
+// One worktree's changes, as review() gives them, without reading the repo's other worktrees (SIGNOFF-55).
+// undefined: root is not a worktree of the folder's repo.
+export async function worktreeChanges(folder: string, root: string, mode: DiffMode, sessionBase: (root: string) => SessionBase | null = () => null): Promise<ChangeSet | undefined> {
+  const trees = await listWorktrees(folder)
+  const at = trees.findIndex((t) => t.path === root)
+  if (at < 0) return undefined
+  return withoutNested(await changeSet(root, trees[at].branch, at === 0, mode, sessionBase(root)), trees)
 }
 
 // One session's changes (scopes.ts) start from the repos its edited files are in.

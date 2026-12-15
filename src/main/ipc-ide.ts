@@ -13,6 +13,8 @@ import { readCatalog } from './catalog'
 import { onBack, onScreen, setOnScreen, setViewing } from './visibility'
 import { defineCheck } from './checks'
 import { RepoWatch } from './repo-watch'
+import { groupCalls } from './group-calls'
+import { SharedReads } from './shared-reads'
 import { search } from '../shared/memory'
 import { getSettings, saveSettings, type Settings } from './settings'
 import { skillDirs } from './skilldirs'
@@ -42,7 +44,7 @@ import { adoptTeam } from '../shared/team'
 import { closeTicket, reopenTicket, updateSubtask, type SubtaskState } from '../shared/tickets'
 import { detectFramework, listSpecs, relatedSpecs, type TestRunner } from './testing'
 import { inUserShell, type TerminalManager } from './terminals'
-import { getWorkspace, isTrusted, openFolder, review, rootsOf, setFileDiff, setTrust, tryGit, type ChangeSet, type DiffMode, type SessionBase } from './workspace'
+import { getWorkspace, isTrusted, openFolder, review, rootsOf, setFileDiff, setTrust, tryGit, worktreeChanges, type ChangeSet, type DiffMode, type Review, type SessionBase } from './workspace'
 import { markReviewed, scoped, SCOPES as REVIEW_SCOPES, type Scope as ReviewScope, type Scoped } from './scopes'
 import { sendTo } from './window-send'
 import { openExternalSafely } from './security'
@@ -75,7 +77,13 @@ export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalMana
   // A worktree's base comes from the session working in it, when one says (stacked branches, or its own pin).
   const sessionBase = (root: string): SessionBase | null =>
     (db.prepare('SELECT base_branch AS base, base_pin AS pin FROM sessions WHERE cwd = ? AND (base_branch IS NOT NULL OR base_pin IS NOT NULL) ORDER BY updated_at DESC').get(root) as SessionBase | undefined) ?? null
-  ipcMain.handle('ws:changes', (_e, mode: DiffMode = 'branch') => review(folder(), mode, sessionBase))
+  // The window reads its lists again. Changes in several worktrees at once, and the reads that follow, are one message.
+  const CHANGED_GAP_MS = 500
+  const changed = groupCalls(() => sendTo(window(), 'ws:changed'), CHANGED_GAP_MS)
+  // All worktrees of a folder, read once for everyone who asks for the same folder and mode (shared-reads.ts).
+  const reviews = new SharedReads<Review>(changed.call)
+  const reviewOf = (f: string, mode: DiffMode, maxAge: number): Promise<Review> => reviews.get(JSON.stringify([f, mode]), maxAge, () => review(f, mode, sessionBase))
+  ipcMain.handle('ws:changes', (_e, mode: DiffMode = 'branch') => reviewOf(folder(), mode, LIST_MS))
   // Code comments (review): drafts are saved here; send types them into the session's chat as one message.
   ipcMain.handle('comments:add', (_e, c: Parameters<typeof addComment>[1]) => addComment(db, c))
   ipcMain.handle('comments:edit', (_e, id: number, text: string) => editComment(db, id, text))
@@ -92,9 +100,7 @@ export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalMana
   // - opening a diff or marking reviewed only checks the file against a list up to CHECK_MS old.
   const LIST_MS = 2500
   const CHECK_MS = 60_000
-  // A view whose list is still being worked out waits for that run instead of starting another (SIGNOFF-38-PERF/D3):
-  // a run can take longer than the 5 s between asks, and overlapping runs slowed each other until none finished.
-  const scopeCache = new Map<string, { at: number; p: Promise<Scoped>; running: boolean; dirty: boolean }>()
+  const scopes = new SharedReads<Scoped>(changed.call)
   // Each view's repos are watched for file changes while the view is in use (SIGNOFF-39-PROCS/D4):
   // - a change expires that view's list and tells the window (ws:changed), instead of the window asking every 5 s;
   // - 'folder' is the open folder's own repos (the status bar), kept while the folder is open;
@@ -108,28 +114,17 @@ export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalMana
   }
   const gitRan = defineCheck('git', 'Git: Files changed and the status bar', 'on file change, else every 60 s', true)
   const repoWatch = new RepoWatch((root) => {
-    // A list being worked out may have read the files before this change: it is marked, and redone when asked again.
-    for (const [k, e] of scopeCache) if (watched.get(k)?.roots.includes(root)) { e.at = 0; e.dirty = e.running }
+    scopes.expire((key) => !!watched.get(key)?.roots.includes(root))
+    if (watched.get('folder')?.roots.includes(root)) reviews.expire(() => true)
     if (!onScreen()) return // the window reloads its lists when it is back
     gitRan()
-    sendTo(window(), 'ws:changed')
+    changed.call()
   })
   const scopedFor = (v: View, maxAge = LIST_MS): Promise<Scoped> => {
     const key = JSON.stringify({ session: v.session, scope: v.scope, commit: v.commit ?? null })
-    const hit = scopeCache.get(key)
     const w = watched.get(key)
     if (w) w.at = Date.now()
-    if (hit && (hit.running || Date.now() - hit.at < maxAge)) return hit.p
-    const entry = { at: Date.now(), p: computeScoped(v), running: true, dirty: false }
-    scopeCache.set(key, entry)
-    // Fresh from when it finished, so a slow run is reused for LIST_MS after it, not already stale on arrival.
-    entry.p.then((s) => {
-      entry.running = false
-      entry.at = entry.dirty ? 0 : Date.now()
-      watchRoots(key, s.groups.map((g) => g.root))
-      if (entry.dirty) sendTo(window(), 'ws:changed')
-    }, () => scopeCache.delete(key))
-    return entry.p
+    return scopes.get(key, maxAge, () => computeScoped(v), (s) => watchRoots(key, s.groups.map((g) => g.root)))
   }
   const computeScoped = async (v: View): Promise<Scoped> => {
     const s = v.session ? db.prepare('SELECT transcript, cwd, base_branch FROM sessions WHERE id = ?').get(v.session) as { transcript: string | null; cwd: string | null; base_branch: string | null } | undefined : undefined
@@ -145,15 +140,15 @@ export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalMana
   ipcMain.handle('ws:scoped', (_e, v: View) => scopedFor(v))
   // A changed file's set: from the review view it was opened in, else from the folder's worktrees.
   const changedSet = async (root: string, mode: DiffMode, v?: View): Promise<ChangeSet | undefined> =>
-    (v ? await scopedFor(v, CHECK_MS) : await review(folder(), mode, sessionBase)).groups.find((g) => g.root === root)
+    v ? (await scopedFor(v, CHECK_MS)).groups.find((g) => g.root === root) : worktreeChanges(folder(), root, mode, sessionBase)
   ipcMain.handle('ws:reviewed', async (_e, v: View, root: string, path: string, on: boolean) => {
     const set = await changedSet(root, 'branch', v)
     const known = set?.files.find((f) => f.path === path)
     if (!set || !known) throw new Error(`not a changed file: ${path}`)
     await markReviewed(db, set, known, on)
     // Show it at once: update the flag in every cached list that has this file, instead of recomputing them.
-    for (const c of scopeCache.values()) {
-      for (const g of (await c.p.catch(() => null))?.groups ?? []) {
+    for (const list of scopes.results()) {
+      for (const g of (await list.catch(() => null))?.groups ?? []) {
         if (g.root !== root) continue
         for (const f of g.files) if (f.path === path) f.reviewed = on ? 'done' : null
       }
@@ -178,7 +173,7 @@ export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalMana
   ipcMain.handle('flows:touched', async () => {
     const { anchors } = indexDocs(getSettings(db).flowDocs)
     if (!anchors.length) return []
-    const files = (await review(folder(), 'branch', sessionBase)).groups.flatMap((g) => g.files.map((f) => f.path))
+    const files = (await reviewOf(folder(), 'branch', LIST_MS)).groups.flatMap((g) => g.files.map((f) => f.path))
     return touchedDocs(anchors, files)
   })
   ipcMain.handle('flows:doc', (_e, rel: string) => {
@@ -258,8 +253,10 @@ export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalMana
   // (a session's files may live in one when the folder itself is not a repo). Nothing outside the folder.
   const worktree = async (root: string): Promise<{ root: string; changed: string[] }> => {
     const inside = root.startsWith(folder() + '/')
-    const set = (await review(folder(), 'branch', sessionBase)).groups.find((g) => g.root === root) ??
-      (inside ? (await review(root, 'branch', sessionBase)).groups.find((g) => g.root === root) : undefined)
+    // Only this worktree is read: the spec list asks once per repo, and reading all 79 worktrees each time was the
+    // main source of git bursts (SIGNOFF-55).
+    const set = (await worktreeChanges(folder(), root, 'branch', sessionBase)) ??
+      (inside ? await worktreeChanges(root, root, 'branch', sessionBase) : undefined)
     if (!set) throw new Error(`not a worktree of this folder: ${root}`)
     return { root, changed: set.files.filter((f) => f.status !== 'deleted').map((f) => f.path) }
   }
@@ -492,12 +489,12 @@ export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalMana
     if (cur && onScreen()) {
       try {
         gitRan()
-        const r = await review(cur, 'branch', sessionBase)
+        const r = await reviewOf(cur, 'branch', 0) // joins a run under way, never an earlier result
         watchRoots('folder', r.groups.map((g) => g.root))
         const snap = JSON.stringify(r)
         if (snap !== last) {
           last = snap
-          sendTo(window(), 'ws:changed')
+          changed.call()
         }
       } catch (e) {
         console.error('reading git changes failed:', (e as Error).message)
@@ -516,6 +513,7 @@ export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalMana
     stopped = true
     clearTimeout(timer)
     repoWatch.close()
+    changed.stop()
     offBack()
     offEvent()
     offStatus()
