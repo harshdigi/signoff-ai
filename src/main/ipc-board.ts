@@ -4,11 +4,18 @@ import { BrowserWindow, ipcMain } from 'electron'
 import * as b from '../shared/board'
 import { autonomyBrief, DECIDE_BRIEF, DISCUSS_BRIEF, getAutonomy, getDiscuss, LOCKED, MODES, PHASES, setAutonomy, setDiscuss } from '../shared/autonomy'
 import { getSettings } from './settings'
+import { getGodMode, GOD_MODE_BRIEF, GOD_MODE_OFF, setGodMode } from '../shared/project-map'
 import { changeStamp, decisionThread, readBoard } from './board-state'
 import type { Store } from './store'
 import { defineCheck } from './checks'
 import { onBack, onScreen } from './visibility'
 import { sendTo } from './window-send'
+import { mapVersion } from './product-store'
+import { ensureStoreWatch, onStoreChange } from './db-watch'
+
+// The board is pushed at most this often; and checked this often in case the store watch missed a change.
+export const BOARD_PUSH_GAP_MS = 2000
+export const BOARD_SAFETY_POLL_MS = 15_000
 
 // What the window may do to the board. Every write goes through the shared board operations (same rules as decide).
 // `by` is always 'board' or 'you': the window cannot act as a session.
@@ -61,6 +68,13 @@ export function registerBoardIpc(db: Store, window: () => BrowserWindow | null, 
     b.queueMessage(db, session, `The user switched you to ${on ? 'Discuss' : 'Decide'}. ${on ? DISCUSS_BRIEF : DECIDE_BRIEF}`, 'board')
     tryWake(session)
   })
+  // God mode beta (SIGNOFF-51), per session: shown only while the beta is on in Settings; the session is told at once.
+  ipcMain.handle('godmode:get', (_e, session: string) => ({ beta: getSettings(db).betaGodMode, on: getGodMode(db, session, getSettings(db).betaGodMode) }))
+  ipcMain.handle('godmode:set', (_e, session: string, on: boolean) => {
+    setGodMode(db, session, on)
+    b.queueMessage(db, session, `The user turned God mode ${on ? 'on' : 'off'}. ${on ? GOD_MODE_BRIEF : GOD_MODE_OFF}`, 'board')
+    tryWake(session)
+  })
   ipcMain.handle('board:verdict', (_e, rid: string, cid: string, verdict: b.Verdict, comment?: string) => tryWake(b.setVerdict(db, rid, cid, verdict, comment)))
   ipcMain.handle('board:dismissReview', (_e, rid: string) => tryWake(b.dismissReview(db, rid)))
   ipcMain.handle('board:submit', (_e, rid: string, acceptRest: boolean, note?: string) => {
@@ -69,26 +83,47 @@ export function registerBoardIpc(db: Store, window: () => BrowserWindow | null, 
     return status
   })
 
-  // Tell the window when the board changed, every 2 s at most (SIGNOFF-38-PERF/D1: each push re-reads the board):
+  // Tell the window when the board changed, every BOARD_PUSH_GAP_MS at most (SIGNOFF-38-PERF/D1: each push re-reads the board):
+  // - a store file change (db-watch.ts) or the safety poll asks; the stamps below say whether anything really changed;
   // - data_version moves when another connection commits (decide, a session, the MCP server);
   // - total_changes moves when this connection writes (the app's own actions: remove, rename, ticket steps…).
   // Without the second, the app's own changes did not show until something else wrote.
   // Off screen, nothing is sent; a change made meanwhile is sent when the window is back (SIGNOFF-38-PERF/D5).
+  // map: the map tables changed too (Map β reloads its notes only then).
   let seen = changeStamp(db)
-  const ran = defineCheck('board', 'Board: has anything changed?', '2 s', true)
+  let seenMap = mapVersion(db)
+  let lastPush = 0
+  let pending: NodeJS.Timeout | null = null
+  const ran = defineCheck('board', 'Board: safety check for missed changes', '15 s', true)
   const check = (): void => {
     if (!onScreen()) return
-    ran()
     const v = changeStamp(db)
-    if (v !== seen) {
-      seen = v
-      sendTo(window(), 'board:changed')
+    if (v === seen) return
+    // Too soon after the last push: one push at the end of the gap carries this change and any that follow.
+    const wait = lastPush + BOARD_PUSH_GAP_MS - Date.now()
+    if (wait > 0) {
+      pending ??= setTimeout(() => { pending = null; check() }, wait)
+      return
     }
+    seen = v
+    lastPush = Date.now()
+    const map = mapVersion(db)
+    sendTo(window(), 'board:changed', { map: map !== seenMap })
+    seenMap = map
   }
-  const timer = setInterval(check, 2000)
+  const offStore = onStoreChange(db, check)
+  // Covers a change the store watch missed (or a watch that failed). Off screen it does nothing (check returns).
+  const timer = setInterval(() => {
+    if (!onScreen()) return
+    ran()
+    ensureStoreWatch(db)
+    check()
+  }, BOARD_SAFETY_POLL_MS)
   const offBack = onBack(check)
   return () => {
     clearInterval(timer)
+    if (pending) clearTimeout(pending)
+    offStore()
     offBack()
   }
 }

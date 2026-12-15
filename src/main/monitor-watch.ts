@@ -43,7 +43,7 @@ const settled = (checks: Check[]): boolean => checks.every((c) => (c.status ?? '
 export class MonitorWatcher {
   private checking = new Map<string, Promise<void>>() // error checks running (minutes each): one per monitor, not awaited by tick
   private reading = new Map<string, Promise<void>>() // approval checks running: one per monitor, not awaited by tick
-  private lastRead = new Map<string, number>()
+  private lastRead = new Map<string, number>() // monitor id -> when its threads were last read; live monitors only
   private ticking = false
   constructor(private db: Store, private gh: Gh, private on: WatchEvents, private deployWorkflow: (repo: string) => string | null, private now = (): number => Date.now()) {}
 
@@ -65,7 +65,10 @@ export class MonitorWatcher {
   }
 
   private async pass(): Promise<void> {
-    for (const m of liveMonitors(this.db)) {
+    const live = liveMonitors(this.db)
+    const ids = new Set(live.map((m) => m.id))
+    for (const id of this.lastRead.keys()) if (!ids.has(id)) this.lastRead.delete(id)
+    for (const m of live) {
       if (this.on.started && !this.db.prepare("SELECT 1 FROM monitor_events WHERE monitor_id = ? AND kind = 'story'").get(m.id)) {
         addEvent(this.db, m.id, 'story', 'Writing the Story for this pull request')
         this.on.started(m)

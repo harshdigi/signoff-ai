@@ -1,5 +1,6 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { BoundedMap } from '../shared/bounded-map'
 import { ipcMain } from 'electron'
 import type { Store } from './store'
 import { changeWatches, extendMonitor, getMonitor, getSetup, liveMonitor, startChange, monitorEvents, saveSetup, startMonitor, stopMonitor, type Monitor, type Recipient } from '../shared/monitors'
@@ -22,11 +23,13 @@ const sessionOf = (db: Store, id: string): SessionRow => {
 }
 // The pull request of a folder's current branch, or null when there is none yet.
 // A found pull request is reused for 30 s (SIGNOFF-31/D8), so reopening Ship does not wait on gh again.
-// "No pull request" is not kept, so one opened from Ship shows at the next load.
-const prs = new Map<string, { pr: Pr; at: number }>()
+// "No pull request" is not kept, so one opened from Ship shows at the next load. One past 30 s is dropped when next asked.
+const KEEP_PRS = 50
+const prs = new BoundedMap<string, { pr: Pr; at: number }>(KEEP_PRS)
 const prOf = async (cwd: string): Promise<Pr | null> => {
   const hit = prs.get(cwd)
   if (hit && Date.now() - hit.at < 30_000) return hit.pr
+  prs.delete(cwd)
   try {
     const pr = JSON.parse(await ghIn(cwd, ['pr', 'view', '--json', 'number,url,title,state'])) as Pr
     prs.set(cwd, { pr, at: Date.now() })

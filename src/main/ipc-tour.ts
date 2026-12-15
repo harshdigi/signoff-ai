@@ -1,0 +1,34 @@
+// Signoff AI · written by harshdigi (https://github.com/harshdigi)
+// SPDX-License-Identifier: FSL-1.1-ALv2
+import { ipcMain, Menu, MenuItem } from 'electron'
+import type { Store } from './store'
+import { openFolder, setTrust } from './workspace'
+import { clearTour, ensureSampleProject, postTourDecision, postTourReview } from './tour'
+
+// What the window may do for the walkthrough (tour.ts).
+// tour:sample opens the sample project and trusts it: the app wrote every file in it.
+export function registerTourIpc(db: Store, userData: string): void {
+  ipcMain.handle('tour:sample', () => {
+    const dir = ensureSampleProject(userData)
+    openFolder(db, dir)
+    return setTrust(db, dir, true)
+  })
+  ipcMain.handle('tour:postDecision', () => postTourDecision(db))
+  ipcMain.handle('tour:postReview', () => postTourReview(db, userData))
+  ipcMain.handle('tour:clear', () => clearTour(db, userData))
+}
+
+// Help → Walkthrough, added to the app's default menu so its other items (Edit: copy, paste…) stay.
+// No menu at all: a menu with only Help is set, so the item is still there.
+export function addWalkthroughToHelp(open: () => void): void {
+  const options = { label: 'Walkthrough', click: open }
+  const menu = Menu.getApplicationMenu()
+  if (!menu) {
+    Menu.setApplicationMenu(Menu.buildFromTemplate([{ role: 'help', submenu: [options] }]))
+    return
+  }
+  const help = menu.items.find((i) => i.role === 'help')
+  if (help?.submenu) help.submenu.append(new MenuItem(options))
+  else menu.append(new MenuItem({ role: 'help', submenu: [options] }))
+  Menu.setApplicationMenu(menu)
+}

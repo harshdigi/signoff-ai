@@ -6,6 +6,7 @@ import { productMarkdown } from './product'
 import TerminalView from '../components/TerminalView'
 import { useState } from 'react'
 import { act } from './useBoard'
+import { usePlainWords } from '../ide/plain-words'
 
 const closed = (b: BoardState, sid: string | null): boolean => !!sid && b.sessions.find((s) => s.id === sid)?.state === 'done'
 const newestFirst = (x: Decision, y: Decision): number => (y.answered_at || y.withdrawn_at || y.created_at).localeCompare(x.answered_at || x.withdrawn_at || x.created_at)
@@ -13,11 +14,12 @@ const newestFirst = (x: Decision, y: Decision): number => (y.answered_at || y.wi
 // One line per settled decision; click to expand the full card.
 function DecisionRow({ d, b, refresh }: { d: Decision; b: BoardState; refresh: () => void }): React.JSX.Element {
   const result = d.status === 'withdrawn' ? `withdrawn: ${d.withdrawn_reason ?? ''}` : d.answer ?? ''
+  const plainWords = usePlainWords()
   return (
     <details className="crow">
       <summary>
-        <span className="id">{d.id}</span><span className={'pill ' + d.status}>{d.status}</span>
-        {d.level !== 'ask' && <span className={'pill level-' + d.level}>{d.level === 'inform' ? 'Claude' : 'auto'}</span>}
+        <span className="id">{plainWords ? <>{plainWords.decision} <span className="plain-id">{d.id}</span></> : d.id}</span><span className={'pill ' + d.status}>{d.status}</span>
+        {d.level !== 'ask' && <span className={'pill level-' + d.level}>{plainWords ? plainWords.level[d.level] : d.level === 'inform' ? 'Claude' : 'auto'}</span>}
         <span className="crow-q">{d.question}</span><span className="crow-a">{result}</span>
         <span className="meta">{time(d.answered_at || d.withdrawn_at || d.created_at)}</span>
       </summary>
@@ -28,10 +30,11 @@ function DecisionRow({ d, b, refresh }: { d: Decision; b: BoardState; refresh: (
 
 function ReviewRow({ r, b, refresh }: { r: Review; b: BoardState; refresh: () => void }): React.JSX.Element {
   const done = r.changes.filter((c) => c.verdict !== 'pending').length
+  const plainWords = usePlainWords()
   return (
     <details className="crow">
       <summary>
-        <span className="id">{r.id}</span><span className={'pill ' + r.status}>{r.status.replace('_', ' ')}</span>
+        <span className="id">{plainWords ? <>{plainWords.review} <span className="plain-id">{r.id}</span></> : r.id}</span><span className={'pill ' + r.status}>{r.status.replace('_', ' ')}</span>
         <span className="crow-q">{r.title}</span><span className="crow-a">{done} of {r.changes.length} files reviewed</span>
         <span className="meta">{time(r.submitted_at || r.created_at)}</span>
       </summary>
@@ -50,7 +53,7 @@ export function General({ b, refresh, open }: { b: BoardState; refresh: () => vo
   const later = live.filter(forLater)
   const history = b.decisions.filter((d) => d.status !== 'open').sort(newestFirst)
   return (
-    <div className="view">
+    <div className="view" data-tour="decisions">
       {actions.length > 0 && <><h2>Actions for you ({actions.length})</h2>{actions.map((d) => <DecisionCard key={d.id} d={d} b={b} refresh={refresh} />)}</>}
       <h2>Waiting on you ({asks.length + reviews.length})</h2>
       {reviews.map((r) => <ReviewCard key={r.id} r={r} b={b} refresh={refresh} />)}

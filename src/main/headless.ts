@@ -9,17 +9,20 @@ import { delimiter, join } from 'path'
 // - Nobody is there to approve anything: permission prompts are off, so only actions that need no approval run.
 // - Hooks are off for the run (disableAllHooks): a Stop hook that blocks would make Claude answer the hook instead.
 
-// claude from PATH; Shortcuts runs scripts with a short PATH, so also try where the official installer puts it.
-export function findClaude(path = process.env.PATH ?? '', home = homedir()): string | null {
+// A program from PATH; Shortcuts runs scripts with a short PATH, so also try where installers put programs.
+export function findOnPath(name: string, path = process.env.PATH ?? '', home = homedir()): string | null {
   for (const d of [...path.split(delimiter), join(home, '.local', 'bin'), '/opt/homebrew/bin', '/usr/local/bin'])
-    if (d && existsSync(join(d, 'claude'))) return join(d, 'claude')
+    if (d && existsSync(join(d, name))) return join(d, name)
   return null
 }
+export const findClaude = (path = process.env.PATH ?? '', home = homedir()): string | null => findOnPath('claude', path, home)
 
-export function headlessArgs(prompt: string, o: { system?: string; addDirs?: string[]; allow?: string[]; disallow?: string[]; model?: string } = {}): string[] {
-  return ['-p', prompt, '--output-format', 'text', '--permission-prompts', 'none', '--settings', JSON.stringify({ disableAllHooks: true }),
+// output json: one JSON object with the reply in result, plus usage and cost (map-claude.ts reads them).
+export function headlessArgs(prompt: string, o: { system?: string; addDirs?: string[]; allow?: string[]; disallow?: string[]; model?: string; output?: 'text' | 'json'; maxBudgetUsd?: number } = {}): string[] {
+  return ['-p', prompt, '--output-format', o.output ?? 'text', '--permission-prompts', 'none', '--settings', JSON.stringify({ disableAllHooks: true }),
     ...(o.system ? ['--append-system-prompt', o.system] : []), ...(o.addDirs ?? []).flatMap((d) => ['--add-dir', d]),
-    ...(o.allow?.length ? ['--allowedTools', o.allow.join(',')] : []), ...(o.disallow?.length ? ['--disallowedTools', o.disallow.join(',')] : []), ...(o.model ? ['--model', o.model] : [])]
+    ...(o.allow?.length ? ['--allowedTools', o.allow.join(',')] : []), ...(o.disallow?.length ? ['--disallowedTools', o.disallow.join(',')] : []), ...(o.model ? ['--model', o.model] : []),
+    ...(o.maxBudgetUsd !== undefined ? ['--max-budget-usd', String(o.maxBudgetUsd)] : [])]
 }
 
 // Runs without blocking the caller (the app's main process must stay responsive while Claude works).

@@ -18,7 +18,8 @@ const FOOTPRINT_MS = 15_000
 // Background view (SIGNOFF-39-PROCS): what the app runs and what wakes it. Read only while the view is open.
 // suspend: stops an idle app session (ChatManager.suspend); it throws when the session has work running.
 // funes: the shared funes (D9): the hub, and where its socket and shim are.
-export function registerBackgroundIpc(db: Store, tmux: Tmux, terms: TerminalManager, suspend: (session: string) => void, funes: { hub: FunesHub; socket: string; shim: string }): void {
+// agyPanes: Antigravity sessions' processes, listed like tmux panes (SIGNOFF-49).
+export function registerBackgroundIpc(db: Store, tmux: Tmux, terms: TerminalManager, suspend: (session: string) => void, agyPanes: () => { name: string; pid: number }[], funes: { hub: FunesHub; socket: string; shim: string }): void {
   // Footprint (top) costs about half a second of CPU, so it is read at most every 15 s; the 3 s refresh reuses it.
   // - top fails: memory falls back to rss (ps) for that read, and the view says so (memory: 'resident').
   let footprint: { at: number; kb: Map<number, number> } | null = null
@@ -41,7 +42,7 @@ export function registerBackgroundIpc(db: Store, tmux: Tmux, terms: TerminalMana
     return classify(kb ? withFootprint(rows, kb) : rows, {
       appPid: process.pid,
       socket: tmux.socket,
-      panes: tmux.panes(),
+      panes: [...tmux.panes(), ...agyPanes()],
       terminals: terms.list().filter((t) => !t.exited),
       session: (id) => {
         const r = session.get(id) as { title: string | null; archived: number } | undefined

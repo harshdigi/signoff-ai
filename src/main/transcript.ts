@@ -3,6 +3,8 @@
 import { closeSync, existsSync, fstatSync, openSync, readdirSync, readSync, realpathSync, statSync } from 'fs'
 import { homedir } from 'os'
 import { join } from 'path'
+import { BoundedMap } from '../shared/bounded-map'
+import { writtenDirs } from './shell-writes'
 
 // Reads Claude Code's saved conversation (the session's transcript JSONL) for the chat panel.
 // - The format is Claude Code's own and not formally documented: everything that depends on it is in this file.
@@ -75,6 +77,64 @@ export function endOfLines(path: string): number {
   } finally {
     closeSync(fd)
   }
+}
+
+// The last n chat lines, read backwards from the end in chunks (Load earlier, asks, the chat's first view).
+// - Only complete lines, as readNew reads them.
+// - Stops after maxBytes read: a transcript of huge tool results returns what fits, with more: true.
+// more: lines come before the ones returned.
+export const TAIL_MAX_BYTES = 64 * 1024 * 1024
+const TAIL_CHUNK_BYTES = 256 * 1024
+type AtLine = Extract<ChatLine, { at: string }>
+export function tailChatLines(path: string, n: number, maxBytes = TAIL_MAX_BYTES): { lines: AtLine[]; more: boolean } {
+  const end = endOfLines(path)
+  if (!end) return { lines: [], more: false }
+  const fd = openSync(path, 'r')
+  try {
+    const parts: AtLine[][] = [] // newest part first
+    let got = 0
+    let pos = end
+    let carry: Buffer[] = [] // the end of a line that began before pos
+    while (pos > 0 && got < n && end - pos < maxBytes) {
+      const start = Math.max(0, pos - TAIL_CHUNK_BYTES)
+      const buf = Buffer.alloc(pos - start)
+      readSync(fd, buf, 0, buf.length, start)
+      pos = start
+      const firstNl = start === 0 ? -1 : buf.indexOf(0x0a)
+      if (start > 0 && firstNl < 0) {
+        carry.unshift(buf) // still inside one long line
+        continue
+      }
+      const body = Buffer.concat([buf.subarray(firstNl + 1), ...carry])
+      carry = start === 0 ? [] : [buf.subarray(0, firstNl)]
+      const lines = chatLinesIn(body, start + firstNl + 1)
+      parts.push(lines)
+      got += lines.length
+    }
+    const lines = parts.reverse().flat()
+    return { lines: lines.slice(-n), more: pos > 0 || lines.length > n }
+  } finally {
+    closeSync(fd)
+  }
+}
+
+// Chat lines of complete JSONL lines in buf; offset: where buf starts in the file (keeps made-up uuids unique).
+function chatLinesIn(buf: Buffer, offset: number): AtLine[] {
+  const out: AtLine[] = []
+  for (let from = 0; from < buf.length; ) {
+    const nl = buf.indexOf(0x0a, from)
+    const to = nl < 0 ? buf.length : nl
+    const text = buf.toString('utf8', from, to)
+    if (text.trim()) {
+      try {
+        for (const l of toChatLines([JSON.parse(text)], offset + from)) if ('at' in l) out.push(l)
+      } catch {
+        // a line Claude Code wrote in a format we do not read: skip it
+      }
+    }
+    from = to + 1
+  }
+  return out
 }
 
 // Incremental read: only bytes after `offset`, and only complete lines (a line being written stays for next time).
@@ -152,18 +212,17 @@ export function listConversations(folder: string, home = homedir(), limit = 50):
 // - Files changed only through shell commands (sed, mv, generators) are not seen here.
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit'])
 
-// Folders a session worked in through the shell: `cd /x`, `git -C /x`, `git worktree add … /x`. Changes made there by
-// commands (patch, git apply, cp) never show as Edit or Write, so Files changed would miss that repo (SIGNOFF-19/D1).
-// Only commands that change files count (patch, git apply/commit/add, cp, mv, rm, sed -i, tee, a > redirect), so a
-// repo the session only looked into is left out. Only absolute or ~ paths; a variable or glob is skipped.
-const WRITES = /\b(git\s+(apply|commit|add|am|cherry-pick|mv|rm|restore|stash\s+pop|worktree\s+add)|patch|cp|mv|rm|tee)\b|\bsed\s+-i|[^>&2]>{1,2}\s*[^&\s]/
+// Folders a session changed through shell commands (patch, git apply, cp, redirects into the repo): such changes never
+// show as Edit or Write, so Files changed would miss that repo (SIGNOFF-19/D1). What counts as a write, and where it
+// lands, is in shell-writes.ts (SIGNOFF-50). Paths keep their ~ here; shellDirs expands it.
 
 // A transcript's chat lines, kept per file and read on from where the last read stopped (SIGNOFF-38-PERF/D1). A full
 // read of a 200 MB transcript blocked the app for 8 s, and the chat, the Agents tab and asks all asked for it.
+// Only the full history asks for it (Agents tab, points, handoff); the chat's view reads the end only (tailChatLines).
 // Only the last few files are kept (each can hold tens of MB of lines); one dropped is read again in full when asked.
-const KEEP_CHATS = 4
+export const KEEP_CHATS = 2
 type Kept = { offset: number; lines: ChatLine[] }
-const chats = new Map<string, Kept>()
+const chats = new BoundedMap<string, Kept>(KEEP_CHATS)
 export function chatLinesOf(path: string): ChatLine[] {
   let c = chats.get(path)
   const size = existsSync(path) ? statSync(path).size : 0
@@ -173,36 +232,31 @@ export function chatLinesOf(path: string): ChatLine[] {
     for (const l of toChatLines(r.lines, c.lines.length)) if ('at' in l) c.lines.push(l)
     c.offset = r.offset
   }
-  chats.delete(path) // re-inserted last: the Map's order is the order of use
-  chats.set(path, c)
-  for (const old of chats.keys()) if (chats.size > KEEP_CHATS) chats.delete(old)
+  chats.set(path, c) // set again: now the newest
   return c.lines
 }
 
 // What Files changed needs from a transcript, kept per file and read on from where the last read stopped. Transcripts
 // grow past 100 MB, Files changed asks every 5 s, and a full read blocks the app for over a second each time.
-type Facts = { offset: number; edited: Set<string>; dirs: Set<string> }
-const facts = new Map<string, Facts>()
+// since: the earliest timestamp in the transcript, when the session began (SIGNOFF-50).
+// Only the last KEEP_TRANSCRIPT_FACTS files are kept (small each); one dropped is read again in full when asked.
+export const KEEP_TRANSCRIPT_FACTS = 50
+type Facts = { offset: number; edited: Set<string>; dirs: Set<string>; since: string | null }
+const facts = new BoundedMap<string, Facts>(KEEP_TRANSCRIPT_FACTS)
 function factsOf(path: string): Facts {
   let f = facts.get(path)
   const size = existsSync(path) ? statSync(path).size : 0
-  if (!f || size < f.offset) f = { offset: 0, edited: new Set(), dirs: new Set() } // new, or replaced: read from the start
+  if (!f || size < f.offset) f = { offset: 0, edited: new Set(), dirs: new Set(), since: null } // new, or replaced: read from the start
   const r = readNew(path, f.offset)
   for (const e of r.lines) {
+    if (e.timestamp && (!f.since || e.timestamp < f.since)) f.since = e.timestamp
     if (e.type !== 'assistant' || !Array.isArray(e.message?.content)) continue
     for (const b of e.message!.content as { type: string; name?: string; input?: { file_path?: string; notebook_path?: string; command?: string } }[]) {
       if (b.type !== 'tool_use' || !b.name) continue
       const file = EDIT_TOOLS.has(b.name) ? b.input?.file_path ?? b.input?.notebook_path : undefined
       if (file) f.edited.add(file)
       const cmd = b.name === 'Bash' ? b.input?.command : undefined
-      if (!cmd || !WRITES.test(cmd)) continue
-      const take = (raw: string): void => {
-        const p = raw.replace(/^['"]|['"]$/g, '')
-        if (!/[$*?`]/.test(p) && (p.startsWith('/') || p.startsWith('~/'))) f!.dirs.add(p)
-      }
-      for (const m of cmd.matchAll(/(?:^|[\s;&|(])cd\s+("[^"]+"|'[^']+'|[^\s;&|)]+)/g)) take(m[1])
-      for (const m of cmd.matchAll(/\bgit\s+-C\s+("[^"]+"|'[^']+'|[^\s;&|)]+)/g)) take(m[1])
-      for (const m of cmd.matchAll(/\bgit\s+worktree\s+add\s+([^;&|\n]+)/g)) m[1].split(/\s+/).forEach(take)
+      if (cmd) for (const d of writtenDirs(cmd, '~')) f.dirs.add(d)
     }
   }
   f.offset = r.offset
@@ -211,5 +265,7 @@ function factsOf(path: string): Facts {
 }
 
 export const editedFiles = (path: string): string[] => [...factsOf(path).edited]
+// When the session began, from its transcript; null when no line carries a time.
+export const sessionSince = (path: string): string | null => factsOf(path).since
 export const shellDirs = (path: string, home = homedir()): string[] =>
   [...factsOf(path).dirs].map((p) => (p.startsWith('~/') ? join(home, p.slice(2)) : p))

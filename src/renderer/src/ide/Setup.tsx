@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { useCallback, useEffect, useState } from 'react'
 import { errText } from './types'
+import { TOUR_STEPS } from './tour-flow'
 
 // First-run setup (IDE/D16 H): Claude Code, sign-in, git, tmux. Shown on start when something is missing, and from the palette.
 type Check = { ok: boolean; detail: string }
@@ -16,7 +17,8 @@ export function useSetup(): { state: State | null; recheck: () => void } {
   return { state, recheck }
 }
 
-export default function SetupScreen({ state, recheck, showTerminal, close }: { state: State | null; recheck: () => void; showTerminal: (id: string, title: string) => void; close?: () => void }): React.JSX.Element {
+// tour: set while the first-run walkthrough shows Setup as its first step (ide/Tour.tsx).
+export default function SetupScreen({ state, recheck, showTerminal, close, tour }: { state: State | null; recheck: () => void; showTerminal: (id: string, title: string) => void; close?: () => void; tour?: { skip: () => void } }): React.JSX.Element {
   const [err, setErr] = useState<string | null>(null)
   const [running, setRunning] = useState<string | null>(null)
   // Re-check when the terminal running a setup step exits.
@@ -46,6 +48,7 @@ export default function SetupScreen({ state, recheck, showTerminal, close }: { s
     // Leaves the bottom of the window free, so the installer's terminal stays visible.
     <div className="overlay above-panel">
       <div className="dialog setup">
+        {tour && <div className="tour-progress meta">Step 1 of {TOUR_STEPS.length} · Setup <button className="link" aria-label="Skip tour" onClick={tour.skip}>Skip tour</button></div>}
         <h3>Set up Signoff AI</h3>
         <p className="meta">The app works on top of your own Claude Code. It never bundles Claude Code and never sees your login.</p>
         {step(1, 'Claude Code', state?.claude,

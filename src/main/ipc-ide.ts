@@ -1,18 +1,25 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { agentEvents, chatPoints } from './chat-digest'
-import { execFile } from 'child_process'
+import { execFile, execFileSync } from 'child_process'
 import { promisify } from 'util'
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
-import { chmodSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'fs'
+import { chmodSync, existsSync, mkdirSync, rmSync, statSync, writeFileSync } from 'fs'
 import { homedir } from 'os'
 import { join } from 'path'
 import { answerApproval, leaveToTerminal, type Answer } from '../shared/approvals'
 import { deleteSession, renameSession, setParent, setRemoved } from '../shared/board'
+import { moveSession, needFolder } from '../shared/session-folder'
+import { restoreSessionFolder } from './session-folder'
 import { readCatalog } from './catalog'
+import { AREA_NAMES, SUGGESTED } from '../shared/sensitive'
+import { buildArgs, excludeOut, GRAPH_FILE, graphifyBin, unsetModelKeys } from '../shared/graph'
+import { agyBin } from './agy'
 import { onBack, onScreen, setOnScreen, setViewing } from './visibility'
 import { defineCheck } from './checks'
 import { RepoWatch } from './repo-watch'
+import { groupCalls } from './group-calls'
+import { SharedReads } from './shared-reads'
 import { search } from '../shared/memory'
 import { getSettings, saveSettings, type Settings } from './settings'
 import { skillDirs } from './skilldirs'
@@ -24,7 +31,8 @@ import { resetStore } from './store'
 import { evidenceSnippet } from './evidence'
 import { addCase, removeCase, setCase, type CaseStatus } from '../shared/testplan'
 import { addComment, editComment, removeComment, sendComments } from '../shared/comments'
-import { editedFiles, findTranscript, listConversations, shellDirs } from './transcript'
+import { editedFiles, sessionSince, listConversations, shellDirs } from './transcript'
+import type { TranscriptCopies } from './transcript-copies'
 import { deleteWorkflow, getWorkflow, listWorkflows, saveWorkflow, teamLine, type WorkflowInput } from './workflows'
 import type { ChatImage, ChatManager, Mode } from './chat'
 import type { RouteChoice } from './context'
@@ -42,9 +50,11 @@ import { adoptTeam } from '../shared/team'
 import { closeTicket, reopenTicket, updateSubtask, type SubtaskState } from '../shared/tickets'
 import { detectFramework, listSpecs, relatedSpecs, type TestRunner } from './testing'
 import { inUserShell, type TerminalManager } from './terminals'
-import { getWorkspace, isTrusted, openFolder, review, rootsOf, setFileDiff, setTrust, tryGit, type ChangeSet, type DiffMode, type SessionBase } from './workspace'
+import { getWorkspace, isTrusted, openFolder, review, rootsOf, setFileDiff, setTrust, tryGit, worktreeChanges, type ChangeSet, type DiffMode, type Review, type SessionBase } from './workspace'
 import { markReviewed, scoped, SCOPES as REVIEW_SCOPES, type Scope as ReviewScope, type Scoped } from './scopes'
 import { sendTo } from './window-send'
+import { showLayoutInMenu } from './layout-menu'
+import { registerMapIpc } from './ipc-map'
 import { openExternalSafely } from './security'
 
 // The IDE channels: folder, changes, diffs, tasks, skills catalog, chat and permission answers.
@@ -52,7 +62,7 @@ import { openExternalSafely } from './security'
 // What the review list shows: whose changes (session or the open folder), which scope, and for Commit, which one.
 type View = { session: string | null; scope: ReviewScope; commit?: string | null }
 
-export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalManager, tests: TestRunner, pipeline: Pipeline, teams: Teams, window: () => BrowserWindow | null): () => void {
+export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalManager, tests: TestRunner, pipeline: Pipeline, teams: Teams, copies: TranscriptCopies, window: () => BrowserWindow | null): () => void {
   const folder = (): string => {
     const w = getWorkspace(db)
     if (!w.current) throw new Error('open a folder first')
@@ -75,7 +85,13 @@ export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalMana
   // A worktree's base comes from the session working in it, when one says (stacked branches, or its own pin).
   const sessionBase = (root: string): SessionBase | null =>
     (db.prepare('SELECT base_branch AS base, base_pin AS pin FROM sessions WHERE cwd = ? AND (base_branch IS NOT NULL OR base_pin IS NOT NULL) ORDER BY updated_at DESC').get(root) as SessionBase | undefined) ?? null
-  ipcMain.handle('ws:changes', (_e, mode: DiffMode = 'branch') => review(folder(), mode, sessionBase))
+  // The window reads its lists again. Changes in several worktrees at once, and the reads that follow, are one message.
+  const CHANGED_GAP_MS = 500
+  const changed = groupCalls(() => sendTo(window(), 'ws:changed'), CHANGED_GAP_MS)
+  // All worktrees of a folder, read once for everyone who asks for the same folder and mode (shared-reads.ts).
+  const reviews = new SharedReads<Review>(changed.call)
+  const reviewOf = (f: string, mode: DiffMode, maxAge: number): Promise<Review> => reviews.get(JSON.stringify([f, mode]), maxAge, () => review(f, mode, sessionBase))
+  ipcMain.handle('ws:changes', (_e, mode: DiffMode = 'branch') => reviewOf(folder(), mode, LIST_MS))
   // Code comments (review): drafts are saved here; send types them into the session's chat as one message.
   ipcMain.handle('comments:add', (_e, c: Parameters<typeof addComment>[1]) => addComment(db, c))
   ipcMain.handle('comments:edit', (_e, id: number, text: string) => editComment(db, id, text))
@@ -92,9 +108,7 @@ export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalMana
   // - opening a diff or marking reviewed only checks the file against a list up to CHECK_MS old.
   const LIST_MS = 2500
   const CHECK_MS = 60_000
-  // A view whose list is still being worked out waits for that run instead of starting another (SIGNOFF-38-PERF/D3):
-  // a run can take longer than the 5 s between asks, and overlapping runs slowed each other until none finished.
-  const scopeCache = new Map<string, { at: number; p: Promise<Scoped>; running: boolean; dirty: boolean }>()
+  const scopes = new SharedReads<Scoped>(changed.call)
   // Each view's repos are watched for file changes while the view is in use (SIGNOFF-39-PROCS/D4):
   // - a change expires that view's list and tells the window (ws:changed), instead of the window asking every 5 s;
   // - 'folder' is the open folder's own repos (the status bar), kept while the folder is open;
@@ -108,52 +122,42 @@ export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalMana
   }
   const gitRan = defineCheck('git', 'Git: Files changed and the status bar', 'on file change, else every 60 s', true)
   const repoWatch = new RepoWatch((root) => {
-    // A list being worked out may have read the files before this change: it is marked, and redone when asked again.
-    for (const [k, e] of scopeCache) if (watched.get(k)?.roots.includes(root)) { e.at = 0; e.dirty = e.running }
+    scopes.expire((key) => !!watched.get(key)?.roots.includes(root))
+    if (watched.get('folder')?.roots.includes(root)) reviews.expire(() => true)
     if (!onScreen()) return // the window reloads its lists when it is back
     gitRan()
-    sendTo(window(), 'ws:changed')
+    changed.call()
   })
   const scopedFor = (v: View, maxAge = LIST_MS): Promise<Scoped> => {
     const key = JSON.stringify({ session: v.session, scope: v.scope, commit: v.commit ?? null })
-    const hit = scopeCache.get(key)
     const w = watched.get(key)
     if (w) w.at = Date.now()
-    if (hit && (hit.running || Date.now() - hit.at < maxAge)) return hit.p
-    const entry = { at: Date.now(), p: computeScoped(v), running: true, dirty: false }
-    scopeCache.set(key, entry)
-    // Fresh from when it finished, so a slow run is reused for LIST_MS after it, not already stale on arrival.
-    entry.p.then((s) => {
-      entry.running = false
-      entry.at = entry.dirty ? 0 : Date.now()
-      watchRoots(key, s.groups.map((g) => g.root))
-      if (entry.dirty) sendTo(window(), 'ws:changed')
-    }, () => scopeCache.delete(key))
-    return entry.p
+    return scopes.get(key, maxAge, () => computeScoped(v), (s) => watchRoots(key, s.groups.map((g) => g.root)))
   }
   const computeScoped = async (v: View): Promise<Scoped> => {
     const s = v.session ? db.prepare('SELECT transcript, cwd, base_branch FROM sessions WHERE id = ?').get(v.session) as { transcript: string | null; cwd: string | null; base_branch: string | null } | undefined : undefined
-    const path = v.session ? findTranscript(v.session, s?.transcript ?? null) : null
+    const path = v.session ? copies.locate(v.session, s?.transcript ?? null).path : null
     const files = path ? editedFiles(path) : []
     if (!REVIEW_SCOPES.includes(v.scope)) throw new Error(`unknown scope ${v.scope}`)
     // The session's own repo or worktree; "whole" when it is a worktree made for this session (team member, subtask).
     const root = s?.cwd && existsSync(s.cwd) ? await tryGit(s.cwd, ['rev-parse', '--show-toplevel']) : null
     const own = root ? { root, whole: !!s?.base_branch || root.includes('/.claude/worktrees/') } : null
     const shellRoots = path ? await rootsOf(shellDirs(path)) : []
-    return scoped(db, { folder: folder(), sessionFiles: files.length ? files : null, scope: v.scope, commit: v.commit, sessionBase, own, shellRoots })
+    return scoped(db, { folder: folder(), sessionFiles: files.length ? files : null, scope: v.scope, commit: v.commit, sessionBase, own, shellRoots, since: path ? sessionSince(path) : null })
   }
   ipcMain.handle('ws:scoped', (_e, v: View) => scopedFor(v))
+  registerMapIpc(db, (session, scope) => scopedFor({ session, scope }))
   // A changed file's set: from the review view it was opened in, else from the folder's worktrees.
   const changedSet = async (root: string, mode: DiffMode, v?: View): Promise<ChangeSet | undefined> =>
-    (v ? await scopedFor(v, CHECK_MS) : await review(folder(), mode, sessionBase)).groups.find((g) => g.root === root)
+    v ? (await scopedFor(v, CHECK_MS)).groups.find((g) => g.root === root) : worktreeChanges(folder(), root, mode, sessionBase)
   ipcMain.handle('ws:reviewed', async (_e, v: View, root: string, path: string, on: boolean) => {
     const set = await changedSet(root, 'branch', v)
     const known = set?.files.find((f) => f.path === path)
     if (!set || !known) throw new Error(`not a changed file: ${path}`)
     await markReviewed(db, set, known, on)
     // Show it at once: update the flag in every cached list that has this file, instead of recomputing them.
-    for (const c of scopeCache.values()) {
-      for (const g of (await c.p.catch(() => null))?.groups ?? []) {
+    for (const list of scopes.results()) {
+      for (const g of (await list.catch(() => null))?.groups ?? []) {
         if (g.root !== root) continue
         for (const f of g.files) if (f.path === path) f.reviewed = on ? 'done' : null
       }
@@ -178,7 +182,7 @@ export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalMana
   ipcMain.handle('flows:touched', async () => {
     const { anchors } = indexDocs(getSettings(db).flowDocs)
     if (!anchors.length) return []
-    const files = (await review(folder(), 'branch', sessionBase)).groups.flatMap((g) => g.files.map((f) => f.path))
+    const files = (await reviewOf(folder(), 'branch', LIST_MS)).groups.flatMap((g) => g.files.map((f) => f.path))
     return touchedDocs(anchors, files)
   })
   ipcMain.handle('flows:doc', (_e, rel: string) => {
@@ -234,13 +238,22 @@ export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalMana
   ipcMain.handle('tasks:run', (_e, id: string) => {
     const task = allTasks(trusted()).tasks.find((t) => t.id === id)
     if (!task) throw new Error(`no task ${id}`)
-    const info = terms.spawn({ cwd: task.root })
+    const info = terms.spawn({ cwd: task.root, closeAfterExit: true })
     terms.write(info.id, task.command + '\r')
     return { ...info, title: task.label }
   })
 
   ipcMain.handle('settings:get', () => getSettings(db))
-  ipcMain.handle('settings:save', (_e, patch: Partial<Settings>) => saveSettings(db, patch))
+  ipcMain.handle('settings:save', (_e, patch: Partial<Settings>) => {
+    const next = saveSettings(db, patch)
+    if (patch.layout) showLayoutInMenu(next.layout === 'pro')
+    return next
+  })
+  // Sensitive areas editor (SIGNOFF-44-REVIEW/D1): the suggested set and the area names, for Reset and labels.
+  // Signoff's copies of conversations (transcript-copies.ts): their size, and Delete copies.
+  ipcMain.handle('copies:size', () => copies.size())
+  ipcMain.handle('copies:clear', () => copies.clear())
+  ipcMain.handle('settings:sensitiveSuggested', () => ({ suggested: SUGGESTED, names: AREA_NAMES }))
   // Terminal integration (IDE/D19). Turning it on also copies the prototype board's sessions, decisions and reviews in.
   const integrationState = (): string => join(app.getPath('userData'), 'terminal-integration.json')
   // Your login shell decides which file gets the `claude` wrapper; zsh is the macOS default.
@@ -258,8 +271,10 @@ export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalMana
   // (a session's files may live in one when the folder itself is not a repo). Nothing outside the folder.
   const worktree = async (root: string): Promise<{ root: string; changed: string[] }> => {
     const inside = root.startsWith(folder() + '/')
-    const set = (await review(folder(), 'branch', sessionBase)).groups.find((g) => g.root === root) ??
-      (inside ? (await review(root, 'branch', sessionBase)).groups.find((g) => g.root === root) : undefined)
+    // Only this worktree is read: the spec list asks once per repo, and reading all 79 worktrees each time was the
+    // main source of git bursts (SIGNOFF-55).
+    const set = (await worktreeChanges(folder(), root, 'branch', sessionBase)) ??
+      (inside ? await worktreeChanges(root, root, 'branch', sessionBase) : undefined)
     if (!set) throw new Error(`not a worktree of this folder: ${root}`)
     return { root, changed: set.files.filter((f) => f.status !== 'deleted').map((f) => f.path) }
   }
@@ -324,18 +339,18 @@ export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalMana
   ipcMain.handle('setup:check', () => checkSetup())
   ipcMain.handle('setup:installClaude', () => {
     const c = installCommand(process.platform)
-    return { ...terms.spawn({ command: c.shell, args: c.args }), title: 'Install Claude Code' }
+    return { ...terms.spawn({ command: c.shell, args: c.args, closeAfterExit: true }), title: 'Install Claude Code' }
   })
-  ipcMain.handle('setup:login', () => ({ ...terms.spawn({ command: 'claude', args: ['auth', 'login'] }), title: 'Sign in to Claude' }))
+  ipcMain.handle('setup:login', () => ({ ...terms.spawn({ command: 'claude', args: ['auth', 'login'], closeAfterExit: true }), title: 'Sign in to Claude' }))
   ipcMain.handle('setup:installTmux', async () => {
     const t = tmuxInstall(process.platform, (await checkSetup()).tmux.brew)
     if (!t.command) { openExternalSafely(t.url); return null }
-    return { ...terms.spawn(inUserShell(t.command)), title: 'Install tmux' }
+    return { ...terms.spawn({ ...inUserShell(t.command), closeAfterExit: true }), title: 'Install tmux' }
   })
   ipcMain.handle('setup:installGit', () => {
     const g = gitInstall(process.platform)
     if (!g.command) { openExternalSafely(g.url); return null }
-    return { ...terms.spawn(inUserShell(g.command)), title: 'Install git' }
+    return { ...terms.spawn({ ...inUserShell(g.command), closeAfterExit: true }), title: 'Install git' }
   })
   // Connected tools: checked live, only when you press refresh in the Tools view (SIGNOFF-17/D1). `claude mcp list` starts
   // every configured server to check it, so it never runs by itself. Run in the open folder: local and project servers
@@ -362,15 +377,60 @@ export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalMana
     if (req.catalogId && !entry) throw new Error(`unknown integration ${req.catalogId}`)
     const spec = entry ? specFor(entry, req.scope, req.values ?? {}, req.name || entry.id) : req.custom
     if (!spec) throw new Error('nothing to add')
-    return { ...terms.spawn({ command: 'claude', args: addArgs(spec), cwd: inFolder(spec.scope) }), title: `Connect ${spec.name}` }
+    return { ...terms.spawn({ command: 'claude', args: addArgs(spec), cwd: inFolder(spec.scope), closeAfterExit: true }), title: `Connect ${spec.name}` }
   })
   ipcMain.handle('integrations:login', (_e, name: string) => {
     if (!/^[A-Za-z0-9_. -]{1,80}$/.test(name)) throw new Error('bad server name')
-    return { ...terms.spawn({ command: 'claude', args: ['mcp', 'login', name], cwd: getWorkspace(db).current ?? undefined }), title: `Sign in: ${name}` }
+    return { ...terms.spawn({ command: 'claude', args: ['mcp', 'login', name], cwd: getWorkspace(db).current ?? undefined, closeAfterExit: true }), title: `Sign in: ${name}` }
+  })
+  // Code graph (SIGNOFF-46-GRAPH): install and build run in a visible terminal (D2); always code-only and local (D3).
+  // folder: the repo to build for (the Map β tab passes the repo it shows); default: the app's open folder.
+  const graphTop = (folder?: string | null): string | null => {
+    const f = folder ?? getWorkspace(db).current
+    if (!f) return null
+    try {
+      return execFileSync('git', ['-C', f, 'rev-parse', '--show-toplevel'], { encoding: 'utf8', timeout: 5000 }).trim() || null
+    } catch {
+      return null // the open folder is not a git repo: nothing to build a graph for
+    }
+  }
+  // Agents (SIGNOFF-49): whether Antigravity is installed and signed in; sign-in runs agy in a terminal you can watch.
+  // The check runs `agy models`, which lists models only when signed in; it is run when Settings opens, not polled.
+  ipcMain.handle('agent:state', async () => {
+    const bin = agyBin()
+    if (!bin) return { defaultEngine: getSettings(db).defaultEngine, agy: { installed: false, signedIn: false, detail: 'not installed' } }
+    return new Promise((resolve) => {
+      execFile(bin, ['models'], { timeout: 20_000 }, (err, out) => resolve({
+        defaultEngine: getSettings(db).defaultEngine,
+        agy: { installed: true, signedIn: !err && /\t/.test(out), detail: err ? (err.message.split('\n')[0] ?? '').slice(0, 160) : `${out.split('\n').filter((l) => l.includes('\t')).length} models` }
+      }))
+    })
+  })
+  ipcMain.handle('agent:signIn', () => {
+    const bin = agyBin()
+    if (!bin) throw new Error('Antigravity (agy) is not installed')
+    return { ...terms.spawn({ command: bin, args: [], cwd: homedir(), closeAfterExit: true }), title: 'Sign in to Antigravity' }
+  })
+  ipcMain.handle('graph:state', () => {
+    const bin = graphifyBin()
+    const top = graphTop()
+    const file = top ? join(top, GRAPH_FILE) : null
+    return { installed: !!bin, repo: top, built: file && existsSync(file) ? statSync(file).mtime.toISOString() : null }
+  })
+  ipcMain.handle('graph:install', () => ({
+    ...terms.spawn({ command: '/bin/zsh', args: ['-lc', 'brew install uv && uv tool install graphifyy && ~/.local/bin/graphify --version'], closeAfterExit: true }), title: 'Install Graphify'
+  }))
+  ipcMain.handle('graph:build', (_e, folder?: string | null) => {
+    const bin = graphifyBin()
+    const top = graphTop(folder)
+    if (!bin) throw new Error('graphify is not installed')
+    if (!top) throw new Error(folder ? `not a git repo: ${folder}` : 'open a git repo first')
+    excludeOut(top)
+    return { ...terms.spawn({ command: '/usr/bin/env', args: [...unsetModelKeys(process.env), 'GRAPHIFY_QUERY_LOG_DISABLE=1', bin, ...buildArgs(top, 'build')], cwd: top, closeAfterExit: true }), title: 'Build code graph' }
   })
   ipcMain.handle('integrations:remove', (_e, name: string, scope: Scope) => {
     if (!/^[A-Za-z0-9_-]{1,64}$/.test(name) || !SCOPES.includes(scope)) throw new Error('bad server name or scope')
-    return { ...terms.spawn({ command: 'claude', args: ['mcp', 'remove', name, '--scope', scope], cwd: inFolder(scope) }), title: `Remove ${name}` }
+    return { ...terms.spawn({ command: 'claude', args: ['mcp', 'remove', name, '--scope', scope], cwd: inFolder(scope), closeAfterExit: true }), title: `Remove ${name}` }
   })
   ipcMain.handle('integrations:openConnectors', () => openExternalSafely(CONNECTORS_URL))
   ipcMain.handle('catalog:list', () => readCatalog(getWorkspace(db).current, undefined, nearby()))
@@ -383,7 +443,7 @@ export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalMana
   })
   ipcMain.handle('catalog:nearby', () => {
     const f = getWorkspace(db).current
-    return f ? { on: getSettings(db).nearbySkills, ...skillDirs(f) } : { on: getSettings(db).nearbySkills, dirs: [], skipped: [] }
+    return f ? { on: getSettings(db).nearbySkills, ...skillDirs(f) } : { on: getSettings(db).nearbySkills, dirs: [], skipped: [], untrusted: [] }
   })
 
   // A chat's end, and the parts some views need, instead of the whole conversation (SIGNOFF-38-PERF/D1).
@@ -391,11 +451,19 @@ export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalMana
   ipcMain.handle('chat:agents', (_e, session: string) => agentEvents(chat.history(session)))
   ipcMain.handle('chat:points', (_e, session: string) => chatPoints(chat.history(session)))
   ipcMain.handle('chat:status', (_e, session: string) => chat.status(session))
-  ipcMain.handle('chat:send', (_e, session: string | null, text: string, images: ChatImage[] = [], choice?: RouteChoice, files: string[] = []) => chat.routeAndSend(session, text, trusted(), images, choice, files))
+  ipcMain.handle('chat:send', (_e, session: string | null, text: string, images: ChatImage[] = [], choice?: RouteChoice, files: string[] = [], engine?: 'claude' | 'antigravity') => chat.routeAndSend(session, text, trusted(), images, choice, files, engine))
+  ipcMain.handle('chat:setEngine', (_e, session: string, engine: 'claude' | 'antigravity') => chat.setEngine(session, engine))
   // A new session with a team setup (IDE/D21); its Claude terminal starts with the first message, like any chat.
-  ipcMain.handle('chat:create', (_e, workflow: string) => {
+  ipcMain.handle('chat:create', (_e, workflow: string, engine?: 'claude' | 'antigravity') => {
     const w = getWorkflow(db, workflow)
-    return chat.create(trusted(), { workflow: w.id === 'solo' ? null : w.id })
+    return chat.create(trusted(), { workflow: w.id === 'solo' ? null : w.id, engine })
+  })
+  // Row +: a new chat nested under a session, in its folder and on its ticket and branch (no worktree, no team role).
+  ipcMain.handle('chat:createChild', (_e, parent: string) => {
+    const p = db.prepare('SELECT id, cwd, ticket, branch FROM sessions WHERE id = ?').get(parent) as { id: string; cwd: string | null; ticket: string | null; branch: string | null } | undefined
+    if (!p?.cwd) throw new Error('That session has no folder to start a session in.')
+    needFolder(p.cwd)
+    return chat.create(p.cwd, { parent: p.id, ticket: p.ticket, branch: p.branch })
   })
   ipcMain.handle('split:start', (_e, decision: string, keep: number[]) => teams.start(decision, keep))
   // The code lines behind a decision's evidence, read from that decision's session folder only.
@@ -426,7 +494,8 @@ export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalMana
     const dir = join(app.getPath('userData'), 'open')
     mkdirSync(dir, { recursive: true })
     const file = join(dir, `${session}.command`)
-    writeFileSync(file, `#!/bin/sh\nexec tmux ${chat.attachArgs(session).map((a) => `'${a.replace(/'/g, `'\\''`)}'`).join(' ')}\n`)
+    const attach = chat.attachCommand(session)
+    writeFileSync(file, `#!/bin/sh\nexec ${[attach.command, ...attach.args].map((a) => `'${a.replace(/'/g, `'\\''`)}'`).join(' ')}\n`)
     chmodSync(file, 0o755)
     const err = await shell.openPath(file)
     if (err) throw new Error(err)
@@ -456,6 +525,15 @@ export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalMana
     setRemoved(db, id, true)
   })
   ipcMain.handle('session:restore', (_e, id: string) => setRemoved(db, id, false))
+  // A session whose folder is gone: add its worktree again, or move it to a folder you pick (as register --cwd).
+  ipcMain.handle('session:restoreFolder', (_e, id: string) => restoreSessionFolder(db, id))
+  ipcMain.handle('session:pickFolder', async (_e, id: string) => {
+    const w = window()
+    const r = w ? await dialog.showOpenDialog(w, { properties: ['openDirectory'] }) : null
+    const dir = r && !r.canceled ? r.filePaths[0] : undefined
+    if (dir) moveSession(db, id, dir)
+    return dir ?? null
+  })
   ipcMain.handle('session:delete', (_e, ids: string[]) => {
     for (const id of ids) {
       chat.stop(id)
@@ -463,6 +541,8 @@ export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalMana
     }
   })
   ipcMain.handle('chat:interrupt', (_e, session: string) => chat.interrupt(session))
+  ipcMain.handle('chat:pressEnter', (_e, session: string) => chat.pressEnter(session))
+  ipcMain.handle('chat:restart', (_e, session: string) => chat.restart(session))
   ipcMain.handle('chat:setMode', (_e, session: string, mode: Mode) => chat.setMode(session, mode))
   ipcMain.handle('chat:choose', (_e, session: string, question: string, option: number) => chat.choose(session, question, option))
   // Terminal chats: Shift+Tab cycles Claude Code's mode; model and effort are typed as /model and /effort.
@@ -492,12 +572,12 @@ export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalMana
     if (cur && onScreen()) {
       try {
         gitRan()
-        const r = await review(cur, 'branch', sessionBase)
+        const r = await reviewOf(cur, 'branch', 0) // joins a run under way, never an earlier result
         watchRoots('folder', r.groups.map((g) => g.root))
         const snap = JSON.stringify(r)
         if (snap !== last) {
           last = snap
-          sendTo(window(), 'ws:changed')
+          changed.call()
         }
       } catch (e) {
         console.error('reading git changes failed:', (e as Error).message)
@@ -516,10 +596,12 @@ export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalMana
     stopped = true
     clearTimeout(timer)
     repoWatch.close()
+    changed.stop()
     offBack()
     offEvent()
     offStatus()
     offHandoff()
     offTests()
+    tests.dispose()
   }
 }

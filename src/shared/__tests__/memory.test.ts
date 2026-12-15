@@ -32,7 +32,7 @@ describe('memory', () => {
   it('indexes reviews and chat text, not tool noise or handoff notes', () => {
     const db = fresh()
     b.touchSession(db, 's1', { ticket: 'ABC-3' })
-    b.addReview(db, { ticket: 'ABC-3', session: 's1', title: 'Customer invoice filter', patch: '# a.rb  (new)\n+x\n' })
+    b.addReview(db, { ticket: 'ABC-3', session: 's1', title: 'Customer invoice filter', patch: '# a.rb  (new)\n+x\n', sensitive: [], checks: [], impact: null })
     indexChatEvent(db, 's1', '1', { type: 'prompt', text: 'Why does the VAT filter skip legacy invoices?' }, 't')
     indexChatEvent(db, 's1', '2', { type: 'prompt', kind: 'handoff', text: 'legacy handoff note' }, 't')
     indexChatEvent(db, 's1', '3', { type: 'assistant', message: { content: [{ type: 'tool_use' }, { type: 'text', text: 'Legacy invoices have no origin column.' }] } }, 't')

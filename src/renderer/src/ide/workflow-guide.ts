@@ -53,7 +53,7 @@ export function flowSteps(team: Role[]): string[] {
 }
 
 // Things in a setup that will not work the way they read, or will cost more than expected.
-export function warnings(team: Role[], cap: number): string[] {
+export function warnings(team: Role[]): string[] {
   if (!team.length) return []
   const out: string[] = []
   const names = team.map((r) => r.role.trim().toLowerCase())
@@ -67,7 +67,5 @@ export function warnings(team: Role[], cap: number): string[] {
   if (reviewers && reviewers.count !== null && reviewers.count > 1) out.push(`${reviewers.count} reviewers each review every piece: more cost, rarely more value.`)
   if (team[0]?.role === 'reviewer') out.push('The reviewer is the first role, so the lead would give each piece to a reviewer, which never edits code. Put the builders first.')
   for (const r of team.slice(1)) if (r.count === null) out.push(`"${r.role}" has no count and is not the first role, so it only starts if the lead picks it for its pieces.`)
-  const children = (team[0].count ?? 1) + team.slice(1).reduce((s, r) => s + (r.count ?? 0), 0)
-  if (children > cap) out.push(`This starts at least ${children} sessions under the lead, but Settings allows ${cap}. The start will be refused: lower the counts or raise the cap.`)
   return out
 }

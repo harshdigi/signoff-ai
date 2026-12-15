@@ -1,13 +1,14 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { readFileSync } from 'fs'
+import { readFileSync, renameSync, writeFileSync } from 'fs'
 import { join } from 'path'
 import type { Settings } from './settings'
 
 // How the app starts claude so the session follows the decision protocol (IDE/D7).
 // - The user's own Claude config is never touched: everything is per session, by flag and env.
 // - --plugin-dir loads resources/decision-protocol: hooks plus decide on the Bash PATH.
-// - --append-system-prompt carries resources/protocol.md, the user's profile (IDE/D16 A) and their preferences.
+// - --append-system-prompt-file carries resources/protocol.md, the user's profile (IDE/D16 A) and their preferences.
+// - A file, not inline text: tmux refuses a command over ~16 KB ("command too long"), and the prompt outgrew that.
 // - Read at each start, so a saved setting applies to the next session.
 export type ClaudeLaunch = { args: string[]; env: Record<string, string> }
 
@@ -24,10 +25,19 @@ export function protocolParts(resources: string, settings: Settings): string[] {
   ]
 }
 
-export function protocolLaunch(p: { resources: string; cli: string; db: string; node: string; settings: Settings; addDirs?: string[] }): ClaudeLaunch {
+// promptFile: where the joined prompt is written; rewritten at each start.
+export function protocolLaunch(p: { resources: string; cli: string; db: string; node: string; settings: Settings; promptFile: string; addDirs?: string[] }): ClaudeLaunch {
+  writePrompt(p.promptFile, protocolParts(p.resources, p.settings).join('\n'))
   return {
-    args: ['--plugin-dir', join(p.resources, 'decision-protocol'), '--append-system-prompt', protocolParts(p.resources, p.settings).join('\n'), ...(p.addDirs ?? []).flatMap((d) => ['--add-dir', d])],
+    args: ['--plugin-dir', join(p.resources, 'decision-protocol'), '--append-system-prompt-file', p.promptFile, ...(p.addDirs ?? []).flatMap((d) => ['--add-dir', d])],
     // DECISION_IDE_APP: marks sessions the app started, so the global terminal hooks (--terminal) stay out of them.
     env: { DECISION_IDE_DB: p.db, DECISION_IDE_CLI: p.cli, DECISION_IDE_NODE: p.node, DECISION_IDE_APP: '1' }
   }
+}
+
+// Written whole, then renamed: a session starting at the same moment never reads half a file.
+function writePrompt(file: string, text: string): void {
+  const tmp = `${file}.${process.pid}.tmp`
+  writeFileSync(tmp, text, { mode: 0o600 })
+  renameSync(tmp, file)
 }

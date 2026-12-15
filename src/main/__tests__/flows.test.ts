@@ -41,7 +41,7 @@ describe('flow docs', () => {
     write(docs, 'a/CLAUDE.md', 'hi')
     expect(readDoc(docs, 'a/CLAUDE.md')).toBe('hi')
     expect(() => readDoc(docs, '../../etc/passwd')).toThrow('not a doc in the flow docs folder')
-    expect(indexDocs('')).toEqual({ anchors: [], docs: [] })
+    expect(indexDocs('')).toEqual({ anchors: [], docs: [], stamp: '' })
   })
 
   it('finds the flow docs folder of a workspace: Claude Docs inside or next to it, else a docs folder inside', () => {

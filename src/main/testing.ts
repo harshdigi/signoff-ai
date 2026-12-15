@@ -1,10 +1,9 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { execFile } from 'child_process'
-import { existsSync, mkdtempSync, readFileSync } from 'fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'fs'
 import { tmpdir } from 'os'
 import { basename, dirname, join } from 'path'
-import { promisify } from 'util'
+import { runGit } from './git-run'
 import { inUserShell, type TerminalManager } from './terminals'
 
 // Test panel (IDE/D16 E): find specs, pick the ones related to a change, run one file or one example
@@ -18,7 +17,6 @@ export type TestRun = {
   started_at: number; finished_at: number | null
 }
 
-const run = promisify(execFile)
 const read = (p: string): string => (existsSync(p) ? readFileSync(p, 'utf8') : '')
 
 export function detectFramework(root: string): Framework | null {
@@ -41,7 +39,7 @@ const SPEC: Record<Framework, RegExp> = {
 
 // Tracked and new (not ignored) files, from git: fast even in large repos.
 export async function listSpecs(root: string, fw: Framework): Promise<string[]> {
-  const { stdout } = await run('git', ['ls-files', '--cached', '--others', '--exclude-standard'], { cwd: root, maxBuffer: 64 * 1024 * 1024 })
+  const stdout = await runGit(root, ['ls-files', '--cached', '--others', '--exclude-standard'])
   return stdout.split('\n').filter((f) => SPEC[fw].test(f) && !f.includes('node_modules/')).sort()
 }
 
@@ -152,10 +150,13 @@ export function parseReport(fw: Framework, root: string, text: string): { exampl
 
 const strip = (s: string): string => s.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\r/g, '')
 
+// Runs kept per folder for the Tests panel; older ones are forgotten.
+export const KEEP_TEST_RUNS_PER_FOLDER = 20
+
 export class TestRunner {
-  private runs = new Map<string, TestRun>()
+  private runs = new Map<string, TestRun>() // in the order they started
   private listeners = new Set<(r: TestRun) => void>()
-  private reports = new Map<string, string>() // run id -> where its reporter writes JSON
+  private reports = new Map<string, string>() // run id -> where its reporter writes JSON, until it is read
 
   constructor(private terms: TerminalManager) {
     terms.onExit(({ id }) => {
@@ -177,15 +178,37 @@ export class TestRunner {
   start(root: string, fw: Framework, target: string | string[]): TestRun {
     const out = join(mkdtempSync(join(tmpdir(), 'decision-ide-test-')), 'report.json')
     const cmd = command(fw, target, out)
-    const t = this.terms.spawn({ ...inUserShell(cmd), cwd: root })
+    const t = this.terms.spawn({ ...inUserShell(cmd), cwd: root, closeAfterExit: true })
     const r: TestRun = {
       id: t.id, root, target: Array.isArray(target) ? target.join(' ') : target, framework: fw, command: cmd, terminal: t.id, status: 'running', examples: [], summary: '', error: null,
       started_at: Date.now(), finished_at: null
     }
     this.runs.set(r.id, r)
     this.reports.set(r.id, out)
+    this.forgetOldRuns(root)
     this.emit(r)
     return r
+  }
+
+  // Deletes the report folders still on disk (runs not finished). On quit.
+  dispose(): void {
+    for (const id of [...this.reports.keys()]) this.dropReport(id)
+  }
+
+  private forgetOldRuns(root: string): void {
+    const ofRoot = [...this.runs.values()].filter((r) => r.root === root)
+    for (const r of ofRoot.slice(0, -KEEP_TEST_RUNS_PER_FOLDER)) {
+      this.runs.delete(r.id)
+      this.dropReport(r.id)
+    }
+  }
+
+  // The report's temp folder is deleted once read, or when its run is forgotten.
+  private dropReport(id: string): void {
+    const out = this.reports.get(id)
+    if (!out) return
+    this.reports.delete(id)
+    rmSync(dirname(out), { recursive: true, force: true })
   }
 
   private finish(r: TestRun): void {
@@ -202,6 +225,7 @@ export class TestRunner {
       r.status = 'error'
       r.error = strip(this.terms.replay(r.terminal)).trim().split('\n').slice(-25).join('\n')
     }
+    this.dropReport(r.id)
     this.emit(r)
   }
 

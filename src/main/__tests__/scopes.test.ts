@@ -1,7 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { execFileSync } from 'child_process'
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'fs'
+import { mkdirSync, mkdtempSync, realpathSync, utimesSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { describe, expect, it } from 'vitest'
@@ -36,6 +36,19 @@ describe('review scopes', () => {
     const r = await scoped(db, { folder: repo, sessionFiles: null, scope: 'session', sessionBase: () => ({ base: 'main', pin: null }), shellRoots: [realpathSync(repo)] })
     expect(r.groups.flatMap((g) => g.files.map((f) => f.path))).toEqual(['new.rb', 'old.rb', 'wip.rb'])
   })
+
+  it('with the session start known, a shell-changed repo shows only its commits and edits from then on (SIGNOFF-50)', async () => {
+    const { repo, db } = setup()
+    // Uncommitted, but last modified before the session began: someone else's work in a shared checkout.
+    writeFileSync(join(repo, 'stale.rb'), 'older\n')
+    utimesSync(join(repo, 'stale.rb'), new Date(yesterday), new Date(yesterday))
+    const since = new Date(Date.now() - 3600 * 1000).toISOString()
+    const r = await scoped(db, { folder: repo, sessionFiles: null, scope: 'session', sessionBase: () => ({ base: 'main', pin: null }), shellRoots: [realpathSync(repo)], since })
+    expect(r.groups.flatMap((g) => g.files.map((f) => f.path))).toEqual(['new.rb', 'wip.rb'])
+    // Files it edited directly count too, whenever they changed.
+    const both = await scoped(db, { folder: repo, sessionFiles: [join(repo, 'old.rb')], scope: 'session', sessionBase: () => ({ base: 'main', pin: null }), shellRoots: [realpathSync(repo)], since })
+    expect(both.groups.flatMap((g) => g.files.map((f) => f.path))).toEqual(['new.rb', 'old.rb', 'wip.rb'])
+  }, 20_000)
 
   it('ticket: the whole branch; session: only its files; today: since yesterday; uncommitted: not committed; commit: one commit', async () => {
     const { repo, db } = setup()

@@ -10,13 +10,19 @@ import MonitorPanel from './MonitorPanel'
 import Story from './Story'
 import AutonomyPanel from '../chat/AutonomyPanel'
 import DiscussSwitch from '../chat/DiscussSwitch'
+import GodModeSwitch from './GodModeSwitch'
+import { useGodMode } from './use-god-mode'
+import ProjectMap from './ProjectMap'
 import { toRows, toolSummary, type ToolRow } from '../chat/transcript'
 import { errText, type Term, type Workflow } from './types'
 import { Icon } from './icons'
+import SimpleTabs from './SimpleTabs'
+import type { Layout } from './simple-layout'
 
-// One session, in tabs (IDE/D20): Chat, Files changed, Decisions, Agents, Terminals.
+// One session, in tabs (IDE/D20): Chat, Files changed, Decisions, Agents, Terminals; Map β with God mode on (SIGNOFF-51).
 // - Chat and Files changed are passed in, so the chat stays mounted (the toolbar sends to it) on any tab.
-export type SessionTab = 'chat' | 'files' | 'tests' | 'ship' | 'monitor' | 'story' | 'decisions' | 'agents' | 'terminals'
+import type { SessionTab } from './simple-layout'
+export type { SessionTab }
 
 type Props = {
   session: Session | null; workflow: Workflow | null; board: BoardState; refresh: () => void
@@ -26,14 +32,26 @@ type Props = {
   open: (session: string) => void
   ask: (text: string) => void  // send to this session's chat
   startTerminal: () => void // start (or attach) this session's Claude terminal
+  showTerminal: (id: string, title: string) => void // show a terminal the app started (Map β: build the code graph)
+  layout: Layout // simple: three tabs, More ▸ and ⋯ (SimpleTabs)
 }
 
-export default function SessionPage({ session: s, board, refresh, tab, setTab, chat, files, terms, term, setTerm, newShell, closeTerm, open, ask, startTerminal }: Props): React.JSX.Element {
+export default function SessionPage({ session: s, board, refresh, tab, setTab, chat, files, terms, term, setTerm, newShell, closeTerm, open, ask, startTerminal, showTerminal, layout }: Props): React.JSX.Element {
   const waiting = s ? waitingOn(board, s.id) : 0
   const children = s ? board.sessions.filter((c) => c.parent_id === s.id && !c.archived) : []
   const plan = s ? board.tests.filter((t) => t.plan === (s.ticket ?? s.id)) : []
   const running = terms.filter((t) => !t.exited).length
   const [err, setErr] = useState<string | null>(null)
+  const god = useGodMode(s?.id ?? null)
+  // Map β closes with God mode: the page goes back to Chat.
+  const mapGone = tab === 'map' && !!god.mode && !(god.mode.beta && god.mode.on)
+  useEffect(() => { if (mapGone) setTab('chat') }, [mapGone, setTab])
+  // Map β stays mounted once opened (hidden on other tabs), so its view, zoom and picks survive a tab switch.
+  // It is unmounted when God mode goes off or another session opens.
+  const godOn = !!god.mode && god.mode.beta && god.mode.on
+  const [mapFor, setMapFor] = useState<string | null>(null)
+  const mapWanted = !godOn ? null : tab === 'map' && s ? s.id : mapFor
+  if (mapWanted !== mapFor) setMapFor(mapWanted) // adjusted while rendering (React's pattern for state derived from props)
   // Opening Terminals starts the session's Claude terminal when it has none yet (a session the chat can type into).
   const hasClaudeTerm = !!s && terms.some((t) => t.session === s.id && !t.exited)
   // Once per session until its terminal shows up, so a slow start is not asked for twice.
@@ -52,15 +70,20 @@ export default function SessionPage({ session: s, board, refresh, tab, setTab, c
   }, [tab, s, hasClaudeTerm, startTerminal])
   const tabs: [SessionTab, string, number | null][] = [
     ['chat', 'Chat', null], ['files', 'Files changed', null], ['tests', 'Test plan', plan.length ? plan.filter((t) => t.status === 'pass').length : null], ['ship', 'Ship', null], ['monitor', 'Monitor', null], ['story', 'Story', null], ['decisions', 'Decisions', waiting || null],
-    ['agents', 'Agents', children.length || null], ['terminals', 'Terminals', running || null]
+    ['agents', 'Agents', children.length || null], ['terminals', 'Terminals', running || null],
+    ...(god.mode?.beta && god.mode.on ? [['map', 'Map β', null] as [SessionTab, string, null]] : [])
   ]
   return (
     <div className="session-page">
       <div className="subtabs session-tabs">
-        {tabs.map(([k, name, n]) => (
-          <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{name}{n !== null && <span className={k === 'decisions' ? 'count' : 'n'}>{n}</span>}</button>
-        ))}
-        <span className="tabs-right"><DiscussSwitch session={s?.id ?? null} /><AutonomyPanel session={s?.id ?? null} place="down" /></span>
+        {layout === 'simple' ? <SimpleTabs tab={tab} setTab={setTab} tabs={tabs} god={god} session={s?.id ?? null} /> : (
+          <>
+            {tabs.map(([k, name, n]) => (
+              <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{name}{n !== null && <span className={k === 'decisions' ? 'count' : 'n'}>{n}</span>}</button>
+            ))}
+            <span className="tabs-right"><GodModeSwitch {...god} /><DiscussSwitch session={s?.id ?? null} /><AutonomyPanel session={s?.id ?? null} place="down" /></span>
+          </>
+        )}
         {err && <span className="err">{err}</span>}
       </div>
       <div className="session-body">
@@ -71,6 +94,7 @@ export default function SessionPage({ session: s, board, refresh, tab, setTab, c
         {tab === 'ship' && (s ? <Ship s={s} b={board} ask={ask} openChat={() => setTab('chat')} /> : <p className="empty pad">Nothing to ship yet.</p>)}
         {tab === 'monitor' && (s ? <div className="view"><MonitorPanel key={s.id} session={s.id} /></div> : <p className="empty pad">No session.</p>)}
         {tab === 'story' && (s ? <Story session={s.id} /> : <p className="empty pad">The story starts once the chat has.</p>)}
+        {s && godOn && mapFor === s.id && <div className="session-pane" hidden={tab !== 'map'}><ProjectMap key={s.id} session={s.id} visible={tab === 'map'} ask={ask} openChat={() => setTab('chat')} showTerminal={showTerminal} /></div>}
         {tab === 'agents' && <AgentsTab s={s} subs={children} open={open} />}
         {/* The session's Claude terminal plus shells opened for it; several can run at once. */}
         {tab === 'terminals' && <BottomPanel terms={terms} active={term} setActive={setTerm} close={closeTerm} newShell={s ? newShell : undefined}

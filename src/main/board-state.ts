@@ -1,11 +1,15 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { existsSync } from 'fs'
 import { expireStaleApprovals, type Approval } from '../shared/approvals'
 import { isOutward, serviceOf } from '../shared/outward'
 import type { Subtask, Ticket } from '../shared/tickets'
 import type { Store } from './store'
 import type { TestCase } from '../shared/testplan'
 import type { Comment } from '../shared/comments'
+import type { Check, Hit } from '../shared/sensitive'
+import type { Impact } from '../shared/graph'
+import { readActivity, type ActivityStatus } from '../shared/activity'
 
 // The board as the window sees it: one snapshot read in a single transaction, so it is never half-updated.
 export interface ThreadEntry { who: string; text: string; at: string; verdict?: string | null }
@@ -21,11 +25,12 @@ export interface Decision {
   thread_count: number
 }
 // diff: null for closed reviews (fetched when opened: board:reviewDiff), so the board stays small; lines: its size.
-export interface Change { id: string; file: string; diff: string | null; lines: number; verdict: 'pending' | 'accept' | 'reject' | 'question'; comment: string | null; thread: ThreadEntry[] }
-export interface Review {
+export interface Change { id: string; file: string; diff: string | null; lines: number; verdict: 'pending' | 'accept' | 'reject' | 'question'; comment: string | null; thread: ThreadEntry[] }export interface Review {
   id: string; ticket: string; session: string | null; title: string; summary: string | null
   status: 'open' | 'accepted' | 'changes_requested' | 'replaced' | 'dismissed'; note: string | null; created_at: string; submitted_at: string | null; updated_at: string
   changes: Change[]
+  sensitive: Hit[]; checks: Check[]  // SIGNOFF-44-REVIEW: areas it touches (empty: not sensitive), and what must be ticked
+  impact: Impact | null              // SIGNOFF-46-GRAPH: files outside the diff that use what changed; null: no code graph
 }
 export interface Session {
   id: string; title: string | null; description: string | null; note: string | null; ticket: string | null
@@ -35,6 +40,8 @@ export interface Session {
   effort: string | null                                            // last /effort set from the composer
   parent_id: string | null; context_used: number | null; context_window: number | null; workflow: string | null; role: string | null; tmux: string | null
   pending: number                    // undelivered board messages
+  folderMissing: boolean             // its recorded folder is gone: it cannot start until restored or moved
+  activity: { status: ActivityStatus; detail: string | null; since: string } | null // live status from the hooks; null: none reported yet
 }
 export interface Message { id: string; session: string; text: string; by: string; created_at: string; delivered_at: string | null; via: string | null; decision_id: string | null; submitted_at: string | null; failed: string | null }
 export interface BoardState { comments: Comment[]; tests: TestCase[]; sessions: Session[]; decisions: Decision[]; reviews: Review[]; approvals: (Approval & { outward: boolean; service: string })[]; messages: Message[]; tickets: (Ticket & { subtasks: Subtask[] })[] }
@@ -58,8 +65,10 @@ export const decisionThread = (db: Store, id: string): ThreadEntry[] =>
 export function readBoard(db: Store): BoardState {
   return db.transaction((): BoardState => {
     const pending = new Map((db.prepare('SELECT session_id, count(*) AS n FROM messages WHERE delivered_at IS NULL GROUP BY session_id').all() as { session_id: string; n: number }[]).map((r) => [r.session_id, r.n]))
+    const activity = new Map(readActivity(db).map((a) => [a.session_id, { status: a.status, detail: a.detail, since: a.since }]))
     const sessions = (db.prepare('SELECT * FROM sessions ORDER BY updated_at DESC').all() as Row[]).map((s) => ({
-      ...(s as unknown as Session), archived: Boolean(s.archived), pending: pending.get(String(s.id)) || 0
+      ...(s as unknown as Session), archived: Boolean(s.archived), pending: pending.get(String(s.id)) || 0, activity: activity.get(String(s.id)) ?? null,
+      folderMissing: !!s.cwd && !existsSync(String(s.cwd))
     }))
     const dThreads = new Map((db.prepare('SELECT decision_id, count(*) AS n FROM decision_thread GROUP BY decision_id').all() as { decision_id: string; n: number }[]).map((r) => [r.decision_id, r.n]))
     const decisions = (db.prepare('SELECT * FROM decisions ORDER BY created_at, rowid').all() as Row[]).map((d) => ({
@@ -71,6 +80,7 @@ export function readBoard(db: Store): BoardState {
     const changes = group(db.prepare('SELECT * FROM review_changes ORDER BY rowid').all() as Row[], 'review_id')
     const reviews = (db.prepare('SELECT * FROM reviews ORDER BY created_at, rowid').all() as Row[]).map((r) => ({
       ...(r as unknown as Review), session: (r.session_id as string) ?? null,
+      sensitive: r.sensitive ? (JSON.parse(String(r.sensitive)) as Hit[]) : [], checks: r.checks ? (JSON.parse(String(r.checks)) as Check[]) : [], impact: r.impact ? (JSON.parse(String(r.impact)) as Impact) : null,
       changes: (changes.get(String(r.id)) || []).map((c) => ({
         id: String(c.change_id), file: String(c.file), diff: r.status === 'open' ? String(c.diff) : null, lines: String(c.diff).split('\n').length, verdict: c.verdict as Change['verdict'], comment: (c.comment as string) ?? null,
         thread: (rThreads.get(`${r.id}/${c.change_id}`) || []).map(({ who, text, verdict, at }) => ({ who, text, verdict, at }) as ThreadEntry)

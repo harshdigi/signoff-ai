@@ -1,7 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { useRef, useState } from 'react'
-import { around } from './code-ref'
+import { around, openCode } from './code-ref'
 import { base, errText } from './types'
 import { CodeLine } from './CodeBlock'
 import { useColoredLines } from './use-colored-lines'
@@ -37,7 +37,6 @@ function Preview({ ref_, lines }: { ref_: Ref; lines: { n: number; text: string 
     </>
   )
 }
-const openCode = (r: Ref): void => void window.dispatchEvent(new CustomEvent('open-code', { detail: r }))
 
 export default function CodeRef({ text, session }: { text: string; session: string | null }): React.JSX.Element {
   const [state, setState] = useState<State>({ phase: 'idle' })
