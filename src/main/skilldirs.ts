@@ -1,7 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { execFileSync } from 'child_process'
-import { existsSync, readdirSync } from 'fs'
+import { existsSync, readdirSync, readFileSync } from 'fs'
 import { homedir } from 'os'
 import { dirname, join, resolve } from 'path'
 
@@ -11,7 +11,8 @@ import { dirname, join, resolve } from 'path'
 // - skills in child folders load only once Claude touches a file there;
 // - --add-dir loads a folder's .claude skills, commands and agents at start (and also grants file access there).
 
-export type SkillDirs = { dirs: string[]; skipped: { dir: string; sameAs: string }[] }
+// untrusted: folders with skills that are left out because Claude Code has not trusted them (SIGNOFF-48-TRUST).
+export type SkillDirs = { dirs: string[]; skipped: { dir: string; sameAs: string }[]; untrusted: string[] }
 
 const MAX_DEPTH = 3
 const MAX_DIRS = 20
@@ -52,13 +53,30 @@ function children(dir: string, depth: number, out: string[]): void {
   }
 }
 
-export function skillDirs(cwd: string, home = homedir()): SkillDirs {
+// Whether Claude Code trusts a folder: its own entry in ~/.claude.json, or its repo's (read only).
+// - An added folder it does not trust stops the session at start with "Is this a directory you created or one you
+//   trust?", and that answer holds for one session only (checked with Claude Code 2.1.326). So untrusted folders are
+//   left out; starting Claude in that folder once and trusting it there lets them in.
+// - An unreadable ~/.claude.json counts as trusting nothing: no folder is added rather than a session that stops.
+export function trustedIn(home: string): (dir: string) => boolean {
+  let projects: Record<string, { hasTrustDialogAccepted?: boolean }> = {}
+  try {
+    projects = (JSON.parse(readFileSync(join(home, '.claude.json'), 'utf8')) as { projects?: typeof projects }).projects ?? {}
+  } catch {
+    projects = {}
+  }
+  return (dir) => projects[dir]?.hasTrustDialogAccepted === true || projects[repoRoot(dir) ?? '']?.hasTrustDialogAccepted === true
+}
+
+export function skillDirs(cwd: string, home = homedir(), trusted: (dir: string) => boolean = trustedIn(home)): SkillDirs {
   const start = resolve(cwd)
   const found: string[] = []
   // Parents above what Claude Code loads by itself (above the repo root, or above the start folder outside git), up to home.
   const top = repoRoot(start) ?? start
   for (let p = dirname(top); p !== dirname(p) && p.startsWith(resolve(home) + '/'); p = dirname(p)) if (hasClaude(p)) found.push(p)
   children(start, 1, found)
+  const untrusted = found.filter((d) => !trusted(d))
+  for (const d of untrusted) found.splice(found.indexOf(d), 1)
   // A folder whose items are all provided by another (the start folder, or a bigger folder) is a copy: skip it.
   // Bigger folders go first, so the most complete copy of a repo is the one kept.
   const own = provides(start)
@@ -75,5 +93,5 @@ export function skillDirs(cwd: string, home = homedir()): SkillDirs {
   // Report in folder order, as found.
   const dirs = found.filter((d) => kept.includes(d))
   skipped.sort((x, y) => found.indexOf(x.dir) - found.indexOf(y.dir))
-  return { dirs, skipped }
+  return { dirs, skipped, untrusted }
 }

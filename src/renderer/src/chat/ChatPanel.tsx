@@ -12,6 +12,8 @@ import { errText, type CatalogItem, type ChatStatus } from '../ide/types'
 import ApprovalCard from './ApprovalCard'
 import { foldTurns, latestTodos, stepsSummary, toRows, toolSummary, waitingInTerminal, type StepsRow, type ToolRow } from './transcript'
 import { MODES } from './modes'
+import { appendEvents, earlierCount, EMPTY_CHAT, KEEP_EVENTS, loadedEvents, type ChatEvents } from './chat-events'
+import { NEW_CHAT_DRAFT, swapDraft, type ChatDraft } from './chat-drafts'
 import { useVoice } from './use-voice'
 import { MicButton } from './MicButton'
 import { useAutonomyLine } from './use-autonomy-line'
@@ -70,11 +72,12 @@ const storedFold = (session: string): boolean => {
   }
 }
 
-const CHAT_PAGE = 400 // chat events loaded at a time
-
 const ChatPanel = forwardRef<ChatHandle, Props>(function ChatPanel({ board, refresh, folder, trusted, session, setSession, catalog, terminalFor, showTerminal }, ref) {
-  const [events, setEvents] = useState<Record<string, unknown>[]>([])
-  const [earlier, setEarlier] = useState(0) // events before the ones loaded (Load earlier)
+  // The chat's last events, bounded (chat-events.ts); more: older ones exist (Load earlier).
+  const [chatEvents, setChatEvents] = useState<ChatEvents>(EMPTY_CHAT)
+  // copy: shown from Signoff's saved copy; gone: Claude Code deleted it and there is no copy (main/transcript-copies.ts).
+  const [saved, setSaved] = useState<'copy' | 'gone' | null>(null)
+  const events = chatEvents.events
   const [live, setLive] = useState('')
   const [status, setStatus] = useState<ChatStatus | null>(null)
   const [input, setInput] = useState('')
@@ -129,20 +132,57 @@ const ChatPanel = forwardRef<ChatHandle, Props>(function ChatPanel({ board, refr
   // Shared sessions (started here, or from Terminal through the wrapper) work the same: the chat types into them.
   const shared = (s: { via: string | null; tmux: string | null }): boolean => s.via === 'chat' || !!s.tmux
   const current = board.sessions.find((s) => s.id === session)
+  // The agent (SIGNOFF-49): a session's own; for a new chat, the one picked here, starting from Settings' default.
+  const [nextEngine, setNextEngine] = useState<'claude' | 'antigravity'>('claude')
+  useEffect(() => {
+    void window.api.settings.get().then((x: { defaultEngine?: 'claude' | 'antigravity' }) => setNextEngine(x.defaultEngine ?? 'claude'))
+  }, [])
+  const engine = (current ? (current.engine === 'antigravity' ? 'antigravity' : 'claude') : nextEngine) as 'claude' | 'antigravity'
+  const agentName = engine === 'antigravity' ? 'Antigravity' : 'Claude'
+  const pickEngine = (e: 'claude' | 'antigravity'): void => {
+    if (!session) return setNextEngine(e)
+    void window.api.chat.setEngine(session, e).then(refresh, (x: unknown) => setErr(errText(x)))
+  }
   const autoLine = useAutonomyLine(session)
   // Picked session that runs in a terminal the app cannot reach: messages are queued on the board, not typed.
   const queued = !!current && !shared(current)
   const sent = board.messages.filter((m) => m.session === session)
   const term = queued ? terminalFor(session!) : null
 
+  // Each session keeps its own unsent text and attachments (chat-drafts.ts). This runs in the render where the session
+  // changed, so input/images/attached still hold the box of the session just left.
+  const drafts = useRef(new Map<string, ChatDraft<Img, Attached>>())
+  const draftKey = session ?? NEW_CHAT_DRAFT
+  const shownDraft = useRef(draftKey)
   useEffect(() => {
-    setEvents([])
-    setEarlier(0)
+    if (shownDraft.current === draftKey) return
+    const next = swapDraft(drafts.current, shownDraft.current, draftKey, { input, images, attached })
+    shownDraft.current = draftKey
+    setInput(next.input)
+    setImages(next.images)
+    setAttached(next.attached)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only on a session switch; the box values are read, not watched
+  }, [draftKey])
+
+  useEffect(() => {
+    setChatEvents(EMPTY_CHAT)
+    setSaved(null)
     setLive('')
     if (!session || queued) return setStatus(null)
     let alive = true
     // The chat's end only (SIGNOFF-38-PERF/D1); Load earlier asks for more.
-    window.api.chat.tail(session, CHAT_PAGE).then((h: { events: Record<string, unknown>[]; earlier: number }) => { if (alive) { setEvents(h.events); setEarlier(h.earlier) } })
+    window.api.chat.tail(session, KEEP_EVENTS).then((h: { events: Record<string, unknown>[]; more: boolean; copy?: true; gone?: 'deleted' }) => {
+      if (!alive) return
+      setChatEvents(loadedEvents(h.events, h.more, KEEP_EVENTS))
+      setSaved(h.gone ? 'gone' : h.copy ? 'copy' : null)
+    })
+    // Events that arrive in the same task are added with one copy.
+    let arriving: Record<string, unknown>[] = []
+    const flush = (): void => {
+      const batch = arriving
+      arriving = []
+      if (alive) setChatEvents((c) => appendEvents(c, batch))
+    }
     window.api.chat.status(session).then((s: ChatStatus) => alive && setStatus(s))
     const offEvent = window.api.chat.onEvent(({ session: s, event }) => {
       if (s !== session) return
@@ -153,7 +193,8 @@ const ChatPanel = forwardRef<ChatHandle, Props>(function ChatPanel({ board, refr
         return
       }
       if (event.type === 'assistant' || event.type === 'result') setLive('')
-      setEvents((es) => [...es, event])
+      if (!arriving.length) queueMicrotask(flush)
+      arriving.push(event)
     })
     const offStatus = window.api.chat.onStatus((st) => st.session === session && setStatus(st))
     const offHandoff = window.api.chat.onHandoff((h) => h.from === session && setSession(h.to))
@@ -200,7 +241,7 @@ const ChatPanel = forwardRef<ChatHandle, Props>(function ChatPanel({ board, refr
         return refresh()
       }
       // Same ticket, or none: sent here. Another ticket: you choose first (routing), then sendTo sends it.
-      const r = await window.api.chat.send(session, text, images.map(({ mediaType, data }) => ({ mediaType, data })), undefined, attached.map((f) => f.path))
+      const r = await window.api.chat.send(session, text, images.map(({ mediaType, data }) => ({ mediaType, data })), undefined, attached.map((f) => f.path), session ? undefined : nextEngine)
       if (r.ask) return setRouting({ ...r.ask, text, images, files: attached })
       if (r.session !== session) setSession(r.session)
       setInput('')
@@ -217,7 +258,7 @@ const ChatPanel = forwardRef<ChatHandle, Props>(function ChatPanel({ board, refr
   const sendTo = async (choice: Choice): Promise<void> => {
     if (!routing) return
     try {
-      const r = await window.api.chat.send(session, routing.text, routing.images.map(({ mediaType, data }) => ({ mediaType, data })), choice, routing.files.map((f) => f.path))
+      const r = await window.api.chat.send(session, routing.text, routing.images.map(({ mediaType, data }) => ({ mediaType, data })), choice, routing.files.map((f) => f.path), nextEngine)
       setRouting(null)
       if (r.session !== session) setSession(r.session)
       setInput('')
@@ -295,7 +336,7 @@ const ChatPanel = forwardRef<ChatHandle, Props>(function ChatPanel({ board, refr
     }
     if (e.key === 'Escape') {
       if (menu.length) return setInput(input + ' ')
-      if (busy && session) return void window.api.chat.interrupt(session)
+      if (working && session) return void window.api.chat.interrupt(session)
     }
     if (menu.length && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
       e.preventDefault()
@@ -318,6 +359,9 @@ const ChatPanel = forwardRef<ChatHandle, Props>(function ChatPanel({ board, refr
   // A menu in the terminal means Claude is waiting for you, not working.
   const termMenu = status?.menu ?? null
   const busy = !!status?.busy && !termMenu
+  // Your message is still on its way in: Claude is not working on it yet.
+  const sending = !!status?.sending
+  const working = busy && !sending
   // The model of Claude's latest reply (opus, sonnet, haiku or fable), so the picker shows what is really answering.
   const replyModel = useMemo(() => {
     for (let i = events.length - 1; i >= 0; i--) {
@@ -348,9 +392,12 @@ const ChatPanel = forwardRef<ChatHandle, Props>(function ChatPanel({ board, refr
         }
       }} /> : null}
       <div className="chat-log" ref={scroller}>
-        {session && earlier > 0 && (
-          <button className="link chat-earlier" onClick={() => window.api.chat.tail(session, events.length + CHAT_PAGE).then((h: { events: Record<string, unknown>[]; earlier: number }) => { setEvents(h.events); setEarlier(h.earlier) })}>
-            Load earlier ({earlier} more)
+        {session && chatEvents.more && (
+          <button className="link chat-earlier" onClick={() => {
+            const n = earlierCount(chatEvents)
+            void window.api.chat.tail(session, n).then((h: { events: Record<string, unknown>[]; more: boolean }) => setChatEvents(loadedEvents(h.events, h.more, n)))
+          }}>
+            Load earlier
           </button>
         )}
         {!session && (
@@ -368,6 +415,8 @@ const ChatPanel = forwardRef<ChatHandle, Props>(function ChatPanel({ board, refr
             {current!.description && <div className="meta">{current!.description}</div>}
           </div>
         )}
+        {saved === 'gone' && <div className="queued-note">This conversation is gone: Claude Code deletes chats that were not touched for a while (its cleanupPeriodDays setting). Signoff keeps copies from now on.</div>}
+        {saved === 'copy' && <div className="meta">Showing Signoff&apos;s saved copy (the original was deleted)</div>}
         {queued && sent.map((m) => (
           <div key={m.id} className="bubble you">
             {m.text}
@@ -382,10 +431,12 @@ const ChatPanel = forwardRef<ChatHandle, Props>(function ChatPanel({ board, refr
           : r.kind === 'handoff-note' ? <details key={i} className="handoff-note"><summary>Handoff note sent to Claude</summary><pre>{r.text}</pre></details>
           : r.kind === 'notice' ? <div key={i} className="notice-row">{r.text}{r.link && <> <button className="link" onClick={() => setSession(r.link!.to)}>{r.link.label}</button></>}</div>
           : r.kind === 'result' ? <div key={i} className={'turn-end' + (r.isError ? ' bad' : '')}>{r.text}</div>
+          : r.undelivered ? <div key={i} className="err">{r.text} <button className="link" onClick={() => session && window.api.chat.pressEnter(session).catch((e: unknown) => setErr(errText(e)))}>Press Enter</button> <button className="link" onClick={showChatTerminal}>Open terminal</button></div>
           : <div key={i} className="err">{r.text}</div>
         )}
         {live && <MessageText text={live} md={md} />}
-        {busy && !live && approvals.length === 0 && <div className="thinking">Claude is working…</div>}
+        {sending && <div className="thinking">Sending your message…</div>}
+        {working && !live && approvals.length === 0 && <div className="thinking">Claude is working…</div>}
       </div>
       {informed.length > 0 && (
         <details className="informed">
@@ -430,7 +481,7 @@ const ChatPanel = forwardRef<ChatHandle, Props>(function ChatPanel({ board, refr
           </>}
         </div>
       )}
-      <div className="composer">
+      <div className="composer" data-tour="composer">
         {menu.length > 0 && (
           <div className="slash-menu">
             {menu.map((m, i) => (
@@ -460,24 +511,29 @@ const ChatPanel = forwardRef<ChatHandle, Props>(function ChatPanel({ board, refr
           onKeyUp={(e) => { if (e.key === ' ' || e.key === 'Alt') voice.release() }}
           onPaste={(e) => { if (e.clipboardData.files.length) { e.preventDefault(); addFiles(e.clipboardData.files) } }}
           onDragOver={(e) => e.preventDefault()} onDrop={(e) => { if (e.dataTransfer.files.length) { e.preventDefault(); addFiles(e.dataTransfer.files) } }}
-          placeholder={queued ? (term ? 'Type to this session (sent to its terminal)' : 'Message this session (queued until it checks the board)') : !folder ? 'Open a folder to start' : !trusted ? 'Trust this folder to chat' : busy ? 'Claude is working. You can queue a message. Esc stops.' : 'Ask Claude · / commands and skills · @ files · drop or paste files · ⇧Tab mode'} />
+          placeholder={queued ? (term ? 'Type to this session (sent to its terminal)' : 'Message this session (queued until it checks the board)') : !folder ? 'Open a folder to start' : !trusted ? 'Trust this folder to chat' : busy ? `${agentName} is working. You can queue a message. Esc stops.` : `Ask ${agentName} · / commands and skills · @ files · drop or paste files · ⇧Tab mode`} />
         {autoLine && <div className="autonomy-line" title="Change it from the settings icon on the session tab bar">{autoLine}</div>}
         <div className="composer-bar">
           {/* What is set now: the mode from Claude Code's footer, the model of its latest reply, the effort last chosen here. */}
+          {!queued && <select className="engine-pick" value={engine} title="The agent this session runs on. A session keeps its agent once its conversation starts."
+            onChange={(e) => pickEngine(e.target.value as 'claude' | 'antigravity')}>
+            <option value="claude">Claude</option>
+            <option value="antigravity">Antigravity</option>
+          </select>}
           {!queued && <><select className="mode-pick" value={current?.mode || 'default'} disabled={!session} title="Mode (⇧Tab cycles it)"
             onChange={(e) => session && void window.api.chat.setMode(session, e.target.value).catch((x: unknown) => setErr(errText(x)))}>
             {MODES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
           </select>
-          <select value={replyModel ?? current?.model ?? ''} disabled={!session} onChange={(e) => e.target.value && command(`/model ${e.target.value}`)} title="Model (sends /model)">
+          {engine === 'claude' && <><select value={replyModel ?? current?.model ?? ''} disabled={!session} onChange={(e) => e.target.value && command(`/model ${e.target.value}`)} title="Model (sends /model)">
             {!(replyModel ?? current?.model) && <option value="">Default model</option>}
             {MODELS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
           </select>
           <select value={current?.effort ?? ''} disabled={!session} onChange={(e) => e.target.value && command(`/effort ${e.target.value}`)} title="Effort (sends /effort)">
             {!current?.effort && <option value="">Default effort</option>}
             {EFFORTS.map((x) => <option key={x} value={x}>{x[0].toUpperCase() + x.slice(1)} effort</option>)}
-          </select></>}
+          </select></>}</>}
           <span className="grow" />
-          {busy && <button onClick={() => session && window.api.chat.interrupt(session)}>Stop</button>}
+          {working && <button onClick={() => session && window.api.chat.interrupt(session)}>Stop</button>}
           {!queued && <button className="attach" disabled={!trusted || !folder} title="Attach files (or drop or paste them in the box)" onClick={() => picker.current?.click()}><Icon name="clip" /></button>}
           <input ref={picker} type="file" multiple hidden onChange={(e) => { if (e.target.files) addFiles(e.target.files); e.target.value = '' }} />
           <MicButton voice={voice} disabled={!queued && (!trusted || !folder)} />

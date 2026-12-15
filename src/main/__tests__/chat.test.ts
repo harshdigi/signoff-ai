@@ -1,12 +1,14 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'fs'
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
-import { afterEach, beforeEach, describe, expect, it, onTestFinished } from 'vitest'
+import { gunzipSync } from 'zlib'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished } from 'vitest'
 import { setAutonomy } from '../../shared/autonomy'
-import { ChatManager, footerMode, inputHasText } from '../chat'
+import { CHAT_SAFETY_POLL_MS, ChatManager, footerMode, inputHasText } from '../chat'
 import { DEFAULTS, type Settings } from '../settings'
+import { TranscriptCopies } from '../transcript-copies'
 import { openStore, type Store } from '../store'
 import { TerminalManager } from '../terminals'
 import { proposeSplit } from '../../shared/team'
@@ -16,6 +18,12 @@ import { Tmux } from '../tmux'
 import { execFileSync } from 'child_process'
 import { mkdirSync, realpathSync } from 'fs'
 import { answerFromBoard, postDecision, queueMessage, setRemoved } from '../../shared/board'
+import { readActivity, recordActivity, runActivityHook } from '../../shared/activity'
+import { STUCK_AFTER_MS } from '../watchdog'
+import type { Row } from '../processes'
+import { endLeftoverTestServers, endTestServer } from './test-tmux'
+
+beforeAll(endLeftoverTestServers)
 
 // A fake interactive `claude` on PATH, run in a real terminal: it reads keystrokes, writes a transcript
 // to $HOME/.claude/projects/p/<id>.jsonl the way Claude Code does (user, assistant, turn_duration lines)
@@ -32,16 +40,33 @@ fs.mkdirSync(path.dirname(file), { recursive: true })
 const line = (o) => fs.appendFileSync(file, JSON.stringify({ sessionId: sid, timestamp: new Date().toISOString(), uuid: Math.random().toString(36).slice(2), ...o }) + '\\n')
 const footers = ['\\u23f8 manual mode on \\u00b7 ? for shortcuts', '\\u23f5\\u23f5 accept edits on (shift+tab to cycle)', '\\u23f8 plan mode on (shift+tab to cycle)']
 let mode = 0, trusting = process.env.FAKE_TRUST === '1', buf = '', menuOn = false, sel = 0
+let deafEnters = Number(process.env.FAKE_DEAF_ENTERS || Infinity)
 const prompt = () => process.stdout.write('\\r\\n> \\r\\n' + footers[mode] + '\\r\\n')
+// Like the plugin's SessionStart hook: records the transcript path and this run's ready mark (FAKE_DB: the board).
+const sessionStart = () => {
+  if (!process.env.FAKE_DB) return
+  const db = new (require(process.env.FAKE_SQLITE))(process.env.FAKE_DB)
+  db.pragma('busy_timeout = 2000')
+  const at = Date.now(), iso = new Date(at).toISOString()
+  db.prepare('UPDATE sessions SET transcript = ? WHERE id = ?').run(file, sid)
+  db.prepare("INSERT INTO session_activity (session_id, status, detail, since, updated_at, at_ms) VALUES (?, 'idle', NULL, ?, ?, ?) ON CONFLICT(session_id) DO UPDATE SET status = 'idle', detail = NULL, updated_at = excluded.updated_at, at_ms = excluded.at_ms WHERE excluded.at_ms >= session_activity.at_ms").run(sid, iso, iso, at)
+  db.close()
+}
+// FAKE_LOAD_MS: a resumed conversation loads this long; keys typed meanwhile are lost, then SessionStart runs.
+let loading = resume && Number(process.env.FAKE_LOAD_MS || 0) > 0
 process.stdin.setRawMode(true)
 // Like Claude Code: ask for bracketed paste, so a pasted message with line breaks arrives as one.
 process.stdout.write('\\x1b[?2004h')
 if (trusting) process.stdout.write('\\x1b[1mQuick\\x1b[1Csafety\\x1b[1Ccheck:\\x1b[0m Is this a project you created? \\u276fNo, exit  Yes, I trust this folder\\r\\n')
-else prompt()
+else if (loading) {
+  process.stdout.write('Resuming conversation\\u2026\\r\\n')
+  setTimeout(() => { loading = false; sessionStart(); prompt() }, Number(process.env.FAKE_LOAD_MS))
+} else { sessionStart(); prompt() }
 process.stdin.on('data', (d) => {
   let s = d.toString()
+  if (loading) { fs.appendFileSync(process.env.FAKE_LOG, JSON.stringify({ lost: s }) + '\\n'); return }
   // After the answer Claude Code redraws its whole screen (welcome box, tips, prompt).
-  if (trusting) { if (s.includes('\\r')) { trusting = false; process.stdout.write('Welcome to Claude Code\\r\\n' + 'tip: '.repeat(60)); prompt() } return }
+  if (trusting) { if (s.includes('\\r')) { trusting = false; process.stdout.write('Welcome to Claude Code\\r\\n' + 'tip: '.repeat(60)); sessionStart(); prompt() } return }
   if (s === '\\x1b[Z') { mode = (mode + 1) % footers.length; prompt(); return }
   if (s === '\\x1b') { fs.appendFileSync(process.env.FAKE_LOG, JSON.stringify({ key: 'esc' }) + '\\n'); return }
   // FAKE_MENU: like a permission prompt left to the terminal: a numbered menu answered with arrows and Enter.
@@ -53,10 +78,20 @@ process.stdin.on('data', (d) => {
     }
     drawMenu(); return
   }
+  // FAKE_DEAF: Enter never submits (FAKE_DEAF_ENTERS: only the first n); the typed text stays in a ─── input box.
+  if (process.env.FAKE_DEAF === '1') {
+    for (const _ of s.match(/\\r/g) ?? []) fs.appendFileSync(process.env.FAKE_LOG, JSON.stringify({ key: 'enter' }) + '\\n')
+    if (s.includes('\\r') && --deafEnters < 0) { const text = buf; buf = ''; line({ type: 'user', message: { role: 'user', content: text } }); finish(text); return }
+    buf += s.replace(/\\r/g, '')
+    process.stdout.write('\\x1b[2J\\x1b[H' + '\\u2500'.repeat(20) + '\\r\\n\\u276f ' + buf + '\\r\\n' + '\\u2500'.repeat(20) + '\\r\\n'); return
+  }
   // Inside a bracketed paste, line breaks (tmux sends them as \\r) are text, not Enter.
   buf += s.replace(/\\x1b\\[200~([\\s\\S]*?)\\x1b\\[201~/g, (_, p) => p.replace(/\\r/g, '\\n'))
   if (!buf.includes('\\r')) return
+  fs.appendFileSync(process.env.FAKE_LOG, JSON.stringify({ key: 'enter' }) + '\\n')
   const text = buf.split('\\r')[0]; buf = ''
+  // FAKE_SILENT: takes the text in but writes no transcript (like a local slash command).
+  if (process.env.FAKE_SILENT === '1') { process.stdout.write('\\x1b[2J\\x1b[Hok'); prompt(); return }
   line({ type: 'user', message: { role: 'user', content: text } })
   if (process.env.FAKE_MENU === '1') { menuOn = true; sel = 0; drawMenu(); return }
   finish(text)
@@ -95,17 +130,19 @@ beforeEach(() => {
   process.env.HOME = dir
   process.env.FAKE_LOG = log
   delete process.env.FAKE_TRUST
+  process.env.FAKE_DB = join(dir, 'board.db')
+  process.env.FAKE_SQLITE = join(__dirname, '../../../node_modules/better-sqlite3')
   db = openStore(join(dir, 'board.db'))
   terms = new TerminalManager()
   settings = { ...DEFAULTS }
   socket = `dide-chat-${process.pid}-${n++}`
   tmux = new Tmux(join(__dirname, '../../../resources/tmux.conf'), socket)
-  chat = new ChatManager(db, () => ({ args: ['--plugin-dir', '/p'], env: { DECISION_IDE_DB: 'x' }, decide: '/bin/decide' }), { settings: () => settings, files: () => ['a.rb'], attachments: join(dir, 'att'), tmux }, terms)
+  chat = new ChatManager(db, () => ({ args: ['--plugin-dir', '/p'], env: { DECISION_IDE_DB: 'x' }, decide: '/bin/decide' }), { settings: () => settings, files: () => ['a.rb'], attachments: join(dir, 'att'), host: tmux, copies: new TranscriptCopies(join(dir, 'copies'), () => settings.keepTranscriptCopies) }, terms)
 })
 afterEach(() => {
   chat.stopAll()
   terms.closeAll()
-  try { execFileSync('tmux', ['-L', socket, 'kill-server'], { stdio: 'ignore' }) } catch { /* already gone */ }
+  endTestServer(socket)
   process.env.PATH = env.PATH
   process.env.HOME = env.HOME
 })
@@ -125,6 +162,80 @@ const hookRuns = (id: string): void => {
 }
 const said = (id: string): string[] => chat.history(id).flatMap((e) =>
   e.type === 'prompt' ? [`> ${e.text}`] : e.type === 'assistant' ? [((e.message as { content: { text: string }[] }).content[0].text)] : [])
+
+describe('the end of a chat (tail)', () => {
+  // A transcript of `count` prompts, one minute apart, and the app's notes at the given minutes.
+  const conversation = (count: number, noteMinutes: number[]): string => {
+    const id = chat.create('/tmp')
+    const at = (m: number, sec = 0): string => new Date(Date.UTC(2026, 9, 7, 10, m, sec)).toISOString()
+    const file = join(dir, `${id}.jsonl`)
+    writeFileSync(file, Array.from({ length: count }, (_, m) => JSON.stringify({ type: 'user', uuid: `u${m}`, timestamp: at(m), message: { content: `m${m}` } }) + '\n').join(''))
+    db.prepare('UPDATE sessions SET transcript = ? WHERE id = ?').run(file, id)
+    noteMinutes.forEach((m, i) => db.prepare('INSERT INTO chat_events (session_id, seq, event, created_at) VALUES (?, ?, ?, ?)').run(id, i, JSON.stringify({ type: 'notice', text: `n${m}` }), at(m, 30)))
+    return id
+  }
+  const texts = (es: Record<string, unknown>[]): unknown[] => es.map((e) => e.text)
+
+  it('returns the last n events, notes in time order, and says whether more come before', () => {
+    const id = conversation(10, [2, 8])
+    expect(chat.tail(id, 3)).toEqual({ events: expect.any(Array), more: true })
+    expect(texts(chat.tail(id, 3).events)).toEqual(['m8', 'n8', 'm9'])
+    expect(texts(chat.tail(id, 20).events)).toEqual(['m0', 'm1', 'm2', 'n2', 'm3', 'm4', 'm5', 'm6', 'm7', 'm8', 'n8', 'm9'])
+    expect(chat.tail(id, 20).more).toBe(false)
+    expect(chat.tail(id, 20).events).toEqual(chat.history(id))
+  })
+})
+
+describe("Signoff's copy of a chat (transcript-copies.ts)", () => {
+  const copyOf = (id: string): string => join(dir, 'copies', `${id}.jsonl.gz`)
+  const withTranscript = (count: number): { id: string; file: string } => {
+    const id = chat.create('/tmp')
+    const file = join(dir, `${id}.jsonl`)
+    writeFileSync(file, Array.from({ length: count }, (_, m) => JSON.stringify({ type: 'user', uuid: `u${m}`, timestamp: new Date(Date.UTC(2026, 9, 7, 10, m)).toISOString(), message: { content: `m${m}` } }) + '\n').join(''))
+    db.prepare('UPDATE sessions SET transcript = ? WHERE id = ?').run(file, id)
+    return { id, file }
+  }
+  const texts = (es: Record<string, unknown>[]): unknown[] => es.map((e) => e.text)
+  const copies = (): TranscriptCopies => new TranscriptCopies(join(dir, 'copies'), () => true)
+
+  it('the chat and its full history read from the copy once Claude Code deleted the original, and say so', async () => {
+    const { id, file } = withTranscript(5)
+    const before = chat.tail(id, 3)
+    await copies().save(id, file)
+    rmSync(file)
+    expect(chat.tail(id, 3)).toEqual({ ...before, copy: true })
+    expect(texts(chat.tail(id, 3).events)).toEqual(['m2', 'm3', 'm4'])
+    expect(texts(chat.history(id))).toEqual(['m0', 'm1', 'm2', 'm3', 'm4'])
+  })
+
+  it('a chat whose transcript and copy are both gone says gone, not a blank chat', () => {
+    const { id, file } = withTranscript(2)
+    rmSync(file)
+    expect(chat.tail(id, 3)).toEqual({ events: [], more: false, gone: 'deleted' })
+    const fresh = chat.create('/tmp') // never had a transcript: nothing to explain
+    expect(chat.tail(fresh, 3)).toEqual({ events: [], more: false })
+  })
+
+  it('a copy is saved when a turn ends', async () => {
+    const id = chat.create('/tmp')
+    hookRuns(id)
+    chat.send(id, 'hello there')
+    await until(() => !chat.status(id).busy && said(id).length === 2)
+    await until(() => existsSync(copyOf(id)))
+    expect(gunzipSync(readFileSync(copyOf(id))).toString()).toBe(readFileSync(join(dir, '.claude/projects/p', id + '.jsonl'), 'utf8'))
+  })
+
+  it('with the setting off, a turn end saves no copy', async () => {
+    settings.keepTranscriptCopies = false
+    const id = chat.create('/tmp')
+    hookRuns(id)
+    chat.send(id, 'hello there')
+    await until(() => !chat.status(id).busy && said(id).length === 2)
+    chat.stop(id)
+    await new Promise((r) => setTimeout(r, 200))
+    expect(existsSync(copyOf(id))).toBe(false)
+  })
+})
 
 describe('terminal chats', () => {
   it('a new chat runs claude in a terminal with --session-id; the message is typed in and the reply comes from the transcript', async () => {
@@ -292,6 +403,44 @@ describe('terminal chats', () => {
     await until(() => (db.prepare('SELECT submitted_at FROM messages').get() as { submitted_at: string | null }).submitted_at !== null)
   })
 
+  it('without a fast timer: a board message reaches an idle chat through the store watch, well before the safety poll', async () => {
+    const id = chat.create('/tmp')
+    hookRuns(id)
+    chat.send(id, 'hi')
+    await until(() => !chat.status(id).busy && said(id).length === 2)
+    const queued = Date.now()
+    queueMessage(db, id, 'reviewer done', 'session y')
+    await until(() => said(id).length === 4)
+    expect(Date.now() - queued).toBeLessThan(CHAT_SAFETY_POLL_MS / 2)
+    expect(CHAT_SAFETY_POLL_MS).toBeGreaterThanOrEqual(10_000)
+  })
+
+  it('the safety check delivers and reads what the watchers missed', async () => {
+    const id = chat.create('/tmp')
+    hookRuns(id)
+    chat.send(id, 'hi')
+    await until(() => !chat.status(id).busy && said(id).length === 2)
+    await new Promise((r) => setTimeout(r, 1500)) // the screen settles; no later output can deliver it
+    // As if the store watch had failed: no store change reaches the chat.
+    ;(chat as unknown as { offStore: () => void }).offStore()
+    queueMessage(db, id, 'missed by the watch', 'session z')
+    await new Promise((r) => setTimeout(r, 1000))
+    expect(said(id)).toHaveLength(2)
+    ;(chat as unknown as { safetyCheck: () => void }).safetyCheck()
+    await until(() => said(id).length === 4)
+    expect(said(id)[2]).toBe('> Message from the decision board (session z):\nmissed by the watch')
+  })
+
+  it('a chat that ends is marked idle, so its last hook status does not stay "working"', async () => {
+    const id = chat.create('/tmp')
+    hookRuns(id)
+    chat.send(id, 'hi')
+    await until(() => !chat.status(id).busy)
+    db.prepare("INSERT OR REPLACE INTO session_activity (session_id, status, detail, since, updated_at, at_ms) VALUES (?, 'working', 'Bash: ls', 't', 't', 1)").run(id)
+    chat.stop(id)
+    expect(db.prepare('SELECT status, detail FROM session_activity WHERE session_id = ?').get(id)).toEqual({ status: 'idle', detail: null })
+  })
+
   it('your answer for a session that is not running starts it, is typed in, and is marked submitted', async () => {
     const id = chat.create('/tmp')
     postDecision(db, { ticket: 'KA-1', number: 'D1', session: id, question: 'Retry?' })
@@ -304,6 +453,24 @@ describe('terminal chats', () => {
     await until(() => (db.prepare('SELECT submitted_at FROM messages').get() as { submitted_at: string | null }).submitted_at !== null)
     expect(db.prepare('SELECT decision_id, via, failed FROM messages').get()).toEqual({ decision_id: 'KA-1/D1', via: 'terminal', failed: null })
     expect(chat.wake(id)).toBe('running')
+  })
+
+  it('a team child whose worktree folder is gone is not started anywhere: no claude in $HOME, folder and transcript kept', () => {
+    mkdirSync(join(dir, 'repo'))
+    const repo = realpathSync(join(dir, 'repo'))
+    const g = (...a: string[]): string => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...a], { cwd: repo, encoding: 'utf8' }).trim()
+    g('init', '-q', '-b', 'main'); g('commit', '-q', '--allow-empty', '-m', 'start')
+    const wt = join(repo, '.claude/worktrees/ka-1-api')
+    g('worktree', 'add', '-q', '-b', 'ka-1-api', wt, 'main')
+    const lead = chat.create(repo)
+    const child = chat.create(wt, { parent: lead })
+    hookRuns(child)
+    const before = db.prepare('SELECT cwd, transcript FROM sessions WHERE id = ?').get(child)
+    g('worktree', 'remove', wt)
+    expect(() => chat.send(child, 'carry on')).toThrow(`This session's folder is gone: ${wt}. Restore it or pick a folder.`)
+    expect(() => chat.restart(child)).toThrow(`This session's folder is gone: ${wt}.`)
+    expect([argv(), tmux.has(child), chat.status(child).running]).toEqual([[], false, false])
+    expect(db.prepare('SELECT cwd, transcript FROM sessions WHERE id = ?').get(child)).toEqual(before)
   })
 
   it('a removed session is not started again: no terminal, and a board message waits', () => {
@@ -324,7 +491,7 @@ describe('terminal chats', () => {
     await until(() => said(id).length === 2)
     expect(said(id)).toEqual(['> from the app', 'echo: from the app'])
     expect(argv()).toHaveLength(1) // no second claude was started
-    expect(chat.attachArgs(id).slice(-2)).toEqual(['-t', '=claude-x'])
+    expect(chat.attachCommand(id).args.slice(-2)).toEqual(['-t', '=claude-x'])
     chat.stopAll()
     expect(tmux.has('claude-x')).toBe(true)
   })
@@ -450,3 +617,208 @@ describe('terminal chats', () => {
     expect(chat.status(id).running).toBe(false)
   })
 })
+
+describe('round B: watchdog, checked delivery, mode from hooks, keeping sessions on quit', () => {
+  const NOT_TAKEN_IN = 'Your message was typed into the terminal, but Claude Code did not take it in. Press Enter to send it, open the terminal, or send it again.'
+  const activity = (id: string): unknown => readActivity(db).find((a) => a.session_id === id)
+  const notices = (id: string): string[] => chat.history(id).filter((e) => e.type === 'notice' || e.type === 'error').map((e) => String(e.text))
+  const transcriptHas = (id: string, text: string): boolean => {
+    const f = join(dir, '.claude/projects/p', id + '.jsonl')
+    return existsSync(f) && readFileSync(f, 'utf8').includes(text)
+  }
+  const claudePid = (id: string): number => tmux.panes().find((p) => p.name === id)!.pid
+  const screenReads = (): { count: number } => {
+    const n = { count: 0 }
+    const read = tmux.screenWithoutDim.bind(tmux)
+    tmux.screenWithoutDim = (name: string) => { n.count++; return read(name) }
+    return n
+  }
+  const ready = async (id: string): Promise<void> => {
+    hookRuns(id)
+    chat.send(id, 'hi')
+    await until(() => !chat.status(id).busy && said(id).length === 2)
+  }
+
+  it('a message counts as delivered when its UserPromptSubmit hook reports it: no screen read', async () => {
+    const id = chat.create('/tmp')
+    await ready(id)
+    recordActivity(db, id, { status: 'done', detail: null }, Date.now()) // hooks report for this session
+    const reads = screenReads()
+    queueMessage(db, id, 'reviewer done', 'session y')
+    await until(() => transcriptHas(id, 'reviewer done'))
+    // What the plugin's hook does when Claude Code takes the prompt in.
+    runActivityHook(db, 'UserPromptSubmit', JSON.stringify({ session_id: id, prompt: 'Message from the decision board (session y):\nreviewer done' }), Date.now())
+    await until(() => (db.prepare('SELECT submitted_at FROM messages').get() as { submitted_at: string | null }).submitted_at !== null, 3000)
+    expect(reads.count).toBe(0)
+  })
+
+  it('no hook and no transcript line within the timeout: the screen decides, as before', async () => {
+    process.env.FAKE_SILENT = '1'
+    onTestFinished(() => { delete process.env.FAKE_SILENT })
+    const id = chat.create('/tmp')
+    hookRuns(id)
+    chat.terminalOf(id)
+    recordActivity(db, id, { status: 'done', detail: null }, Date.now())
+    ;(chat as unknown as { deliveryHookMs: number }).deliveryHookMs = 300
+    const reads = screenReads()
+    queueMessage(db, id, 'no hook for this one', 'session y')
+    await until(() => (db.prepare('SELECT submitted_at FROM messages').get() as { submitted_at: string | null }).submitted_at !== null)
+    expect(reads.count).toBe(1)
+  })
+
+  it('text still in the input box after three Enters: not delivered, said plainly in the chat', async () => {
+    process.env.FAKE_DEAF = '1'
+    onTestFinished(() => { delete process.env.FAKE_DEAF })
+    const id = chat.create('/tmp')
+    hookRuns(id)
+    ;(chat as unknown as { deliveryHookMs: number }).deliveryHookMs = 300 // hooks report for this run (SessionStart)
+    chat.send(id, 'are you there')
+    await until(() => notices(id).length > 0, 10_000)
+    expect(notices(id)).toEqual([NOT_TAKEN_IN])
+    expect(logged().filter((x) => (x as { key?: string }).key === 'enter')).toHaveLength(3)
+    expect(chat.status(id)).toMatchObject({ busy: false, sending: false })
+  }, 15_000)
+
+  it('Press Enter on the "not taken in" note presses Enter in the terminal, and the message goes in', async () => {
+    process.env.FAKE_DEAF = '1'
+    process.env.FAKE_DEAF_ENTERS = '3' // like a paste Claude Code is slow to take in
+    onTestFinished(() => { delete process.env.FAKE_DEAF; delete process.env.FAKE_DEAF_ENTERS })
+    const id = chat.create('/tmp')
+    ;(chat as unknown as { deliveryHookMs: number }).deliveryHookMs = 300
+    chat.send(id, 'are you there')
+    await until(() => notices(id).length > 0, 10_000)
+    expect(chat.history(id).at(-1)).toMatchObject({ type: 'error', undelivered: true, text: NOT_TAKEN_IN })
+    chat.pressEnter(id)
+    await until(() => said(id).length === 2)
+    expect(said(id)).toEqual(['> are you there', 'echo: are you there'])
+    expect(logged().filter((x) => (x as { key?: string }).key === 'enter')).toHaveLength(4)
+    expect(() => chat.pressEnter(id)).toThrow('no message is waiting in the terminal; open the terminal to check')
+  }, 15_000)
+
+  it('a restarted session is typed into only after this run is ready: nothing lost while the resumed conversation loads, one Enter', async () => {
+    const id = chat.create('/tmp')
+    chat.send(id, 'one')
+    await until(() => said(id).length === 2)
+    chat.stop(id) // the earlier run leaves its transcript path and an activity row
+    process.env.FAKE_LOAD_MS = '2500'
+    onTestFinished(() => { delete process.env.FAKE_LOAD_MS })
+    chat.send(id, 'two')
+    await until(() => said(id).length === 4, 9000)
+    expect(said(id)).toEqual(['> one', 'echo: one', '> two', 'echo: two'])
+    expect(logged().filter((x) => 'lost' in (x as object))).toEqual([])
+    expect(logged().filter((x) => (x as { key?: string }).key === 'enter')).toHaveLength(2) // one per message
+  }, 15_000)
+
+  it('the chat says "sending" until Claude Code takes the message in, then "working"', async () => {
+    const id = chat.create('/tmp')
+    chat.send(id, 'one')
+    await until(() => said(id).length === 2 && !chat.status(id).busy)
+    chat.stop(id)
+    process.env.FAKE_LOAD_MS = '1500'
+    onTestFinished(() => { delete process.env.FAKE_LOAD_MS })
+    const seen: string[] = []
+    chat.onStatus((st) => st.session === id && seen.push(st.sending ? 'sending' : st.busy ? 'working' : 'idle'))
+    chat.send(id, 'two')
+    expect(chat.status(id)).toMatchObject({ busy: true, sending: true })
+    await until(() => said(id).length === 4 && !chat.status(id).busy)
+    const steps = seen.filter((x, i) => x !== seen[i - 1])
+    expect(steps.slice(steps.indexOf('sending'))).toEqual(['sending', 'working', 'idle'])
+  }, 15_000)
+
+  it('the mode the hooks report is kept on the session; a mode outside the four is not', async () => {
+    const id = chat.create('/tmp')
+    await ready(id)
+    runActivityHook(db, 'PostToolUse', JSON.stringify({ session_id: id, permission_mode: 'plan' }), Date.now())
+    const mode = (): string => (db.prepare('SELECT mode FROM sessions WHERE id = ?').get(id) as { mode: string }).mode
+    await until(() => mode() === 'plan')
+    runActivityHook(db, 'Stop', JSON.stringify({ session_id: id, permission_mode: 'bypassPermissions' }), Date.now() + 1)
+    await new Promise((r) => setTimeout(r, 400))
+    expect(mode()).toBe('plan')
+  })
+
+  it('a turn that ends with StopFailure is no longer busy, though the transcript shows no turn end', async () => {
+    process.env.FAKE_MENU = '1'
+    onTestFinished(() => { delete process.env.FAKE_MENU })
+    const id = chat.create('/tmp')
+    hookRuns(id)
+    chat.send(id, 'clean up')
+    await until(() => chat.status(id).menu !== null)
+    await new Promise((r) => setTimeout(r, 1000)) // its delivery check is done
+    expect(chat.status(id).busy).toBe(true)
+    runActivityHook(db, 'StopFailure', JSON.stringify({ session_id: id }), Date.now())
+    await until(() => !chat.status(id).busy)
+  })
+
+  it('Claude dies without SessionEnd: crashed, said in the chat; Resume starts it again with --resume', async () => {
+    const id = chat.create('/tmp')
+    await ready(id)
+    recordActivity(db, id, { status: 'working', detail: 'Bash: ls' }, Date.now())
+    process.kill(claudePid(id), 'SIGKILL')
+    await until(() => !chat.status(id).running)
+    expect(activity(id)).toMatchObject({ status: 'crashed', detail: 'Claude Code ended without closing the session; it may have crashed' })
+    expect(notices(id)).toEqual(['Claude Code ended unexpectedly. Resume it from the sidebar; the conversation is saved.'])
+    chat.restart(id)
+    expect(chat.status(id).running).toBe(true)
+    expect(activity(id)).toMatchObject({ status: 'idle' })
+    await until(() => argv().length === 2)
+    expect(argv()[1]).toEqual(['--plugin-dir', '/p', '--resume', id, '--permission-mode', 'default'])
+  })
+
+  it('a session that ended after its SessionEnd hook is idle, not crashed; the 30 s poll finds an end its view missed', async () => {
+    const quit = chat.create('/tmp')
+    await ready(quit)
+    runActivityHook(db, 'SessionEnd', JSON.stringify({ session_id: quit, reason: 'prompt_input_exit' }), Date.now())
+    const gone = chat.create('/tmp')
+    await ready(gone)
+    recordActivity(db, gone, { status: 'done', detail: null }, Date.now())
+    tmux.stop(quit)
+    tmux.stop(gone)
+    // Before either view reports its exit: the poll sees both gone.
+    ;(chat as unknown as { checkEnded: () => void }).checkEnded()
+    expect([chat.status(quit).running, chat.status(gone).running]).toEqual([false, false])
+    expect([(activity(quit) as { status: string }).status, (activity(gone) as { status: string }).status]).toEqual(['idle', 'crashed'])
+    expect(notices(quit)).toEqual([])
+  })
+
+  it('hung: working with no hook, no transcript write and no CPU for 10 min is marked stuck; Resume stops and resumes it', async () => {
+    const id = chat.create('/tmp')
+    await ready(id)
+    const started = Date.now()
+    recordActivity(db, id, { status: 'working', detail: 'WebFetch: x' }, started)
+    const later = started + STUCK_AFTER_MS + 60_000
+    const ps = (cpu: number): Row[] => [{ pid: claudePid(id), ppid: 1, cpu, rss: 1, mem: 1, etime: '10:00', command: 'claude' }]
+    expect(chat.checkStuck(ps(0), started + 60_000)).toEqual([]) // too soon
+    expect(chat.checkStuck(ps(12), later)).toEqual([]) // still computing
+    expect(chat.anyWorkingFor(STUCK_AFTER_MS, later)).toBe(true)
+    expect(chat.checkStuck(ps(0), later)).toEqual([id])
+    expect(activity(id)).toMatchObject({ status: 'stuck', detail: 'No progress for 10 min: no tool calls, no new output and no CPU use' })
+    const before = claudePid(id)
+    chat.restart(id)
+    await until(() => argv().length === 2)
+    expect(argv()[1]).toContain('--resume')
+    expect(claudePid(id)).not.toBe(before)
+  })
+
+  it('on quit, sessions stop by default; kept running when Settings says so, and attached again at the next start', async () => {
+    const stopped = chat.create('/tmp')
+    await ready(stopped)
+    chat.closeForQuit()
+    expect(tmux.has(stopped)).toBe(false)
+
+    chat = new ChatManager(db, () => ({ args: ['--plugin-dir', '/p'], env: { DECISION_IDE_DB: 'x' }, decide: '/bin/decide' }), { settings: () => settings, files: () => ['a.rb'], attachments: join(dir, 'att'), host: tmux, copies: new TranscriptCopies(join(dir, 'copies'), () => settings.keepTranscriptCopies) }, terms)
+    settings.keepSessionsOnQuit = true
+    const kept = chat.create('/tmp')
+    await ready(kept)
+    chat.closeForQuit()
+    expect([tmux.has(kept), chat.status(kept).running]).toEqual([true, false])
+
+    chat = new ChatManager(db, () => ({ args: ['--plugin-dir', '/p'], env: { DECISION_IDE_DB: 'x' }, decide: '/bin/decide' }), { settings: () => settings, files: () => ['a.rb'], attachments: join(dir, 'att'), host: tmux, copies: new TranscriptCopies(join(dir, 'copies'), () => settings.keepTranscriptCopies) }, terms)
+    expect(chat.reattachKept()).toEqual([kept])
+    expect(chat.status(kept)).toMatchObject({ running: true, busy: false })
+    expect(argv().filter((a) => a.includes(kept))).toHaveLength(1) // attached, not started again
+    chat.send(kept, 'still there?')
+    await until(() => said(kept).length === 4)
+    expect(said(kept)[3]).toBe('echo: still there?')
+  })
+})
+

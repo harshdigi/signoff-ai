@@ -1,12 +1,12 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { execFileSync } from 'child_process'
-import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from 'fs'
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { describe, expect, it } from 'vitest'
 import { TerminalManager } from '../terminals'
-import { command, detectFramework, listSpecs, parseReport, relatedSpecs, TestRunner, type TestRun } from '../testing'
+import { command, detectFramework, KEEP_TEST_RUNS_PER_FOLDER, listSpecs, parseReport, relatedSpecs, TestRunner, type TestRun } from '../testing'
 
 const tmp = (): string => realpathSync(mkdtempSync(join(tmpdir(), 'tests-')))
 const write = (root: string, p: string, s: string): void => {
@@ -83,6 +83,36 @@ describe('TestRunner', () => {
     terms.closeAll()
     expect(result.status).toBe('error')
     expect(result.error).toBeTruthy()
+  }, 60000)
+
+  // A stand-in for the terminals: runs never start, so they stay running until forgotten.
+  const fakeTerms = (): TerminalManager => {
+    let n = 0
+    return { spawn: () => ({ id: `t${n++}` }), onExit: () => () => {}, replay: () => '' } as unknown as TerminalManager
+  }
+  const reportDir = (r: TestRun): string => /'([^']*decision-ide-test-[^/']+)\/report\.json'/.exec(r.command)![1]
+
+  it(`keeps the last ${KEEP_TEST_RUNS_PER_FOLDER} runs per folder and deletes the report folders of runs it forgets`, () => {
+    const runner = new TestRunner(fakeTerms())
+    const a = Array.from({ length: KEEP_TEST_RUNS_PER_FOLDER + 2 }, () => runner.start('/repo/a', 'jest', 'x.test.js'))
+    const b = runner.start('/repo/b', 'jest', 'y.test.js')
+    expect(runner.list().filter((r) => r.root === '/repo/a')).toHaveLength(KEEP_TEST_RUNS_PER_FOLDER)
+    expect(runner.list().map((r) => r.id)).not.toContain(a[0].id)
+    expect(runner.list().map((r) => r.id)).toContain(b.id)
+    expect(a.slice(0, 2).map((r) => existsSync(reportDir(r)))).toEqual([false, false])
+    expect(existsSync(reportDir(a[2]))).toBe(true)
+    runner.dispose() // on quit
+    expect([...a, b].some((r) => existsSync(reportDir(r)))).toBe(false)
+  })
+
+  it('deletes a run\'s report folder once its report is read', async () => {
+    const terms = new TerminalManager()
+    const runner = new TestRunner(terms)
+    const done = new Promise<TestRun>((resolve) => runner.onResult((r) => r.status !== 'running' && resolve(r)))
+    const r = runner.start(tmp(), 'jest', 'missing.test.js')
+    await done
+    terms.closeAll()
+    expect(existsSync(reportDir(r))).toBe(false)
   }, 60000)
 
   it('runs pytest and go test too, several files at once, and reads their reports', () => {

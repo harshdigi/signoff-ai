@@ -154,6 +154,6 @@ export function setDiscuss(db: Store, session: string, on: boolean, fallback: Au
 export function autonomyBrief(a: Autonomy): string {
   const mode = a.mode === 'custom' ? 'Custom' : MODES[a.mode].label
   if (!a.items.length) return `Autonomy: ${mode}. Nothing is handed to you: every decision and action waits for the user.`
-  const plan = a.plan ? ' Plan first: ask the user everything now, then post the plan with signoff plan; until they approve it, nothing is settled by you.' : ''
+  const plan = a.plan ? ' Plan first: agree the shape with the user in the chat, post only what is still open (at most 3 decisions at a time), then post the plan with signoff plan; until they approve it, nothing is settled by you.' : ''
   return `Autonomy: ${mode}. You may settle these yourself (name them with --item): ${a.items.join(', ')}. Everything else waits for the user. This applies only while your Claude Code mode is Auto.${plan}`
 }

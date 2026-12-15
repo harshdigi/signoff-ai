@@ -26,7 +26,7 @@ export type Pin = { key: string; label: string }
 export type Role = { role: string; count: number | null; does: string; readsOnly?: boolean }
 export type Workflow = { id: string; name: string; description: string; team: Role[]; goodFor: string[]; notFor: string[]; builtIn: boolean; line: string }
 export type TerminalMenu = { question: string; detail: string[]; options: string[]; selected: number }
-export type ChatStatus = { session: string; running: boolean; busy: boolean; menu?: TerminalMenu | null }
+export type ChatStatus = { session: string; running: boolean; busy: boolean; sending?: boolean; menu?: TerminalMenu | null }
 // Background view (main/processes.ts, main/checks.ts).
 export type BgStop = { server: string } | { session: string }
 export type BgProc = { key: string; kind: 'app' | 'session' | 'terminal' | 'tool' | 'leftover'; name: string; detail: string; session: string | null; count: number; cpu: number; memMB: number; since: string; tools: { name: string; count: number; memMB: number }[]; stop?: BgStop }

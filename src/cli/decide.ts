@@ -1,17 +1,22 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { execFileSync } from 'child_process'
+import { execFileSync, spawnSync } from 'child_process'
 import { existsSync, readFileSync, realpathSync } from 'fs'
-import { homedir } from 'os'
 import { basename, dirname, join, relative, resolve } from 'path'
 import { parseArgs } from 'util'
 import { openStore, type Store } from '../main/store'
+import { dbPath } from './db-path'
+import { main as activityHook } from './hook-activity'
+import { recordActivity } from '../shared/activity'
 import * as b from '../shared/board'
+import { folderFields, isFallbackFolder } from '../shared/session-folder'
 import { runMcp } from './mcp'
 import * as tk from '../shared/tickets'
 import { search } from '../shared/memory'
 import { syncBoard } from '../main/store/import-board'
 import { getSettings } from '../main/settings'
+import { addedLines, match, rulesFor, unlabelled, type Hit } from '../shared/sensitive'
+import { GRAPH_FILE, graphBrief, graphifyBin, hasGraph, impactOf, refresh, safeEnv } from '../shared/graph'
 import { acceptByClaude, autonomyBrief, delegate, DISCUSS_BRIEF, getAutonomy, getDiscuss, PLAN_ITEM } from '../shared/autonomy'
 import { startMonitor } from '../shared/monitors'
 import { repoOfFolder } from '../main/monitor-setup'
@@ -25,9 +30,9 @@ import type { TaskGroup } from '../main/tasks'
 import { runAsk } from './ask'
 import { askToSettle, lastPromptAtFile, settle, staleDecisions } from '../shared/stale'
 import { getApproval, leaveToTerminal, requestApproval } from '../shared/approvals'
+import { addLink, addTrace, findEntity, foundAt, getGodMode, GOD_MODE_BRIEF, KINDS, mapLines, NEAR, readMap, repoKey, setProperty, upsertEntity, type Kind } from '../shared/project-map'
 
 // signoff (old name: decide, still works): how Claude sessions talk to Signoff AI.
-// The store path comes from DECISION_IDE_DB, else the app's data folder (macOS path; other OSes in Phase 4).
 
 const USAGE = `signoff <command> [options]   (session id defaults to $CLAUDE_CODE_SESSION_ID; decide is the same command)
   register  [--ticket K] [--title T] [--description D]   [--parent SESSION-ID: nest under that session; its first 8+ characters are enough]
@@ -49,9 +54,11 @@ const USAGE = `signoff <command> [options]   (session id defaults to $CLAUDE_COD
   settle    --ticket K --id Dn --text T [--done]   the chat decided it (an option, or something else); --done: already implemented
   withdraw  --ticket K --id Dn --reason R | --review R-n --reason R   (a review you posted that no longer applies)
   propose   --ticket K --title T --patch FILE [--summary S | --summary-file FILE] [--file NAME]
+            [--sensitive REASON ...]   summary points: "- [verified file:line] ..." or "- [inferred] ..."
   review    --id R-n
   review-reply --id R-n --change Cn --text T | --text-file FILE
   recall    <words> [--ticket K] [--limit N]   earlier decisions, reviews and chats about a topic
+  graph     query|explain|path|affected ...    asks this repo's code graph (Graphify), updated first
   split     --ticket K --id Dn --piece "Title :: what to do" [--piece ...] [--role R]   a team lead proposes child sessions
   done      --summary S   a team member finished its piece (tells the lead and the reviewers)
   team      list | use --workflow ID | propose --ticket K --id Dn --name N [--description D] --role "role :: count|N :: what it does"... [--reads-only ROLE]...
@@ -66,13 +73,15 @@ const USAGE = `signoff <command> [options]   (session id defaults to $CLAUDE_COD
   subtask   add --ticket K --title T [--decision Dn]... [--jira KEY] | set --ticket K --idx N [--status S] [--jira KEY] | list --ticket K
   docs      for <file> | find <words> | touched | verify   flow docs (Settings): docs anchored on a file, docs by name or heading,
             docs anchored on this repo's changed files, anchors that no longer hold
-  hook      session-start [--terminal] | permission | stop [--terminal]   (Claude Code hook input on stdin; --terminal: a session in your own terminal)
+  map       add --name X --kind endpoint|service|table|job|client|screen|other --file F --line N [--module M] [--about A] [--suggested --reason R]
+            | link --from <name|id> --to <name|id> --label L | prop --entity <name|id> --key K --label L --value V [--options a,b,c] --bind file:line
+            | trace --title T --step "entity :: label"... | show     the project map of this repo (God mode beta)
+            [--repo PATH: when the session's folder is not the repo; default: the session's folder, else this folder]
+  hook      session-start [--terminal] | permission | stop [--terminal] | activity <Event>   (Claude Code hook input on stdin; --terminal: a session in your own terminal)
   ask       <question> [--skill S] [--folder F] [--model M]   a short spoken-style answer (for Siri / Shortcuts)
   import-prototype <board.json>   copy the prototype board's sessions, decisions and reviews in (switch-over)
   mcp       permission-prompt MCP server for chat sessions (needs $DECISION_IDE_SESSION)`
 
-const dbPath = (): string =>
-  process.env.DECISION_IDE_DB || join(homedir(), 'Library/Application Support/decision-ide/board.db')
 
 const run = (cmd: string, args: string[]): string => {
   try {
@@ -80,6 +89,23 @@ const run = (cmd: string, args: string[]): string => {
   } catch {
     return ''
   }
+}
+
+// signoff graph query|explain|path|affected ... (SIGNOFF-46-GRAPH): asks the repo's code graph, updated first (D4).
+// The arguments go to graphify as given, with --graph pointing at this repo's graph. Only these four read-only commands.
+const GRAPH_CMDS = ['query', 'explain', 'path', 'affected']
+function graphCmd(args: string[]): number {
+  const [sub, ...more] = args
+  if (!GRAPH_CMDS.includes(sub ?? '')) throw new Usage(`signoff graph ${GRAPH_CMDS.join('|')} ...   asks the code graph of this repo`)
+  const bin = graphifyBin()
+  if (!bin) throw new b.BoardError('graphify is not installed (the user installs it in Settings → Code graph)')
+  const top = run('git', ['rev-parse', '--show-toplevel'])
+  if (!top || !hasGraph(top)) throw new b.BoardError('no code graph for this repo yet (the user builds it in Settings → Code graph)')
+  refresh(top, bin, 'update')
+  const r = spawnSync(bin, [sub, ...more, '--graph', join(top, GRAPH_FILE)], { cwd: top, env: safeEnv(process.env), encoding: 'utf8', timeout: 60_000 })
+  process.stdout.write(r.stdout ?? '')
+  process.stderr.write(r.stderr ?? '')
+  return r.status ?? 1
 }
 
 // The Claude process this command runs under: CLAUDE_PID, else walk up to the nearest "claude".
@@ -105,23 +131,18 @@ class Usage extends Error {}
 // How long a terminal permission prompt waits for an answer in the app before Claude Code shows its own (hook timeout is 600 s).
 const PERMISSION_WAIT_MS = Number(process.env.DECISION_IDE_PERMISSION_WAIT_MS || 570_000)
 
-// Issue keys like ABC-123 or abc-12, at the start of the branch or after a slash.
-const ISSUE_KEY = /(?:^|\/)([a-z][a-z0-9]{1,9}-\d+)/i
-
 // Registers session s for the current folder. Shared by `register` and the SessionStart hook.
 // The session's folder comes from Claude Code (the SessionStart hook passes it as `where`). A later `signoff register`
 // keeps the recorded folder: it may run from wherever a command cd'd to, and moving the session would hide it from the
 // Sessions list of its folder.
 function register(db: Store, s: string, o: { ticket?: string; title?: string; description?: string }, where?: string): Record<string, unknown> {
   const prev = db.prepare('SELECT state, cwd FROM sessions WHERE id = ?').get(s) as { state: string; cwd: string | null } | undefined
-  const cwd = where || prev?.cwd || process.cwd()
-  const branch = run('git', ['-C', cwd, 'branch', '--show-current'])
-  const ticket = o.ticket?.toUpperCase() || ISSUE_KEY.exec(branch)?.[1].toUpperCase()
+  const folder = folderFields(where || prev?.cwd || process.cwd(), o.ticket)
   // The Claude process here belongs to the env session: never attach its pid/tty to another session id.
   const env = process.env.CLAUDE_CODE_SESSION_ID
   const pid = !env || env === s ? claudePid() : null
   b.touchSession(db, s, {
-    cwd, branch: branch || undefined, ticket, title: o.title, description: o.description,
+    ...folder, title: o.title, description: o.description,
     tty: ttyOf(pid), pid: pid ? Number(pid) : undefined, archived: false,
     state: !prev || ['starting', 'done'].includes(prev.state) ? 'working' : undefined
   })
@@ -151,7 +172,7 @@ function protocolText(db: Store): string[] {
 
 function hook(db: Store, event: string | undefined, terminal = false): number {
   const input = JSON.parse(readFileSync(0, 'utf8') || '{}') as {
-    session_id?: string; cwd?: string; stop_hook_active?: boolean; transcript_path?: string
+    session_id?: string; cwd?: string; stop_hook_active?: boolean; transcript_path?: string; source?: string
     tool_name?: string; tool_input?: Record<string, unknown>; tool_use_id?: string
   }
   if (!input.session_id) throw new Usage('hook input has no session_id')
@@ -161,9 +182,15 @@ function hook(db: Store, event: string | undefined, terminal = false): number {
     const here = process.cwd()
     const kept = (db.prepare('SELECT cwd FROM sessions WHERE id = ?').get(input.session_id) as { cwd: string | null } | undefined)?.cwd
     const inside = !!kept && existsSync(kept) && realpathSync(kept).startsWith(here + '/')
-    const ticket = register(db, input.session_id, {}, inside ? kept! : here).ticket as string | null
+    // $HOME or a folder outside git: Claude Code started away from the session's folder (it was gone). The recorded
+    // folder and transcript stay, so the session is not moved to the stand-in.
+    const fallback = isFallbackFolder(kept ?? null, here)
+    const ticket = register(db, input.session_id, {}, inside || fallback ? kept! : here).ticket as string | null
     // Where Claude Code saves this conversation: the app's chat panel shows the session from it.
-    if (input.transcript_path) db.prepare('UPDATE sessions SET transcript = ? WHERE id = ?').run(input.transcript_path, input.session_id)
+    if (input.transcript_path && !fallback) db.prepare('UPDATE sessions SET transcript = ? WHERE id = ?').run(input.transcript_path, input.session_id)
+    // This run's ready mark: the app types into a started session only after it (chat.ts claudeReady).
+    // - Not on compact: that runs mid-turn, and idle would end the turn in the app.
+    if (input.source !== 'compact') recordActivity(db, input.session_id, { status: 'idle', detail: null }, Date.now())
     // The shared tmux session it runs in (set by the app, or by the `claude` wrapper in your shell), so both can use it.
     if (process.env.DECISION_IDE_TMUX) db.prepare('UPDATE sessions SET tmux = ? WHERE id = ?').run(process.env.DECISION_IDE_TMUX, input.session_id)
     const lines = ['# Signoff AI session', `Registered on the board as session ${input.session_id}.`]
@@ -174,9 +201,12 @@ function hook(db: Store, event: string | undefined, terminal = false): number {
     lines.push(...teamBrief(db, input.session_id))
     lines.push('', autonomyBrief(getAutonomy(db, input.session_id, getSettings(db).autonomy)))
     if (getDiscuss(db, input.session_id, getSettings(db).discuss)) lines.push('', DISCUSS_BRIEF)
+    if (getGodMode(db, input.session_id, getSettings(db).betaGodMode)) lines.push('', GOD_MODE_BRIEF)
     // Flow docs (Settings): every session is told to look there first.
     const flow = getSettings(db).flowDocs
     if (flow) lines.push('', ...docsBrief(flow))
+    const graphLines = graphBrief(run('git', ['rev-parse', '--show-toplevel']))
+    if (graphLines.length) lines.push('', ...graphLines)
     // Sessions outside the app get no --append-system-prompt, so the rules come with the context instead.
     if (terminal) lines.unshift(...protocolText(db), '')
     console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: lines.join('\n') } }))
@@ -242,11 +272,14 @@ function main(argv: string[]): number {
     })
     return 0
   }
+  if (cmd === 'graph') return graphCmd(rest)
   if (cmd === 'hook') {
     // Hooks always exit 1 on failure: exit 2 from a Stop hook would block the stop and could loop.
     try {
       // The global terminal hooks also fire in sessions the app started; the app's own plugin hooks handle those.
       if (rest.includes('--terminal') && process.env.DECISION_IDE_APP) return 0
+      // Status hooks normally run out/cli/hook-activity.cjs directly (bin/signoff); this path does the same.
+      if (rest[0] === 'activity') return activityHook(rest[1], readFileSync(0, 'utf8'), Date.now())
       return hook(openStore(dbPath()), rest[0], rest.includes('--terminal'))
     } catch (e) {
       console.error(`signoff hook: ${(e as Error).message}`)
@@ -254,7 +287,7 @@ function main(argv: string[]): number {
     }
   }
   // subtask takes its action as the first word: signoff subtask add|set|list ...
-  const sub = cmd === 'subtask' || cmd === 'run' || cmd === 'test' || cmd === 'comment' || cmd === 'team' ? rest.shift() : undefined
+  const sub = cmd === 'subtask' || cmd === 'run' || cmd === 'test' || cmd === 'comment' || cmd === 'team' || cmd === 'map' ? rest.shift() : undefined
   const { values: o, positionals } = parseArgs({
     args: rest, allowPositionals: cmd === 'recall' || cmd === 'ask' || cmd === 'docs', strict: true,
     options: {
@@ -267,7 +300,11 @@ function main(argv: string[]): number {
       'summary-file': { type: 'string' }, file: { type: 'string' }, change: { type: 'string' }, level: { type: 'string' }, item: { type: 'string' }, window: { type: 'string' }, every: { type: 'string' },
       decision: { type: 'string', multiple: true }, jira: { type: 'string' }, idx: { type: 'string' }, status: { type: 'string' }, limit: { type: 'string' },
       skill: { type: 'string' }, folder: { type: 'string' }, model: { type: 'string' }, piece: { type: 'string', multiple: true }, role: { type: 'string', multiple: true }, name: { type: 'string' }, workflow: { type: 'string' }, 'good-for': { type: 'string', multiple: true }, 'not-for': { type: 'string', multiple: true }, 'reads-only': { type: 'string', multiple: true }, of: { type: 'string' }, label: { type: 'string' }, group: { type: 'string' }, steps: { type: 'string' }, expected: { type: 'string' },
-      context: { type: 'string', multiple: true }, 'if-wrong': { type: 'string' }, draft: { type: 'string' }, 'draft-file': { type: 'string' }
+      // assumption: still accepted so older sessions' commands do not fail; no longer used (the checks list was removed).
+      assumption: { type: 'string', multiple: true }, sensitive: { type: 'string', multiple: true },
+      context: { type: 'string', multiple: true }, 'if-wrong': { type: 'string' }, draft: { type: 'string' }, 'draft-file': { type: 'string' },
+      kind: { type: 'string' }, line: { type: 'string' }, module: { type: 'string' }, about: { type: 'string' }, from: { type: 'string' }, to: { type: 'string' },
+      entity: { type: 'string' }, key: { type: 'string' }, value: { type: 'string' }, options: { type: 'string' }, bind: { type: 'string' }, step: { type: 'string', multiple: true }, repo: { type: 'string' }, suggested: { type: 'boolean' }
     }
   })
   const db = openStore(dbPath())
@@ -471,11 +508,35 @@ function main(argv: string[]): number {
     }
     case 'propose': {
       const summary = o['summary-file'] ? readFileSync(o['summary-file'], 'utf8') : o.summary || ''
-      const r = b.addReview(db, { ticket: req('ticket'), session: sid(), title: req('title'), summary, patch: readFileSync(req('patch'), 'utf8'), defaultFile: o.file })
+      // Every point says whether it was checked (SIGNOFF-44-REVIEW/D4); nothing is posted otherwise.
+      const bare = unlabelled(summary)
+      if (bare.length) throw new b.BoardError(`each summary point starts with [verified <file:line or test>] or [inferred]; not labelled:\n${bare.map((l) => '  ' + l).join('\n')}`)
+      const patch = readFileSync(req('patch'), 'utf8')
+      // Sensitive (D1): the folder's rules on the patch, plus Claude's own reasons. Claude can add, never remove.
+      const cwd = (db.prepare('SELECT cwd FROM sessions WHERE id = ?').get(sid()) as { cwd: string | null } | undefined)?.cwd ?? process.cwd()
+      const hits = match(rulesFor(getSettings(db).sensitiveRules, cwd), b.splitPatch(patch, o.file).map((c) => c.file), addedLines(patch))
+      const mine = (o.sensitive ?? []).map((x) => x.trim()).filter(Boolean)
+      const sensitive: Hit[] = [...hits, ...(mine.length ? [{ area: 'claude' as const, why: mine }] : [])]
+      // What else the change touches, from the repo's code graph (SIGNOFF-46-GRAPH); skipped with a reason when there is none.
+      const files = b.splitPatch(patch, o.file).map((c) => c.file)
+      const top = run('git', ['-C', cwd, 'rev-parse', '--show-toplevel'])
+      const graph = top ? impactOf(top, files) : { skipped: 'not in a git repo' as const }
+      const impact = 'impact' in graph ? graph.impact : null
+      const r = b.addReview(db, { ticket: req('ticket'), session: sid(), title: req('title'), summary, patch, defaultFile: o.file, sensitive, checks: [], impact })
       console.log(r.id)
       for (const c of r.changes) console.log(`  ${c.id} ${c.file}` + (r.kept.includes(c.id) ? ' (accepted already: same diff as before)' : ''))
       if (r.replaced.length) console.log(`replaces ${r.replaced.join(', ')} (closed; wait on ${r.id} instead)`)
+      // Said only when there is something to say: no graphify or no graph for this repo is the usual case, kept quiet.
+      if (impact) console.log(`also affects ${impact.files.length + impact.more} file${impact.files.length + impact.more === 1 ? '' : 's'} outside the diff (code graph)`)
+      else if ('failed' in graph) console.log(graph.failed)
+      const siblings = impact?.related ? impact.related.files.length + impact.related.more : 0
+      if (siblings) console.log(`related paths not changed: ${siblings} file${siblings === 1 ? '' : 's'} call what your diff calls; intended? (code graph)`)
       // impl.reviews handed to Claude: accepted at once and recorded as such, so the session does not wait.
+      // A sensitive review always waits for the user, whatever the autonomy (D2).
+      if (sensitive.length) {
+        console.log(`sensitive (${sensitive.map((h) => h.area).join(', ')}): waits for the user`)
+        return 0
+      }
       const auto = delegate(db, sid(), 'impl.reviews', getSettings(db).autonomy)
       if (auto && 'by' in auto) { acceptByClaude(db, r.id, auto.by); console.log(`accepted by ${auto.by}: apply it now, no need to wait`) }
       return 0
@@ -553,6 +614,8 @@ function main(argv: string[]): number {
       }
       throw new Usage('signoff docs for <file> | find <words> | touched | verify')
     }
+    case 'map':
+      return mapCmd(db, sub, o, sid)
     case 'subtask': {
       const line = (s: tk.Subtask): string => `${s.ticket} #${s.idx} [${s.status}] ${s.title}` + (s.jira_key ? ` (${s.jira_key})` : '') + (s.decisions.length ? `  implements ${s.decisions.join(', ')}` : '') + (s.branch ? `  on ${s.branch}` : '')
       if (sub === 'add') {
@@ -571,6 +634,69 @@ function main(argv: string[]): number {
     default:
       throw new Usage(`unknown command ${cmd}\n${USAGE}`)
   }
+}
+
+// signoff map (SIGNOFF-51, God mode beta): Claude records what it learned about the repo on its project map.
+// - The map belongs to the repo's main checkout (worktrees share it); files are read in this session's own checkout.
+// - add is verified only when the file has the name within NEAR lines of --line; otherwise it is stored as inferred.
+// - add --suggested --reason: a candidate the user accepts or dismisses in the Map tab ("where else could this fit?").
+type MapOpts = { suggested?: boolean; reason?: string; repo?: string; name?: string; kind?: string; file?: string; line?: string; module?: string; about?: string; from?: string; to?: string; label?: string; entity?: string; key?: string; value?: string; options?: string; bind?: string; title?: string; step?: string[] }
+function mapCmd(db: Store, sub: string | undefined, o: MapOpts, sid: () => string): number {
+  const need = (name: keyof MapOpts): string => {
+    const v = o[name]
+    if (typeof v !== 'string' || !v.trim()) throw new Usage(`--${name} is required`)
+    return v
+  }
+  // The repo: --repo; else the session's folder; else the folder this command runs in (a session started in a folder
+  // that holds several repos, then cd'd into one).
+  const sessionFolder = (db.prepare('SELECT cwd FROM sessions WHERE id = ?').get(sid()) as { cwd: string | null } | undefined)?.cwd ?? null
+  const topOf = (folder: string | null): string | null => (folder && existsSync(folder) ? run('git', ['-C', folder, 'rev-parse', '--show-toplevel']) || null : null)
+  const top = o.repo ? topOf(resolve(o.repo)) : topOf(sessionFolder) ?? topOf(process.cwd())
+  if (!top) {
+    if (o.repo) throw new b.BoardError(`not a git repo: ${o.repo}`)
+    throw new b.BoardError(`not in a git repo: ${sessionFolder ?? process.cwd()} (run it inside the repo, or pass --repo <path>)`)
+  }
+  const repo = repoKey(top, run('git', ['-C', top, 'rev-parse', '--path-format=absolute', '--git-common-dir']))
+  if (sub === 'add') {
+    const kind = need('kind')
+    if (!(KINDS as readonly string[]).includes(kind)) throw new Usage(`--kind is one of ${KINDS.join(', ')}`)
+    const line = Number(need('line'))
+    if (!Number.isInteger(line) || line < 1) throw new Usage('--line is a line number')
+    const given = need('file')
+    const file = given.startsWith('/') ? relative(top, given) : given.replace(/^\.\//, '')
+    if (o.reason !== undefined && !o.suggested) throw new Usage('--reason goes with --suggested')
+    const suggested = o.suggested ? { reason: need('reason') } : undefined
+    const verified = foundAt(top, file, line, need('name'))
+    const e = upsertEntity(db, { repo, module: o.module, kind: kind as Kind, name: need('name'), file, line, about: o.about, source: 'claude', verified, session: sid(), suggested })
+    console.log(`#${e.id} ${e.name}: ${e.status === 'accepted' ? '' : `${e.status}, `}${e.verified ? `verified (${file}:${line})` : `inferred (${e.name} is not within ${NEAR} lines of ${file}:${line})`}`)
+    return 0
+  }
+  if (sub === 'link') {
+    const l = addLink(db, { from: findEntity(db, repo, need('from')).id, to: findEntity(db, repo, need('to')).id, label: need('label'), source: 'claude', session: sid() })
+    console.log(`link ${l.id}: ${need('from')} -> ${need('to')} (${l.label})`)
+    return 0
+  }
+  if (sub === 'prop') {
+    const options = o.options ? o.options.split(',').map((x) => x.trim()).filter(Boolean) : []
+    const p = setProperty(db, { entity: findEntity(db, repo, need('entity')).id, key: need('key'), label: need('label'), value: need('value'), options, bind: need('bind'), session: sid() })
+    console.log(`${p.key} = ${p.value} @ ${p.bind}`)
+    return 0
+  }
+  if (sub === 'trace') {
+    const steps = (o.step ?? []).map((s) => {
+      const [ref, ...label] = s.split('::')
+      if (!label.length || !ref.trim()) throw new Usage(`--step needs "entity :: label": ${s}`)
+      return { entity: findEntity(db, repo, ref).id, label: label.join('::').trim() }
+    })
+    const t = addTrace(db, { repo, title: need('title'), steps, session: sid() })
+    console.log(`trace ${t.id}: ${t.title} (${t.steps.length} steps, inferred)`)
+    return 0
+  }
+  if (sub === 'show') {
+    console.log(mapLines(readMap(db, repo)).join('\n'))
+    return 0
+  }
+  throw new Usage('signoff map add | link | prop | trace | show')
 }
 
 type Opts = { timeout?: string; interval?: string }

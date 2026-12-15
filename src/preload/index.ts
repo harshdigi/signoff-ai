@@ -1,13 +1,14 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
+import type { Notice, NoticeTarget } from '../shared/need-notice'
 
 // The window gets these calls and nothing else (no raw ipcRenderer).
 type DataEvent = { id: string; data: string }
 type ExitEvent = { id: string; exitCode: number }
 type ChatEvent = { session: string; event: Record<string, unknown> }
 type ReviewViewArg = { session: string | null; scope: 'ticket' | 'session' | 'today' | 'commit' | 'uncommitted'; commit?: string | null }
-type ChatStatus = { session: string; running: boolean; busy: boolean; terminal: string | null; menu: { question: string; detail: string[]; options: string[]; selected: number } | null }
+type ChatStatus = { session: string; running: boolean; busy: boolean; sending: boolean; terminal: string | null; menu: { question: string; detail: string[]; options: string[]; selected: number } | null }
 type SpeechEvent = { type: 'ready' | 'ended' } | { type: 'partial' | 'final'; text: string } | { type: 'error'; code: string; message: string }
 
 const subscribe = <T,>(channel: string, cb: (e: T) => void): (() => void) => {
@@ -20,6 +21,11 @@ const api = {
   window: {
     isFullScreen: (): Promise<boolean> => ipcRenderer.invoke('window:isFullScreen'),
     onFullScreen: (cb: (on: boolean) => void) => subscribe<boolean>('window:fullscreen', cb)
+  },
+  // Something needs you (activity-notify.ts): show is a notice for the window; open is a clicked macOS notification.
+  notices: {
+    onShow: (cb: (n: Notice) => void) => subscribe<Notice>('notice:show', cb),
+    onOpen: (cb: (t: NoticeTarget) => void) => subscribe<NoticeTarget>('notice:open', cb)
   },
   onDeepLink: (cb: (l: { action: 'run'; skill: string } | { action: 'ask'; text: string }) => void) => subscribe<{ action: 'run'; skill: string } | { action: 'ask'; text: string }>('deeplink', cb),
   board: {
@@ -42,7 +48,8 @@ const api = {
     verdict: (rid: string, cid: string, verdict: string, comment?: string) => ipcRenderer.invoke('board:verdict', rid, cid, verdict, comment),
     submit: (rid: string, acceptRest: boolean, note?: string) => ipcRenderer.invoke('board:submit', rid, acceptRest, note),
     dismissReview: (rid: string) => ipcRenderer.invoke('board:dismissReview', rid),
-    onChanged: (cb: () => void) => subscribe<void>('board:changed', () => cb())
+    // map: the change touched the map tables (Map β's notes, statuses, comments)
+    onChanged: (cb: (change: { map: boolean }) => void) => subscribe<{ map: boolean }>('board:changed', (c) => cb(c))
   },
   workspace: {
     get: () => ipcRenderer.invoke('ws:get'),
@@ -74,6 +81,9 @@ const api = {
     setParent: (id: string, parent: string | null) => ipcRenderer.invoke('session:setParent', id, parent),
     remove: (id: string) => ipcRenderer.invoke('session:remove', id),
     restore: (id: string) => ipcRenderer.invoke('session:restore', id),
+    // Its folder is gone: add the worktree again from the parent's folder, or pick another folder (null: cancelled).
+    restoreFolder: (id: string) => ipcRenderer.invoke('session:restoreFolder', id),
+    pickFolder: (id: string): Promise<string | null> => ipcRenderer.invoke('session:pickFolder', id),
     // Removed sessions only; permanent.
     delete: (ids: string[]) => ipcRenderer.invoke('session:delete', ids)
   },
@@ -86,6 +96,36 @@ const api = {
     catalog: () => ipcRenderer.invoke('autonomy:catalog'),
     set: (session: string, choice: { mode?: string; items?: string[] }) => ipcRenderer.invoke('autonomy:set', session, choice),
     discuss: (session: string, on: boolean) => ipcRenderer.invoke('discuss:set', session, on)
+  },
+  // God mode beta (SIGNOFF-51): the per-session switch and the Map β tab.
+  map: {
+    godMode: (session: string): Promise<{ beta: boolean; on: boolean }> => ipcRenderer.invoke('godmode:get', session),
+    setGodMode: (session: string, on: boolean) => ipcRenderer.invoke('godmode:set', session, on),
+    // mode: open (first open updates the graph once per app run), refresh (always updates it), read (neither).
+    open: (session: string, mode: 'open' | 'refresh' | 'read', repo: string | null, zoom: { level: string; focus: { kind: string; name?: string }; page: number }) => ipcRenderer.invoke('map:open', session, mode, repo, zoom),
+    // The product view: screens, parts and flows read from the code (no graph update). mode: open serves the stored
+    // model while the code is unchanged; refresh always reads the code.
+    product: (session: string, repo: string | null, mode: 'open' | 'refresh') => ipcRenderer.invoke('map:product', session, repo, mode),
+    // after a map change: each node's purpose and the notes, from the stored model (no code read)
+    productNotes: (project: string, checkout: string) => ipcRenderer.invoke('map:productNotes', project, checkout),
+    // one flow's called functions, for the Functions level
+    productFns: (project: string, checkout: string, node: string, action: string) => ipcRenderer.invoke('map:productFns', project, checkout, node, action),
+    // Claude: a state machine's or a walkthrough's text (stored: read the store only, no run), a repo's map (pass 1),
+    // one feature's flows (pass 2), and the tokens used so far
+    explain: (project: string, checkout: string, kind: 'machine' | 'walk', id: string, stored: boolean) => ipcRenderer.invoke('map:explain', project, checkout, kind, id, stored),
+    claudeMap: (session: string, repo: string | null, force: boolean) => ipcRenderer.invoke('map:claudeMap', session, repo, force),
+    claudeFeature: (project: string, checkout: string, node: string) => ipcRenderer.invoke('map:claudeFeature', project, checkout, node),
+    usage: (project: string) => ipcRenderer.invoke('map:usage', project),
+    // search: flow-doc sections holding the words (free); ask: one Claude run per question and model, stored and reused
+    // (deep: a second run with read-only tools, after Claude said it needs more code)
+    searchDocs: (project: string, query: string) => ipcRenderer.invoke('map:searchDocs', project, query),
+    ask: (project: string, checkout: string, question: string, o: { model: 'sonnet' | 'opus'; deep: boolean }) => ipcRenderer.invoke('map:ask', project, checkout, question, o),
+    layoutSave: (project: string, view: string, layout: unknown) => ipcRenderer.invoke('map:layoutSave', project, view, layout),
+    layoutReset: (project: string, view: string) => ipcRenderer.invoke('map:layoutReset', project, view),
+    request: (property: number, value: string) => ipcRenderer.invoke('map:request', property, value),
+    comment: (c: { entity: number; text: string; parent?: number | null }) => ipcRenderer.invoke('map:comment', c),
+    resolve: (thread: number, resolved: boolean) => ipcRenderer.invoke('map:resolve', thread, resolved),
+    setStatus: (entity: number, status: 'accepted' | 'suggested' | 'dismissed') => ipcRenderer.invoke('map:status', entity, status)
   },
   monitor: {
     forSession: (session: string) => ipcRenderer.invoke('monitor:forSession', session),
@@ -187,26 +227,53 @@ const api = {
     languages: (): Promise<{ id: string; onDevice: boolean }[]> => ipcRenderer.invoke('speech:languages'),
     onEvent: (cb: (e: SpeechEvent) => void) => subscribe<SpeechEvent>('speech:event', cb)
   },
+  // The first-run walkthrough (main/tour.ts); onOpen: Help → Walkthrough was picked.
+  tour: {
+    sample: () => ipcRenderer.invoke('tour:sample'),
+    postDecision: (): Promise<string> => ipcRenderer.invoke('tour:postDecision'),
+    postReview: (): Promise<string> => ipcRenderer.invoke('tour:postReview'),
+    clear: (): Promise<{ decisions: number; reviews: number }> => ipcRenderer.invoke('tour:clear'),
+    onOpen: (cb: () => void) => subscribe<void>('tour:open', () => cb())
+  },
   settings: {
     get: () => ipcRenderer.invoke('settings:get'),
-    save: (patch: Record<string, unknown>) => ipcRenderer.invoke('settings:save', patch)
+    save: (patch: Record<string, unknown>) => ipcRenderer.invoke('settings:save', patch),
+    sensitiveSuggested: () => ipcRenderer.invoke('settings:sensitiveSuggested'),
+    // Signoff's copies of conversations: bytes on disk, and Delete copies (returns how many were deleted).
+    copiesSize: (): Promise<number> => ipcRenderer.invoke('copies:size'),
+    clearCopies: (): Promise<number> => ipcRenderer.invoke('copies:clear'),
+    // View → Pro layout was ticked or unticked (main/layout-menu.ts); already saved.
+    onLayout: (cb: (layout: 'simple' | 'pro') => void) => subscribe<'simple' | 'pro'>('layout:changed', cb)
+  },
+  agent: {
+    state: (): Promise<{ defaultEngine: 'claude' | 'antigravity'; agy: { installed: boolean; signedIn: boolean; detail: string } }> => ipcRenderer.invoke('agent:state'),
+    signIn: (): Promise<{ id: string; title: string }> => ipcRenderer.invoke('agent:signIn')
+  },
+  graph: {
+    state: (): Promise<{ installed: boolean; repo: string | null; built: string | null }> => ipcRenderer.invoke('graph:state'),
+    install: (): Promise<{ id: string; title: string }> => ipcRenderer.invoke('graph:install'),
+    build: (folder?: string): Promise<{ id: string; title: string }> => ipcRenderer.invoke('graph:build', folder ?? null)
   },
   chat: {
     tail: (session: string, n: number) => ipcRenderer.invoke('chat:tail', session, n),
     agents: (session: string) => ipcRenderer.invoke('chat:agents', session),
     points: (session: string) => ipcRenderer.invoke('chat:points', session),
     status: (session: string) => ipcRenderer.invoke('chat:status', session),
-    create: (workflow: string): Promise<string> => ipcRenderer.invoke('chat:create', workflow),
+    create: (workflow: string, engine?: 'claude' | 'antigravity'): Promise<string> => ipcRenderer.invoke('chat:create', workflow, engine),
+    createChild: (parent: string): Promise<string> => ipcRenderer.invoke('chat:createChild', parent),
+    setEngine: (session: string, engine: 'claude' | 'antigravity') => ipcRenderer.invoke('chat:setEngine', session, engine),
     startSplit: (decision: string, keep: number[]): Promise<string[]> => ipcRenderer.invoke('split:start', decision, keep),
     openInTerminal: (session: string) => ipcRenderer.invoke('session:openTerminal', session),
     conversations: (): Promise<{ id: string; title: string; at: string }[]> => ipcRenderer.invoke('chat:conversations'),
     resume: (id: string, title: string): Promise<string> => ipcRenderer.invoke('chat:resume', id, title),
-    send: (session: string | null, text: string, images: { mediaType: string; data: string }[] = [], choice?: 'here' | 'existing' | 'new', files: string[] = []): Promise<{ session: string | null; notice?: string; ask?: { key: string; current: string | null; existing: string | null } }> => ipcRenderer.invoke('chat:send', session, text, images, choice, files),
+    send: (session: string | null, text: string, images: { mediaType: string; data: string }[] = [], choice?: 'here' | 'existing' | 'new', files: string[] = [], engine?: 'claude' | 'antigravity'): Promise<{ session: string | null; notice?: string; ask?: { key: string; current: string | null; existing: string | null } }> => ipcRenderer.invoke('chat:send', session, text, images, choice, files, engine),
     // A dropped, pasted or picked file's path on disk; '' when it has none (a pasted screenshot).
     pathOf: (file: File): string => webUtils.getPathForFile(file),
     files: (session: string | null): Promise<string[]> => ipcRenderer.invoke('chat:files', session),
     handoff: (session: string): Promise<string> => ipcRenderer.invoke('chat:handoff', session),
     interrupt: (session: string) => ipcRenderer.invoke('chat:interrupt', session),
+    pressEnter: (session: string) => ipcRenderer.invoke('chat:pressEnter', session),
+    restart: (session: string) => ipcRenderer.invoke('chat:restart', session),
     setMode: (session: string, mode: string) => ipcRenderer.invoke('chat:setMode', session, mode),
     choose: (session: string, question: string, option: number) => ipcRenderer.invoke('chat:choose', session, question, option),
     cycleMode: (session: string) => ipcRenderer.invoke('chat:cycleMode', session),
@@ -223,14 +290,20 @@ const api = {
     spawnClaude: (args: string[], session: string) => ipcRenderer.invoke('term:spawn', { command: 'claude', args, session }),
     write: (id: string, data: string) => ipcRenderer.send('term:write', id, data),
     resize: (id: string, cols: number, rows: number) => ipcRenderer.send('term:resize', id, cols, rows),
-    replay: (id: string): Promise<string> => ipcRenderer.invoke('term:replay', id),
+    // Output reaches the page only between show and hide; show returns what to write first.
+    show: (id: string): Promise<string> => ipcRenderer.invoke('term:show', id),
+    hide: (id: string) => ipcRenderer.send('term:hide', id),
     list: () => ipcRenderer.invoke('term:list'),
     close: (id: string) => ipcRenderer.invoke('term:close', id),
     onData: (cb: (e: DataEvent) => void) => subscribe<DataEvent>('term:data', cb),
-    onExit: (cb: (e: ExitEvent) => void) => subscribe<ExitEvent>('term:exit', cb)
+    onExit: (cb: (e: ExitEvent) => void) => subscribe<ExitEvent>('term:exit', cb),
+    // Main closed it (a finished job after its grace period, or an ended session's view).
+    onClosed: (cb: (e: { id: string }) => void) => subscribe<{ id: string }>('term:closed', cb)
   }
 }
 
 export type Api = typeof api
 
 contextBridge.exposeInMainWorld('api', api)
+// A (re)loaded page shows no terminal yet: main stops sending output the old page's views asked for.
+ipcRenderer.send('term:hideAll')

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { useEffect, useState } from 'react'
 import Rich from './Rich'
+import CodeRef from '../ide/CodeRef'
 import { act } from './useBoard'
 import { Linked } from './Refs'
 import { unpack } from './unpack'
@@ -14,6 +15,7 @@ import { Menu } from '../ide/Menu'
 import { useColoredLines } from '../ide/use-colored-lines'
 import { languageForPath } from '../ide/languages'
 import { Chev } from '../ide/icons'
+import { usePlainWords } from '../ide/plain-words'
 
 // The session a card came from, as a link to its chat. A session no longer on the board stays plain text.
 function SessionLink({ b, id }: { b: BoardState; id: string | null }): React.JSX.Element {
@@ -89,24 +91,25 @@ export function DecisionCard({ d, b, refresh, onRun, startOpen }: { d: Decision;
   const recShown = d.options.some((o) => isRec(split2(o)[0]))
   const plain = !d.action && !split && !team // an ordinary question: pick an option or say something else
   const how = ({ chat: 'decided in the chat', board: 'answered here', terminal: 'answered in the terminal' } as Record<string, string>)[d.answered_by ?? ''] ?? `via ${d.answered_by}`
+  const plainWords = usePlainWords() // Simple: plain words, the id as small grey text; Pro: null
   if (!shown) return (
-    <button className="card card-line" data-decision={d.id} onClick={() => setShown(true)} title="Show the whole decision">
+    <button className="card card-line" data-decision={d.id} data-tour={`decision:${d.id}`} onClick={() => setShown(true)} title="Show the whole decision">
       <span className={'line-mark ' + d.status}>{d.status === 'withdrawn' ? '–' : '✓'}</span>
-      <span className="id">{d.id.split('/').pop()}</span><span className="line-q">{q.lead}</span>
+      {plainWords ? <span className="id">{plainWords.decision} <span className="plain-id">{d.id.split('/').pop()}</span></span> : <span className="id">{d.id.split('/').pop()}</span>}<span className="line-q">{q.lead}</span>
       <span className="line-a">{d.status === 'withdrawn' ? `withdrawn: ${d.withdrawn_reason ?? ''}` : d.answer}</span>
       <span className="meta">{d.status === 'withdrawn' ? '' : how}</span>
     </button>
   )
   return (
-    <div className={'card' + (open ? ' open' : '')} data-decision={d.id}>
+    <div className={'card' + (open ? ' open' : '')} data-decision={d.id} data-tour={`decision:${d.id}`}>
       <div className="q dq"><Linked text={q.lead} ticket={d.ticket} session={d.session} /></div>
       <div className="meta card-meta">
-        {d.id} · <SessionLink b={b} id={d.session} /> · <span title={time(d.created_at)}>{ago(d.created_at)}</span>
+        {plainWords ? <>{plainWords.decision} <span className="plain-id">{d.id}</span></> : d.id} · <SessionLink b={b} id={d.session} /> · <span title={time(d.created_at)}>{ago(d.created_at)}</span>
         {!open && <span className={'pill ' + d.status}>{d.status}</span>}
-        {d.action && <span className="pill">{d.action}</span>}
+        {d.action && <span className="pill">{plainWords ? plainWords.action[d.action] : d.action}</span>}
         {forProduct(d) && <span className="pill product" title={d.product_note ?? ''}>Waiting on product</span>}
         {forLater(d) && <span className="pill later">Later</span>}
-        {d.level !== 'ask' && <span className={'pill level-' + d.level} title={d.level === 'inform' ? 'Claude decided this because the code already settles it' : 'Implementation detail, only logged'}>{d.level === 'inform' ? 'Claude decided' : 'auto'}</span>}
+        {d.level !== 'ask' && <span className={'pill level-' + d.level} title={d.level === 'inform' ? 'Claude decided this because the code already settles it' : 'Implementation detail, only logged'}>{plainWords ? plainWords.level[d.level] : d.level === 'inform' ? 'Claude decided' : 'auto'}</span>}
         {d.refs.map((r) => <span key={r} className="chip" title={b.decisions.find((x) => x.id === r)?.question}>↳ {r}</span>)}
         {!open && <button className="link" onClick={() => setShown(false)}>Fold</button>}
       </div>
@@ -236,14 +239,37 @@ export function ReviewCard({ r, b, refresh }: { r: Review; b: BoardState; refres
   const done = r.changes.filter((c) => c.verdict !== 'pending').length
   const left = r.changes.length - done
   const run = async (fn: () => Promise<unknown>): Promise<void> => setErr(await act(fn, refresh))
+  const plainWords = usePlainWords()
   return (
-    <div className={'card review-card' + (open ? ' open' : '')}>
+    <div className={'card review-card' + (open ? ' open' : '') + (r.sensitive.length ? ' sensitive' : '')} data-tour={`review:${r.id}`}>
       <div className="q">{r.title}</div>
       <div className="meta card-meta">
-        {r.id} · <SessionLink b={b} id={r.session} /> · {r.changes.length} file{r.changes.length === 1 ? '' : 's'}{done ? ` · ${done} reviewed` : ''} · <span title={time(r.created_at)}>{ago(r.created_at)}</span>
+        {plainWords ? <>{plainWords.review} <span className="plain-id">{r.id}</span></> : r.id} · <SessionLink b={b} id={r.session} /> · {r.changes.length} file{r.changes.length === 1 ? '' : 's'}{done ? ` · ${done} reviewed` : ''} · <span title={time(r.created_at)}>{ago(r.created_at)}</span>
         {!open && <span className={'pill ' + r.status}>{r.status.replace('_', ' ')}</span>}
       </div>
-      {r.summary && <div className="card-summary"><Rich text={r.summary} session={r.session} /></div>}
+      {r.sensitive.length > 0 && (
+        <div className="sensitive-box">
+          <b>Sensitive</b> · waits for you, never accepted by Claude
+          <ul>{r.sensitive.map((h) => <li key={h.area}><b>{h.area === 'claude' ? 'Claude says' : h.area}</b>: {h.why.join(', ')}</li>)}</ul>
+        </div>
+      )}
+      {r.summary && <div className="card-summary"><Points text={r.summary} session={r.session} /></div>}
+      {r.impact && r.impact.files.length > 0 && (
+        <details className="impact">
+          <summary>Also affects {r.impact.files.length + r.impact.more} file{r.impact.files.length + r.impact.more === 1 ? '' : 's'} outside the diff</summary>
+          <ul>{r.impact.files.map((d) => <li key={d.file}><CodeRef text={d.file} session={r.session} /> <span className="meta">uses {d.via.join(', ')}</span></li>)}</ul>
+          {r.impact.more > 0 && <div className="meta">and {r.impact.more} more</div>}
+          <div className="meta">From the code graph. {r.impact.note}</div>
+        </details>
+      )}
+      {r.impact?.related && r.impact.related.files.length > 0 && (
+        <details className="impact">
+          <summary>Related paths not changed (intended?): {r.impact.related.files.length + r.impact.related.more} file{r.impact.related.files.length + r.impact.related.more === 1 ? '' : 's'}</summary>
+          <ul>{r.impact.related.files.map((d) => <li key={d.file}><CodeRef text={d.file} session={r.session} /> <span className="meta">also calls {d.via.join(', ')}</span></li>)}</ul>
+          {r.impact.related.more > 0 && <div className="meta">and {r.impact.related.more} more</div>}
+          <div className="meta">From the code graph: these call what the diff calls, and the diff leaves them as they are. {r.impact.note}</div>
+        </details>
+      )}
       {r.changes.map((c) => <ReviewFile key={c.id} r={r} c={c} b={b} run={run} />)}
       {r.note && <div className="msg">{r.status === 'replaced' || r.status === 'dismissed' ? r.note : `Your note: ${r.note}`}</div>}
       {open && (
@@ -261,6 +287,33 @@ export function ReviewCard({ r, b, refresh }: { r: Review; b: BoardState; refres
       {err && <div className="err">{err}</div>}
     </div>
   )
+}
+
+// Summary points labelled by Claude (SIGNOFF-44-REVIEW/D4): verified ones show their evidence, inferred ones are dimmed.
+// Lines without a label (headings, prose) render as before.
+const POINT = /^\s*[-*]\s+\[(verified\s+([^\]]+)|inferred)\]\s*(.*)$/
+function Points({ text, session }: { text: string; session: string | null }): React.JSX.Element {
+  const lines = text.split('\n')
+  if (!lines.some((l) => POINT.test(l))) return <Rich text={text} session={session} />
+  const out: React.JSX.Element[] = []
+  let prose: string[] = []
+  const flush = (): void => {
+    if (prose.join('').trim()) out.push(<Rich key={out.length} text={prose.join('\n')} session={session} />)
+    prose = []
+  }
+  for (const l of lines) {
+    const m = POINT.exec(l)
+    if (!m) { prose.push(l); continue }
+    flush()
+    const verified = m[1].startsWith('verified')
+    out.push(
+      <div key={out.length} className={'point ' + (verified ? 'verified' : 'inferred')} title={verified ? `Checked: ${m[2]}` : 'Not checked against the code or a test'}>
+        <span className="point-tag">{verified ? '✓ verified' : '? inferred'}</span> {m[3]}{verified && <span className="meta"> · {m[2]}</span>}
+      </div>
+    )
+  }
+  flush()
+  return <>{out}</>
 }
 
 // One file of a review, framed: its name, lines added and removed and its status; opened, the diff, the conversation

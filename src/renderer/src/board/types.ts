@@ -1,6 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
 // Mirrors src/main/board-state.ts (the renderer can't import main-process code).
+import { onYou, sessionLabel } from '../../../shared/need-notice'
 export interface ThreadEntry { who: string; text: string; at: string; verdict?: string | null }
 export interface Decision {
   id: string; ticket: string; number: string; session: string | null; question: string; options: string[]; recommend: string | null
@@ -16,13 +17,37 @@ export interface Change { id: string; file: string; diff: string | null; lines: 
 export interface Review {
   id: string; ticket: string; session: string | null; title: string; summary: string | null
   status: 'open' | 'accepted' | 'changes_requested' | 'replaced' | 'dismissed'; note: string | null; created_at: string; submitted_at: string | null; changes: Change[]
+  sensitive: { area: string; why: string[] }[]                                                            // SIGNOFF-44-REVIEW: empty = not sensitive
+  checks: { text: string; kind: 'area' | 'assumption'; state: 'open' | 'ticked' | 'answered'; reply: string | null }[]
+  impact: { files: { file: string; via: string[] }[]; more: number; note: string; related?: { files: { file: string; via: string[] }[]; more: number } } | null // SIGNOFF-46-GRAPH; related: SIGNOFF-51
 }
 export interface Session {
   id: string; title: string | null; description: string | null; note: string | null; ticket: string | null
   state: 'starting' | 'working' | 'waiting' | 'done'; branch: string | null; cwd: string | null; archived: boolean
   started_at: string; updated_at: string; pending: number
   via: string | null; mode: string | null; model: string | null; effort: string | null
+  engine: string | null // 'claude' (or null) or 'antigravity' (SIGNOFF-49)
   parent_id: string | null; context_used: number | null; context_window: number | null; workflow: string | null; role: string | null; tmux: string | null
+  folderMissing: boolean // its recorded folder is gone (Sidebar: "Folder missing", Restore / Pick folder)
+  // Live status from the hooks (src/shared/activity.ts); null: none reported yet.
+  activity: { status: 'working' | 'waiting' | 'done' | 'error' | 'idle' | 'crashed' | 'stuck'; detail: string | null; since: string } | null
+}
+// The sidebar's one-line status: "Bash: npm test", "Waiting on you: permission · 3 min". null: nothing to show.
+export const activityLine = (a: Session['activity'], now = Date.now()): string | null => {
+  if (!a) return null
+  if (a.status === 'working') return a.detail ?? 'Working'
+  if (a.status === 'waiting') return `Waiting on you${a.detail ? `: ${a.detail}` : ''} · ${waitedFor(a.since, now)}`
+  if (a.status === 'done') return 'Done'
+  if (a.status === 'error') return a.detail ?? 'Error'
+  if (a.status === 'crashed') return 'Crashed'
+  if (a.status === 'stuck') return `Stuck · ${waitedFor(a.since, now)}`
+  return null
+}
+// How long since: "under 1 min", "4 min", "2 h".
+export const waitedFor = (since: string, now = Date.now()): string => {
+  const min = Math.floor((now - new Date(since).getTime()) / 60000)
+  if (!(min >= 1)) return 'under 1 min'
+  return min < 60 ? `${min} min` : `${Math.floor(min / 60)} h`
 }
 export interface Approval {
   id: string; session_id: string; tool_name: string; input: string; tool_use_id: string | null
@@ -55,10 +80,10 @@ export const time = (s: string | null | undefined): string => {
   const tz = zone.formatToParts(d).find((x) => x.type === 'timeZoneName')?.value ?? ''
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}${tz ? ' ' + tz : ''}`
 }
-export const label = (s: Session | undefined): string => (s ? s.title || s.ticket || s.id.slice(0, 8) : 'unknown session')
+export const label = (s: Session | undefined): string => sessionLabel(s)
 // Open decisions split two ways: sent to the product team, or waiting on you.
 export const forProduct = (d: Decision): boolean => d.status === 'open' && !!d.product_at
-export const onYou = (d: Decision): boolean => d.status === 'open' && !d.product_at && !d.later_at
+export { onYou }
 export const forLater = (d: Decision): boolean => d.status === 'open' && !!d.later_at
 // What a session waits on you for: open decisions (not those sent to product) and reviews, and permission prompts.
 export const waitingOn = (b: BoardState, sid: string): number =>

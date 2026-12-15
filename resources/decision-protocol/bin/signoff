@@ -6,4 +6,8 @@
 # - DECISION_IDE_NODE is the app's own binary, run as plain Node.
 : "${DECISION_IDE_CLI:?decide: DECISION_IDE_CLI is not set (start this session from Signoff AI)}"
 : "${DECISION_IDE_NODE:?decide: DECISION_IDE_NODE is not set (start this session from Signoff AI)}"
+# - hook activity <Event>: the status hooks run the small bundle next to the CLI (out/cli/hook-activity.cjs), so they start fast.
+if [ "$1" = hook ] && [ "$2" = activity ]; then
+  ELECTRON_RUN_AS_NODE=1 exec "$DECISION_IDE_NODE" "$(dirname "$DECISION_IDE_CLI")/hook-activity.cjs" "$3"
+fi
 ELECTRON_RUN_AS_NODE=1 exec "$DECISION_IDE_NODE" "$DECISION_IDE_CLI" "$@"

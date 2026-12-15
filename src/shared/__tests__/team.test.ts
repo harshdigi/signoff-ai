@@ -5,7 +5,6 @@ import { tmpdir } from 'os'
 import { join } from 'path'
 import { describe, expect, it } from 'vitest'
 import { openStore, type Store } from '../../main/store'
-import { saveSettings } from '../../main/settings'
 import { pendingMessages, touchSession } from '../board'
 import { adoptTeam, finishPiece, passPiece, proposeSplit, proposeTeam, setupLines, startPlan, teamBrief, leadWith } from '../team'
 import { getWorkflow, saveWorkflow } from '../../main/workflows'
@@ -40,12 +39,10 @@ describe('teams', () => {
     expect(() => proposeSplit(setup('parallel'), { session: 'lead', ticket: 'KA-1', number: 'D1', pieces: [{ title: 'a', task: 'b' }], role: 'tester' })).toThrow('tester is not a role in Parallel build (implementer, reviewer)')
   })
 
-  it('starts only the kept pieces, and never more than the cap', () => {
+  it('starts only the kept pieces, with no limit on how many', () => {
     const db = setup('parallel')
     const id = proposeSplit(db, { session: 'lead', ticket: 'KA-1', number: 'D3', pieces: [{ title: 'A', task: 'a' }, { title: 'B', task: 'b' }, { title: 'C', task: 'c' }] })
     expect(startPlan(db, id, [0, 3]).pieces.map((p) => p.title)).toEqual(['A', 'reviewer'])
-    expect(() => startPlan(db, id, [0, 1, 2, 3])).toThrow('that would run 4 child sessions; the cap is 3 (Settings). Drop some pieces or raise the cap.')
-    saveSettings(db, { maxChildren: 4 })
     expect(startPlan(db, id, [0, 1, 2, 3]).pieces).toHaveLength(4)
   })
 
@@ -64,7 +61,7 @@ describe('teams', () => {
   it('the startup brief tells a lead how to split and a child its role and team', () => {
     const db = setup('implement-review')
     expect(teamBrief(db, 'lead')[0]).toBe('## Your team: Implement + review (1 implementer + 1 reviewer)')
-    expect(teamBrief(db, 'lead').at(-2)).toBe('The user approves it and the app starts one session per piece (at most 3 at once). Do not start sessions yourself. Their reports reach you as board messages.')
+    expect(teamBrief(db, 'lead').at(-2)).toBe('The user approves it and the app starts one session per piece. Do not start sessions yourself. Their reports reach you as board messages.')
     expect(teamBrief(db, 'lead').at(-1)).toContain('merging makes a commit, so ask first')
     child(db, 'imp', 'implementer', 'API')
     child(db, 'rev', 'reviewer', 'reviewer')

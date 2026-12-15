@@ -1,13 +1,14 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { execFileSync } from 'child_process'
+import type { AttachCommand, SessionHost, SessionKey, SessionStart } from './session-host'
 
 // Every Claude session runs in tmux, so the app and any Terminal window can show and type into the same session.
 // - The app's own socket and config: your own tmux sessions and ~/.tmux.conf are separate.
 // - The socket folder is private to your macOS user (/tmp/tmux-<uid>, mode 700).
 export const SOCKET = 'decision-ide'
 
-export class Tmux {
+export class Tmux implements SessionHost {
   constructor(private conf: string, readonly socket = SOCKET) {}
 
   private run(args: string[], input?: string): string {
@@ -20,14 +21,21 @@ export class Tmux {
     }
   }
 
-  // The arguments a terminal runs to show a session (tmux attach), for the app's Terminals tab or a Terminal window.
-  attachArgs(name: string): string[] {
-    return ['-L', this.socket, '-f', this.conf, 'attach', '-t', `=${name}`]
+  // What a terminal runs to show a session (tmux attach), for the app's Terminals tab or a Terminal window.
+  attach(name: string): AttachCommand {
+    return { command: 'tmux', args: ['-L', this.socket, '-f', this.conf, 'attach', '-t', `=${name}`] }
+  }
+
+  // tmux redraws every row, the status line and the cursor of that client.
+  repaint(clientPid: number): void {
+    const client = this.run(['list-clients', '-F', '#{client_pid} #{client_name}']).split('\n').find((l) => l.startsWith(`${clientPid} `))
+    if (!client) throw new Error(`no tmux client with pid ${clientPid}`)
+    this.run(['refresh-client', '-t', client.slice(client.indexOf(' ') + 1)])
   }
 
   // Starts `command` detached. env: set for the session; unset: names cleared first (env -u), since the tmux server
   // passes on the environment of whoever started it.
-  start(name: string, o: { cwd: string; command: string[]; env: Record<string, string>; unset: string[]; cols: number; rows: number }): void {
+  start(name: string, o: SessionStart): void {
     this.run([
       'new-session', '-d', '-s', name, '-x', String(o.cols), '-y', String(o.rows), '-c', o.cwd,
       ...Object.entries(o.env).flatMap(([k, v]) => ['-e', `${k}=${v}`]),
@@ -53,8 +61,7 @@ export class Tmux {
     this.run(['paste-buffer', '-p', '-d', '-b', `in-${name}`, '-t', `=${name}:`])
   }
 
-  // tmux key names: Enter, Escape, BTab (Shift+Tab), Down.
-  key(name: string, key: 'Enter' | 'Escape' | 'BTab' | 'Down' | 'Up'): void {
+  key(name: string, key: SessionKey): void {
     this.run(['send-keys', '-t', `=${name}:`, key])
   }
 

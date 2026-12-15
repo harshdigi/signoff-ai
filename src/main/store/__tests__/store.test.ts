@@ -10,6 +10,16 @@ import schema from '../schema.sql?raw'
 import { importBoard } from '../import-board'
 
 const tmp = (): string => mkdtempSync(join(tmpdir(), 'decision-ide-'))
+// What v33 adds, dropped by tests that step a board back and let the later migrations run again.
+const MAP_TRIGGERS = ['map_entities', 'map_links', 'map_properties', 'map_traces', 'map_comments'].flatMap((t) => ['ins', 'upd', 'del'].map((op) => `${t}_${op}`))
+// What v36 changes (watchdog statuses, mode and prompt key): session_activity as v35 made it.
+const V35_ACTIVITY = "CREATE TABLE session_activity (session_id TEXT PRIMARY KEY, status TEXT NOT NULL CHECK (status IN ('working','waiting','done','error','idle')), detail TEXT, since TEXT NOT NULL, updated_at TEXT NOT NULL, at_ms INTEGER NOT NULL);"
+const UNDO_V36 = `DROP TABLE session_activity; ${V35_ACTIVITY}`
+// What v35 adds (live session status); stepping back past v34 undoes it (and v36) too.
+const UNDO_V35 = 'DROP TABLE session_activity;'
+// What v34 adds (Claude's map work); stepping back past v33 undoes it too.
+const UNDO_V34 = `${UNDO_V35} DROP TABLE map_claude; DROP TABLE map_ai_runs;`
+const UNDO_V33 = `${UNDO_V34} DROP TABLE product_models; DROP TABLE product_layouts; DROP TABLE map_version; ${MAP_TRIGGERS.map((t) => `DROP TRIGGER IF EXISTS ${t};`).join(' ')}`
 const T = '2026-10-06T10:00:00+05:30'
 
 const board = {
@@ -61,7 +71,7 @@ describe('openStore', () => {
     db.prepare("INSERT INTO reviews (id, ticket, session_id, title, status, created_at, updated_at) VALUES ('R-1', 'K-1', 's1', 'x', 'open', 't', 't')").run()
     db.prepare("INSERT INTO review_changes (review_id, change_id, file, diff, verdict) VALUES ('R-1', 'C1', 'a.rb', '+a', 'accept')").run()
     db.prepare("INSERT INTO review_thread (review_id, change_id, who, text, at) VALUES ('R-1', 'C1', 'you', 'ok', 't')").run()
-    db.exec('DROP TABLE monitor_events; DROP TABLE monitors; DROP TABLE repo_setups; ALTER TABLE sessions DROP COLUMN autonomy; ALTER TABLE decisions DROP COLUMN autonomy_item; DROP TABLE stories; ALTER TABLE tickets DROP COLUMN closed_at; DROP TABLE review_requests; ALTER TABLE sessions DROP COLUMN base_pin') // added by v22 to v27, which run again
+    db.exec('DROP TABLE monitor_events; DROP TABLE monitors; DROP TABLE repo_setups; ALTER TABLE sessions DROP COLUMN autonomy; ALTER TABLE decisions DROP COLUMN autonomy_item; DROP TABLE stories; ALTER TABLE tickets DROP COLUMN closed_at; DROP TABLE review_requests; ALTER TABLE sessions DROP COLUMN base_pin; ALTER TABLE reviews DROP COLUMN sensitive; ALTER TABLE reviews DROP COLUMN checks; ALTER TABLE reviews DROP COLUMN impact; ALTER TABLE sessions DROP COLUMN engine; ALTER TABLE sessions DROP COLUMN engine_ref; ALTER TABLE sessions DROP COLUMN god_mode; DROP TABLE map_comments; DROP TABLE map_traces; DROP TABLE map_properties; DROP TABLE map_links; DROP TABLE map_entities; ' + UNDO_V33) // added by v22 to v33, which run again
     db.pragma('user_version = 20')
     db.close()
     const up = openStore(path)
@@ -79,6 +89,120 @@ describe('openStore', () => {
   })
 })
 
+describe('v32: map suggestions (SIGNOFF-51)', () => {
+  it('existing map entities become accepted with no reason; only the three statuses are stored', () => {
+    const path = join(tmp(), 'board.db')
+    const db = openStore(path)
+    db.exec(`${UNDO_V33} ALTER TABLE map_entities DROP COLUMN status; ALTER TABLE map_entities DROP COLUMN reason`)
+    db.prepare("INSERT INTO map_entities (repo, module, kind, name, file, source, created_at) VALUES ('/r', 'app', 'service', 'Otp', 'app/otp.rb', 'graph', 't')").run()
+    db.pragma('user_version = 31')
+    db.close()
+    const up = openStore(path)
+    expect(up.prepare('SELECT name, status, reason FROM map_entities').all()).toEqual([{ name: 'Otp', status: 'accepted', reason: null }])
+    expect(() => up.prepare("UPDATE map_entities SET status = 'maybe'").run()).toThrow(/CHECK constraint/)
+  })
+})
+
+describe('v33: the stored product model, layouts and the map version (SIGNOFF-51)', () => {
+  const atV32 = (): string => {
+    const path = join(tmp(), 'board.db')
+    const db = openStore(path)
+    db.exec(UNDO_V33)
+    db.prepare("INSERT INTO map_entities (repo, module, kind, name, file, source, created_at) VALUES ('/r', 'app', 'screen', 'Home', 'a.tsx', 'claude', 't')").run()
+    db.pragma('user_version = 32')
+    db.close()
+    return path
+  }
+  it('adds the tables, keeps map rows, and the map version moves on map writes', () => {
+    const up = openStore(atV32())
+    expect(up.pragma('user_version', { simple: true })).toBe(36)
+    expect(up.prepare('SELECT name FROM map_entities').all()).toEqual([{ name: 'Home' }])
+    expect([up.prepare('SELECT count(*) n FROM product_models').get(), up.prepare('SELECT count(*) n FROM product_layouts').get(), up.prepare('SELECT n FROM map_version').get()]).toEqual([{ n: 0 }, { n: 0 }, { n: 0 }])
+    up.prepare("UPDATE map_entities SET about = 'Start here'").run()
+    expect(up.prepare('SELECT n FROM map_version').get()).toEqual({ n: 1 })
+    expect(() => up.prepare("INSERT INTO product_models (project, checkout, reader, stamp, model, built_at) VALUES ('/r', '/r', 'x', 's', '{}', 't'), ('/r', '/r', 'x', 's2', '{}', 't')").run()).toThrow(/UNIQUE/)
+  })
+  it('a failing step is rolled back: the board stays at v32 with nothing of v33 in it', () => {
+    const path = atV32()
+    const pre = new Database(path)
+    pre.exec('CREATE TABLE product_layouts (x INTEGER)') // in the way of v33's own
+    pre.close()
+    expect(() => openStore(path)).toThrow(/already exists/)
+    const after = new Database(path, { readonly: true })
+    expect([after.pragma('user_version', { simple: true }), after.prepare("SELECT name FROM sqlite_master WHERE name IN ('product_models', 'map_version')").all()]).toEqual([32, []])
+    after.close()
+  })
+  it('the map version still moves after Start fresh empties every table', () => {
+    const dir = tmp()
+    const db = openStore(join(dir, 'board.db'))
+    resetStore(db, join(dir, 'backup.db'))
+    db.prepare("INSERT INTO map_entities (repo, module, kind, name, file, source, created_at) VALUES ('/r', 'app', 'screen', 'X', 'x.tsx', 'claude', 't')").run()
+    expect(db.prepare('SELECT n FROM map_version').get()).toEqual({ n: 1 })
+  })
+})
+
+describe("v34: Claude's map work and its runs (SIGNOFF-51)", () => {
+  const atV33 = (): string => {
+    const path = join(tmp(), 'board.db')
+    const db = openStore(path)
+    db.exec(UNDO_V34)
+    db.prepare("INSERT INTO product_layouts (project, view, layout, updated_at) VALUES ('/r', 'app', '{}', 't')").run()
+    db.pragma('user_version = 33')
+    db.close()
+    return path
+  }
+  it('adds the tables and keeps what v33 stored; one row per project and part', () => {
+    const up = openStore(atV33())
+    expect(up.pragma('user_version', { simple: true })).toBe(36)
+    expect(up.prepare('SELECT view FROM product_layouts').all()).toEqual([{ view: 'app' }])
+    up.prepare("INSERT INTO map_claude (project, part, input_hash, body, written_at) VALUES ('/r', 'map:areas', 'h', '{}', 't')").run()
+    expect(() => up.prepare("INSERT INTO map_claude (project, part, input_hash, body, written_at) VALUES ('/r', 'map:areas', 'h2', '{}', 't')").run()).toThrow(/UNIQUE/)
+    up.prepare("INSERT INTO map_ai_runs (project, part, input_tokens, output_tokens, cost_usd, ok, at) VALUES ('/r', 'map:areas', NULL, NULL, NULL, 0, 't')").run()
+    expect(up.prepare('SELECT input_tokens, ok FROM map_ai_runs').all()).toEqual([{ input_tokens: null, ok: 0 }])
+  })
+  it('a failing step is rolled back: the board stays at v33 with nothing of v34 in it', () => {
+    const path = atV33()
+    const pre = new Database(path)
+    pre.exec('CREATE TABLE map_ai_runs (x INTEGER)') // in the way of v34's own
+    pre.close()
+    expect(() => openStore(path)).toThrow(/already exists/)
+    const after = new Database(path, { readonly: true })
+    expect([after.pragma('user_version', { simple: true }), after.prepare("SELECT name FROM sqlite_master WHERE name = 'map_claude'").all()]).toEqual([33, []])
+    after.close()
+  })
+})
+
+describe('v35: live session status from hooks', () => {
+  it('adds the table on an existing v34 board; one row per session; only known statuses', () => {
+    const path = join(tmp(), 'board.db')
+    const db = openStore(path)
+    db.exec(UNDO_V35)
+    db.pragma('user_version = 34')
+    db.close()
+    const up = openStore(path)
+    expect(up.pragma('user_version', { simple: true })).toBe(36)
+    up.prepare("INSERT INTO session_activity (session_id, status, detail, since, updated_at, at_ms) VALUES ('s1', 'working', 'Bash: ls', 't', 't', 1)").run()
+    expect(() => up.prepare("INSERT INTO session_activity (session_id, status, since, updated_at, at_ms) VALUES ('s1', 'done', 't', 't', 2)").run()).toThrow(/UNIQUE/)
+    expect(() => up.prepare("INSERT INTO session_activity (session_id, status, since, updated_at, at_ms) VALUES ('s2', 'busy', 't', 't', 2)").run()).toThrow(/CHECK constraint/)
+  })
+})
+
+describe('v36: watchdog statuses, mode and prompt key', () => {
+  it('keeps v35 rows, allows crashed and stuck, and adds the hook facts', () => {
+    const path = join(tmp(), 'board.db')
+    const db = openStore(path)
+    db.exec(UNDO_V36)
+    db.prepare("INSERT INTO session_activity (session_id, status, detail, since, updated_at, at_ms) VALUES ('s1', 'waiting', 'permission', 't', 't', 5)").run()
+    db.pragma('user_version = 35')
+    db.close()
+    const up = openStore(path)
+    expect(up.pragma('user_version', { simple: true })).toBe(36)
+    expect(up.prepare('SELECT * FROM session_activity').all()).toEqual([{ session_id: 's1', status: 'waiting', detail: 'permission', since: 't', updated_at: 't', at_ms: 5, mode: null, mode_at_ms: null, prompt_key: null, prompt_at_ms: null }])
+    up.prepare("INSERT INTO session_activity (session_id, status, since, updated_at, at_ms) VALUES ('s2', 'crashed', 't', 't', 1), ('s3', 'stuck', 't', 't', 1)").run()
+    expect(() => up.prepare("INSERT INTO session_activity (session_id, status, since, updated_at, at_ms) VALUES ('s4', 'busy', 't', 't', 2)").run()).toThrow(/CHECK constraint/)
+  })
+})
+
 describe('v26: monitors without a pull request', () => {
   it('keeps existing monitors and their timeline as PR monitors; a change watch needs no PR but needs a subject', () => {
     const path = join(tmp(), 'board.db')
@@ -91,7 +215,7 @@ describe('v26: monitors without a pull request', () => {
       CREATE TABLE monitor_events (id INTEGER PRIMARY KEY, monitor_id TEXT NOT NULL REFERENCES monitors(id), at TEXT NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL);
       INSERT INTO monitors (id, session_id, repo, pr, stage, window_minutes, check_minutes, created_at, updated_at) VALUES ('M-1', 's1', 'a/b', 7, 'merge', 60, 15, 't', 't');
       INSERT INTO monitor_events (monitor_id, at, kind, text) VALUES ('M-1', 't', 'started', 'Watching a/b#7');
-      ALTER TABLE sessions DROP COLUMN base_pin`)
+      ALTER TABLE sessions DROP COLUMN base_pin; ALTER TABLE reviews DROP COLUMN sensitive; ALTER TABLE reviews DROP COLUMN checks; ALTER TABLE reviews DROP COLUMN impact; ALTER TABLE sessions DROP COLUMN engine; ALTER TABLE sessions DROP COLUMN engine_ref; ALTER TABLE sessions DROP COLUMN god_mode; DROP TABLE map_comments; DROP TABLE map_traces; DROP TABLE map_properties; DROP TABLE map_links; DROP TABLE map_entities; ${UNDO_V33}`)
     db.pragma('user_version = 25')
     db.close()
     const up = openStore(path)
@@ -192,7 +316,7 @@ describe('copy before an upgrade', () => {
     const path = join(dir, 'board.db')
     const db = openStore(path)
     db.prepare("INSERT INTO sessions (id, state, started_at, updated_at) VALUES ('s1', 'working', 't', 't')").run()
-    db.exec('ALTER TABLE sessions DROP COLUMN base_pin') // the newest migration's change (v27)
+    db.exec(UNDO_V36) // the newest migration's change (v36)
     db.pragma(`user_version = ${SCHEMA_VERSION - 1}`)
     db.close()
     return path

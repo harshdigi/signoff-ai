@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { randomBytes } from 'crypto'
 import type { Store } from '../main/store'
+import type { Check, Hit } from './sensitive'
+import type { Impact } from './graph'
 
 // Board operations shared by the app (main process) and the decide CLI.
 // Ported from the prototype's store.py + decide; same rules, same IDs, same messages.
@@ -417,7 +419,8 @@ export const nextId = (db: Store, table: 'reviews' | 'backlog' | 'runs' | 'monit
 
 // A new review replaces the session's older open reviews for the same ticket (SIGNOFF-10/D2): they are closed as
 // "replaced", and a file whose diff is unchanged from one you accepted there stays accepted (SIGNOFF-10/D1).
-export function addReview(db: Store, p: { ticket: string; session: string; title: string; summary?: string; patch: string; defaultFile?: string }):
+// sensitive: the areas it touches (SIGNOFF-44-REVIEW), empty when none; checks: what must be ticked or answered.
+export function addReview(db: Store, p: { ticket: string; session: string; title: string; summary?: string; patch: string; defaultFile?: string; sensitive: Hit[]; checks: Check[]; impact: Impact | null }):
   { id: string; changes: { id: string; file: string }[]; replaced: string[]; kept: string[] } {
   const parts = splitPatch(p.patch, p.defaultFile)
   need(parts.length, 'the patch is empty')
@@ -431,8 +434,8 @@ export function addReview(db: Store, p: { ticket: string; session: string; title
       ? db.prepare(`SELECT review_id, file, diff FROM review_changes WHERE verdict = 'accept' AND review_id IN (${replaced.map(() => '?').join(', ')})`).all(...replaced) as { review_id: string; file: string; diff: string }[]
       : []
     for (const r of replaced) db.prepare("UPDATE reviews SET status = 'replaced', note = ?, updated_at = ? WHERE id = ?").run(`Replaced by ${id}`, t, r)
-    db.prepare(`INSERT INTO reviews (id, ticket, session_id, title, summary, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'open', ?, ?)`)
-      .run(id, ticket, p.session, p.title.trim(), (p.summary ?? '').trim(), t, t)
+    db.prepare(`INSERT INTO reviews (id, ticket, session_id, title, summary, status, sensitive, checks, impact, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?)`)
+      .run(id, ticket, p.session, p.title.trim(), (p.summary ?? '').trim(), p.sensitive.length ? JSON.stringify(p.sensitive) : null, p.checks.length ? JSON.stringify(p.checks) : null, p.impact ? JSON.stringify(p.impact) : null, t, t)
     const ins = db.prepare(`INSERT INTO review_changes (review_id, change_id, file, diff, verdict) VALUES (?, ?, ?, ?, ?)`)
     const kept: string[] = []
     const changes = parts.map((c, i) => {

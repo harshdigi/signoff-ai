@@ -8,8 +8,19 @@ import { decisionThread, readBoard } from '../board-state'
 import { openStore } from '../store'
 import { addReview, addToThread, postDecision, setVerdict, submitReview, touchSession } from '../../shared/board'
 import { getApproval, requestApproval } from '../../shared/approvals'
+import { recordActivity } from '../../shared/activity'
 
 describe('board state', () => {
+  it("each session carries its live status from the hooks, or null before any hook reported", () => {
+    const db = openStore(join(mkdtempSync(join(tmpdir(), 'bs-')), 'b.db'))
+    touchSession(db, 's1', {})
+    touchSession(db, 's2', {})
+    recordActivity(db, 's1', { status: 'working', detail: 'Bash: npm test' }, Date.parse('2026-12-08T10:00:00Z'))
+    expect(Object.fromEntries(readBoard(db).sessions.map((s) => [s.id, s.activity]))).toEqual({
+      s1: { status: 'working', detail: 'Bash: npm test', since: '2026-12-08T10:00:00.000Z' }, s2: null
+    })
+  })
+
   it('sends a decision thread\'s count only; the messages come with board:thread (SIGNOFF-38-PERF/D1)', () => {
     const db = openStore(join(mkdtempSync(join(tmpdir(), 'bs-')), 'b.db'))
     touchSession(db, 's1', {})
@@ -25,8 +36,8 @@ describe('board state', () => {
     const db = openStore(join(mkdtempSync(join(tmpdir(), 'bs-')), 'b.db'))
     touchSession(db, 's1', {})
     const patch = 'diff --git a/x.rb b/x.rb\n--- a/x.rb\n+++ b/x.rb\n@@ -1 +1 @@\n-a\n+b\n'
-    const open = addReview(db, { ticket: 'KA-1', session: 's1', title: 'open one', patch })
-    const done = addReview(db, { ticket: 'KA-2', session: 's1', title: 'done one', patch })
+    const open = addReview(db, { ticket: 'KA-1', session: 's1', title: 'open one', patch, sensitive: [], checks: [], impact: null })
+    const done = addReview(db, { ticket: 'KA-2', session: 's1', title: 'done one', patch, sensitive: [], checks: [], impact: null })
     setVerdict(db, done.id, 'C1', 'accept')
     submitReview(db, done.id)
     const reviews = readBoard(db).reviews

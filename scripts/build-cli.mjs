@@ -1,6 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-// Bundles the decide CLI into out/cli/decide.cjs (run with node). better-sqlite3 stays external (native module).
+// Bundles the decide CLI into out/cli/decide.cjs and the status hook into out/cli/hook-activity.cjs (run with node).
+// better-sqlite3 stays external (native module).
 import { build } from 'esbuild'
 import { readFileSync } from 'fs'
 import { relative } from 'path'
@@ -18,7 +19,7 @@ const sqlRaw = {
   }
 }
 
-await build({
-  entryPoints: ['src/cli/decide.ts'], outfile: 'out/cli/decide.cjs', bundle: true, platform: 'node', format: 'cjs',
-  target: 'node22', external: ['better-sqlite3'], plugins: [sqlRaw], logLevel: 'warning'
-})
+const common = { bundle: true, platform: 'node', format: 'cjs', target: 'node22', external: ['better-sqlite3'], plugins: [sqlRaw], logLevel: 'warning' }
+await build({ ...common, entryPoints: ['src/cli/decide.ts'], outfile: 'out/cli/decide.cjs' })
+// The status hooks run on every tool call: their own small bundle starts in a fraction of decide's time.
+await build({ ...common, entryPoints: ['src/cli/hook-activity-bin.ts'], outfile: 'out/cli/hook-activity.cjs' })

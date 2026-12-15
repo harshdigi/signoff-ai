@@ -11,6 +11,7 @@ import { useChanges, useFolderData, useScoped, useWorkspace } from './ide/hooks'
 import Palette, { type Command } from './ide/Palette'
 import Settings from './ide/Settings'
 import TestsView from './ide/Tests'
+import TestPlan from './ide/TestPlan'
 import { StartTicket } from './ide/Ticket'
 import SearchView from './ide/Search'
 import SetupScreen, { useSetup } from './ide/Setup'
@@ -26,6 +27,12 @@ import ResumePicker from './ide/Resume'
 import { RefsProvider, type Nav } from './board/Refs'
 import Toolbar from './ide/Toolbar'
 import { Icon } from './ide/icons'
+import { TourOverlay, useTour } from './ide/Tour'
+import { PLAIN, PlainWordsContext } from './ide/plain-words'
+import NoticeStack from './ide/NoticeStack'
+import type { NoticeTarget } from '../../shared/need-notice'
+import { hiddenViews, SIDE_VIEWS, type Layout } from './ide/simple-layout'
+import { ReviewCard } from './board/Cards'
 import { onYou } from './board/types'
 import { base, errText, itemKey, tabKey, type CatalogItem, type DiffMode, type EditorTab, type Pin, type Task, type Term, type Workflow, type ReviewView, type Scope } from './ide/types'
 import './ide/monaco'
@@ -97,10 +104,14 @@ export default function App(): React.JSX.Element {
   const [shortcutsHelp, setShortcutsHelp] = useState(false)
   // Pinned skills (top bar) and the one that runs when the app opens, from Settings.
   const [prefs, setPrefs] = useState<{ pins: Pin[]; onOpen: string | null }>({ pins: [], onOpen: null })
+  // Simple or Pro (Settings, View → Pro layout). null until read: the window waits rather than guess.
+  const [layout, setLayout] = useState<Layout | null>(null)
   const loadPrefs = useCallback(() => {
-    window.api.settings.get().then((s: { pins: Pin[]; onOpen: string | null }) => setPrefs({ pins: s.pins, onOpen: s.onOpen }))
+    window.api.settings.get().then((s: { pins: Pin[]; onOpen: string | null; layout: Layout }) => { setPrefs({ pins: s.pins, onOpen: s.onOpen }); setLayout(s.layout) })
   }, [])
   useEffect(loadPrefs, [loadPrefs])
+  useEffect(() => window.api.settings.onLayout(setLayout), [])
+  const simple = layout === 'simple'
   const [workflows, setWorkflows] = useState<Workflow[]>([])
   const loadWorkflows = useCallback(() => void window.api.workflows.list().then(setWorkflows), [])
   useEffect(loadWorkflows, [loadWorkflows])
@@ -138,14 +149,15 @@ export default function App(): React.JSX.Element {
   // Terminals survive a window reload: list what main still has.
   // A session's terminal (its chat view, or Claude in a terminal) leaves its Terminals tab when it ends, and main lets
   // go of it, so they do not pile up: each suspended or resumed chat used to leave a "Chat (exited)" tab behind
-  // (SIGNOFF-45-TERMS). Shells and tasks in the bottom panel stay, marked exited, so their last output can be read.
+  // (SIGNOFF-45-TERMS). Shells and tasks in the bottom panel stay, marked exited, so their last output can be read;
+  // tests, tasks and installs only until main closes them, 10 min after they finish (terminals.ts closeAfterExit).
   useEffect(() => {
     const ended = (t: { exited: boolean; session: string | null }): boolean => t.exited && !!t.session
     window.api.terminal.list().then((ts: { id: string; command: string; exited: boolean; session: string | null }[]) => {
       for (const t of ts.filter(ended)) void window.api.terminal.close(t.id)
       setTerms(ts.filter((t) => !ended(t)).map((t) => ({ id: t.id, title: t.command === 'claude' ? 'Claude' : 'Shell', exited: t.exited, session: t.session })))
     })
-    return window.api.terminal.onExit((e) => setTerms((ts) => {
+    const offExit = window.api.terminal.onExit((e) => setTerms((ts) => {
       const t = ts.find((x) => x.id === e.id)
       if (t?.session) {
         void window.api.terminal.close(e.id)
@@ -153,6 +165,9 @@ export default function App(): React.JSX.Element {
       }
       return ts.map((x) => (x.id === e.id ? { ...x, exited: true } : x))
     }))
+    // Main let go of it (a finished job after its grace period): its tab goes too.
+    const offClosed = window.api.terminal.onClosed((e) => setTerms((ts) => ts.filter((x) => x.id !== e.id)))
+    return () => { offExit(); offClosed() }
   }, [])
   // Each chat is a Claude Code terminal the app starts: list it in its session's Terminals tab when it starts.
   useEffect(() => window.api.chat.onStatus((s) => {
@@ -167,14 +182,19 @@ export default function App(): React.JSX.Element {
     setTabs((ts) => (ts.some((x) => tabKey(x) === tabKey(t)) ? (t.kind === 'file' ? ts.map((x) => (tabKey(x) === tabKey(t) ? t : x)) : ts) : [...ts, t]))
     setActive(tabKey(t))
   }, [])
-  // A code reference clicked anywhere (chat, decisions, reviews) opens that file at that line.
+  // A code reference clicked anywhere (chat, decisions, reviews) opens that file at that line; a flow doc opens in a doc tab.
   useEffect(() => {
     const on = (e: Event): void => {
       const r = (e as CustomEvent<{ root: string; path: string; line: number }>).detail
       openTab({ kind: 'file', root: r.root, path: r.path, line: r.line })
     }
     window.addEventListener('open-code', on)
-    return () => window.removeEventListener('open-code', on)
+    const onDoc = (e: Event): void => openTab({ kind: 'doc', id: (e as CustomEvent<string>).detail })
+    window.addEventListener('open-doc', onDoc)
+    return () => {
+      window.removeEventListener('open-code', on)
+      window.removeEventListener('open-doc', onDoc)
+    }
   }, [openTab])
   // Prev / Next in a diff: the next file takes the same tab instead of opening one more.
   // A breakpoint from the diff goes to that repo's "Attach debugger" terminal (rdbg): pause, set it, continue.
@@ -244,6 +264,16 @@ export default function App(): React.JSX.Element {
       setTimeout(() => window.dispatchEvent(new CustomEvent('chat:goto', { detail: { session, anchor } })), 150)
     }
   }
+  // Open on a notice (in the app, or a clicked macOS notification): a decision's card, else its session's tab.
+  // A review with no session has no session tab: the Decisions tab lists it.
+  const openNotice = (t: NoticeTarget): void => {
+    if ('decision' in t) nav.openDecision(t.decision)
+    else if (t.session) openSession(t.session, t.tab)
+    else openTab({ kind: 'decisions' })
+  }
+  const openNoticeRef = useRef(openNotice)
+  useEffect(() => { openNoticeRef.current = openNotice })
+  useEffect(() => window.api.notices.onOpen((t) => openNoticeRef.current(t)), [])
   // The selected session's Claude terminal, started if needed (the Terminals tab asks for it when it has none).
   const startSessionTerminal = useCallback((): void => {
     if (chatId) window.api.chat.terminal(chatId).then((id: string) => { setSessionTerm(id); setSessionTab('terminals') }, fail)
@@ -299,6 +329,8 @@ export default function App(): React.JSX.Element {
   }
   const pickFolder = (): void => void window.api.workspace.pick().then(setWs, fail)
   const openFolder = (p: string): void => void window.api.workspace.open(p).then(setWs, fail)
+  // The walkthrough's tiny git repo in the app's data folder: made once, opened and trusted (the app wrote it).
+  const openSample = (): void => void window.api.tour.sample().then(setWs, fail)
   const trust = (yes: boolean): void => {
     if (folder) void window.api.workspace.trust(folder, yes).then(setWs, fail)
   }
@@ -342,13 +374,14 @@ export default function App(): React.JSX.Element {
       if (!(e.metaKey || e.ctrlKey)) return
       const k = e.key.toLowerCase()
       if (k === 'p' && e.shiftKey) { e.preventDefault(); setPalette(true) }
-      if (k === 'k') { e.preventDefault(); openSearch() }
+      // Simple: ⌘K is the palette, where the hidden side views are; Pro: Search.
+      if (k === 'k') { e.preventDefault(); if (simple) setPalette(true); else openSearch() }
       if (k === 'j') { e.preventDefault(); setPanel((p) => !p) }
       if (k === 'b') { e.preventDefault(); setSidebar((s) => !s) }
     }
     window.addEventListener('keydown', on)
     return () => window.removeEventListener('keydown', on)
-  }, [])
+  }, [simple]) // eslint-disable-line react-hooks/exhaustive-deps -- openSearch only calls setters
 
   const commands = useMemo<Command[]>(() => [
     { id: 'open', label: 'Open Folder…', run: pickFolder },
@@ -369,12 +402,30 @@ export default function App(): React.JSX.Element {
     { id: 'settings', label: 'Settings', detail: 'profile, preferences', run: () => setSettings(true) },
     ...(ws?.recent ?? []).map((p) => ({ id: 'recent:' + p, label: `Open Recent: ${base(p)}`, detail: p, run: () => openFolder(p) })),
     ...tasks.tasks.map((t) => ({ id: 'task:' + t.id, label: `Run: ${t.repo} · ${t.label}`, detail: t.command, run: () => runTask(t) })),
-    ...catalog.map((c) => ({ id: 'cat:' + c.kind + c.name, label: `${c.kind === 'agent' ? 'Agent' : 'Skill'}: ${c.name}`, detail: c.description.slice(0, 80), run: () => runSkill(c) }))
+    ...catalog.map((c) => ({ id: 'cat:' + c.kind + c.name, label: `${c.kind === 'agent' ? 'Agent' : 'Skill'}: ${c.name}`, detail: c.description.slice(0, 80), run: () => runSkill(c) })),
+    // Simple: the side views its rail leaves out, and the way to Pro.
+    ...(simple ? [
+      ...hiddenViews().map(({ view: v, title }) => ({ id: 'view:' + v, label: `Show ${title}`, run: () => { setView(v); setSidebar(true) } })),
+      { id: 'layout', label: 'Switch to Pro layout', detail: 'every tab and side view', run: () => void window.api.settings.save({ layout: 'pro' }).then(loadPrefs, fail) }
+    ] : [])
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  ], [ws, tasks, catalog])
+  ], [ws, tasks, catalog, simple])
 
-  if (!board || !ws) return <p className="empty pad">{error ? `Could not read the board: ${error}` : 'Loading…'}</p>
+  // First-run walkthrough (ide/Tour.tsx). Leaving its Setup step closes Setup.
+  const setupOk = setup.state ? setup.state.claude.ok && setup.state.auth.ok && setup.state.git.ok && setup.state.tmux.ok : null
+  const tour = useTour({
+    board, folder, chatId, setupOk, refresh, layout: layout ?? 'pro', openNewSession: () => openSession(null), prefill: (t) => chat.current?.prefill(t),
+    showSessions: () => { setView('sessions'); setSidebar(true) }, openDecisions: () => openTab({ kind: 'decisions' })
+  })
+  const wasAtSetup = useRef(false)
+  useEffect(() => {
+    if (wasAtSetup.current && !tour.atSetup) setSetupOpen(false)
+    wasAtSetup.current = tour.atSetup
+  }, [tour.atSetup])
+
+  if (!board || !ws || !layout) return <p className="empty pad">{error ? `Could not read the board: ${error}` : 'Loading…'}</p>
   const waiting = board.decisions.filter(onYou).length + board.reviews.filter((r) => r.status === 'open').length + board.approvals.length
+  const sessionReviews = simple && current ? board.reviews.filter((r) => r.session === current.id && r.status === 'open') : []
   const chatStatus = current
   const sessionTerms = chatId ? terms.filter((t) => t.session === chatId) : []
   const nameTerm = (t: Term): Term => {
@@ -383,8 +434,53 @@ export default function App(): React.JSX.Element {
     return s && t.title !== 'Shell' ? { ...t, title: `${s.via === 'chat' ? 'Chat' : 'Claude'}: ${(s.title || s.id.slice(0, 8)).slice(0, 28)}` } : t
   }
 
+  // The editor with the session page.
+  const editorPane = (
+    <Editor tabs={tabs} page={page} active={active} setActive={setActive} close={closeTab} board={board} refresh={refresh} changes={changes} scoped={scoped} reloadScoped={reloadScoped} openTab={openTab} replaceTab={replaceTab} dark={dark} mode={diffMode} breakAt={breakAt} commentSession={reviewView.session ?? chatId}
+      openChat={(id) => openSession(id)} ask={(t) => chat.current?.send(t)}
+      sessionTitle={current?.title || (chatId ? chatId.slice(0, 8) : 'New session')}
+      sessionPage={
+        <SessionPage layout={layout} ask={(t) => chat.current?.send(t)} session={current ?? null} workflow={workflows.find((w) => w.id === current?.workflow) ?? null} board={board} refresh={refresh} tab={sessionTab} setTab={setSessionTab} open={(id) => openSession(id)}
+          startTerminal={startSessionTerminal} showTerminal={(id, title) => addTerm({ id }, title)}
+          terms={sessionTerms.map(nameTerm)} term={sessionTerm} setTerm={setSessionTerm} newShell={newSessionShell} closeTerm={closeTerm}
+          chat={
+            <ChatPanel ref={chat} board={board} refresh={refresh} folder={folder} trusted={trusted} session={chatId} setSession={setChatId} catalog={catalog}
+              terminalFor={terminalFor} showTerminal={showSessionTerminal} />
+          }
+          files={
+            <div className="files-tab">
+              {changesError && <div className="err">{changesError}</div>}
+              {/* Simple's Changes: this session's proposed changes first, as cards you can accept or reject. */}
+              {!fileDiff && sessionReviews.map((r) => <ReviewCard key={r.id} r={r} b={board} refresh={refresh} />)}
+              {/* A file's diff opens right here, in Files changed; ← goes back to the list. */}
+              {fileDiff ? (
+                <div className="files-diff">
+                  <div className="files-back"><button className="link" onClick={() => setFileDiff(null)}>← All changed files</button></div>
+                  <FileDiffView key={`${fileDiff.root}::${fileDiff.path}`} set={scoped?.groups.find((g) => g.root === fileDiff.root) ?? null} path={fileDiff.path} view={fileDiff.view} mode={diffMode} dark={dark}
+                    ask={(t) => chat.current?.send(t)} openTab={openTab} entries={ordered(scoped)} reload={reloadScoped} breakAt={breakAt} board={board} commentSession={reviewView.session ?? chatId}
+                    openChat={(id) => openSession(id)} go={(e) => setFileDiff({ root: e.set.root, path: e.file.path, view: fileDiff.view })} />
+                </div>
+              ) : (
+              <ReviewList board={board} view={reviewView} setView={(v) => setScope({ scope: v.scope, commit: v.commit })} scoped={scoped} error={scopedError} retry={reloadScoped} active={active}
+                openTab={(t) => (t.kind === 'diff' && t.view ? setFileDiff({ root: t.root, path: t.path, view: t.view }) : openTab(t))} docs={docs} updateDocs={updateDocs} />
+              )}
+              {!fileDiff && <details className="rv-kind rv-run">
+              <summary>Run specs</summary>
+              <TestsView changes={scoped ? { git: true, groups: scoped.groups } : null} trusted={trusted} analyse={(t) => { openSession(chatId); chat.current?.send(t) }} showTerminal={(id, title) => addTerm({ id }, title)} />
+              </details>}
+              {/* Simple has no Test plan tab: it sits here, under the specs. */}
+              {simple && !fileDiff && current && <details className="rv-kind rv-run">
+              <summary>Test plan</summary>
+              <TestPlan s={current} b={board} ask={(t) => chat.current?.send(t)} openChat={() => setSessionTab('chat')} />
+              </details>}
+            </div>
+          } />
+      } />
+  )
+
   return (
     <RefsProvider value={{ board, nav }}>
+    <PlainWordsContext.Provider value={simple ? PLAIN : null}>
     <div className="ide">
       <Toolbar fullScreen={fullScreen} sessionName={sidebar ? null : current?.title || null} ws={ws} branch={mainSet?.branch ?? null} tasks={tasks.tasks} catalog={catalog} trusted={trusted} pickFolder={pickFolder} openFolder={openFolder}
         runTask={runTask} runSkill={runSkill} review={review} palette={() => setPalette(true)} search={() => openSearch()} startTicket={() => setStartingTicket(true)}
@@ -406,11 +502,12 @@ export default function App(): React.JSX.Element {
       <div className="ide-main">
         <nav className="activity">
           {/* In the order you use them: your sessions, what waits on you, finding things, running things, then setup. */}
-          {([['sessions', 'chat', 'Sessions'], ['decisions', 'decisions', 'Decisions: what waits on you'], ['search', 'search', 'Search: code, files, decisions, chats (⌘K)'], ['run', 'play', 'Run: servers, consoles, tests'], ['workflows', 'team', 'Teams: team setups and routines'], ['skills', 'spark', 'Skills & agents'], ['mcps', 'tool', 'Tools (MCP servers): Slack, GitHub and others'], ['background', 'pulse', 'Background: what the app runs, CPU and memory']] as const).map(([v, icon, title]) => (
+          {SIDE_VIEWS.filter(([v]) => !simple || v === 'sessions').map(([v, icon, title]) => (
             <button key={v} className={view === v && sidebar ? 'on' : ''} title={title} onClick={() => (view === v ? setSidebar(!sidebar) : (setView(v), setSidebar(true)))}>
               <Icon name={icon} />{v === 'decisions' && waiting > 0 ? <span className="badge warn">{waiting}</span> : null}
             </button>
           ))}
+          {/* Simple: the other side views are in ⌘K. */}
           <span className="grow" />
           <button title="Settings" onClick={() => setSettings(true)}><Icon name="gear" /></button>
         </nav>
@@ -421,6 +518,7 @@ export default function App(): React.JSX.Element {
                 <div className="sidebar">
                   {/* The other views draw their own title row, with their icon buttons (ide/SideHead). */}
                   {(view === 'search' || view === 'run') && <div className="side-title">{view === 'search' ? 'SEARCH' : 'RUN'}</div>}
+                  {simple && folder && view === 'sessions' && <button className="primary wide new-session-btn" data-tour="new-session" onClick={() => openSession(null)}>New session</button>}
                   {!folder && view === 'sessions' ? (
                     <div className="side-body"><button className="primary wide" onClick={pickFolder}>Open Folder…</button></div>
                   ) : view === 'decisions' ? <DecisionsSideView board={board} openSession={(id) => openSession(id, 'decisions')} openAll={() => openTab({ kind: 'decisions' })} />
@@ -441,41 +539,9 @@ export default function App(): React.JSX.Element {
             <Group orientation="vertical">
               <Panel id="editor" minSize={120}>
                 {folder ? (
-                  <Editor tabs={tabs} page={page} active={active} setActive={setActive} close={closeTab} board={board} refresh={refresh} changes={changes} scoped={scoped} reloadScoped={reloadScoped} openTab={openTab} replaceTab={replaceTab} dark={dark} mode={diffMode} breakAt={breakAt} commentSession={reviewView.session ?? chatId}
-                    openChat={(id) => openSession(id)} ask={(t) => chat.current?.send(t)}
-                    sessionTitle={current?.title || (chatId ? chatId.slice(0, 8) : 'New session')}
-                    sessionPage={
-                      <SessionPage ask={(t) => chat.current?.send(t)} session={current ?? null} workflow={workflows.find((w) => w.id === current?.workflow) ?? null} board={board} refresh={refresh} tab={sessionTab} setTab={setSessionTab} open={(id) => openSession(id)}
-                        startTerminal={startSessionTerminal}
-                        terms={sessionTerms.map(nameTerm)} term={sessionTerm} setTerm={setSessionTerm} newShell={newSessionShell} closeTerm={closeTerm}
-                        chat={
-                          <ChatPanel ref={chat} board={board} refresh={refresh} folder={folder} trusted={trusted} session={chatId} setSession={setChatId} catalog={catalog}
-                            terminalFor={terminalFor} showTerminal={showSessionTerminal} />
-                        }
-                        files={
-                          <div className="files-tab">
-                            {changesError && <div className="err">{changesError}</div>}
-                            {/* A file's diff opens right here, in Files changed; ← goes back to the list. */}
-                            {fileDiff ? (
-                              <div className="files-diff">
-                                <div className="files-back"><button className="link" onClick={() => setFileDiff(null)}>← All changed files</button></div>
-                                <FileDiffView key={`${fileDiff.root}::${fileDiff.path}`} set={scoped?.groups.find((g) => g.root === fileDiff.root) ?? null} path={fileDiff.path} view={fileDiff.view} mode={diffMode} dark={dark}
-                                  ask={(t) => chat.current?.send(t)} openTab={openTab} entries={ordered(scoped)} reload={reloadScoped} breakAt={breakAt} board={board} commentSession={reviewView.session ?? chatId}
-                                  openChat={(id) => openSession(id)} go={(e) => setFileDiff({ root: e.set.root, path: e.file.path, view: fileDiff.view })} />
-                              </div>
-                            ) : (
-                            <ReviewList board={board} view={reviewView} setView={(v) => setScope({ scope: v.scope, commit: v.commit })} scoped={scoped} error={scopedError} retry={reloadScoped} active={active}
-                              openTab={(t) => (t.kind === 'diff' && t.view ? setFileDiff({ root: t.root, path: t.path, view: t.view }) : openTab(t))} docs={docs} updateDocs={updateDocs} />
-                            )}
-                            {!fileDiff && <details className="rv-kind rv-run">
-                            <summary>Run specs</summary>
-                            <TestsView changes={scoped ? { git: true, groups: scoped.groups } : null} trusted={trusted} analyse={(t) => { openSession(chatId); chat.current?.send(t) }} showTerminal={(id, title) => addTerm({ id }, title)} />
-                            </details>}
-                          </div>
-                        } />
-                    } />
+                  editorPane
                 ) : (
-                  <Welcome recent={ws.recent} pick={pickFolder} open={openFolder} />
+                  <Welcome recent={ws.recent} pick={pickFolder} open={openFolder} sample={openSample} />
                 )}
               </Panel>
               {panel && (
@@ -495,28 +561,34 @@ export default function App(): React.JSX.Element {
         <span>{folder ? base(folder) : 'No folder'}</span>
         {mainSet?.branch && <span>⎇ {mainSet.branch}</span>}
         {changes?.git && <span>{changedCount} changed{changes.groups.length > 1 ? ` in ${changes.groups.length} worktrees` : ''}</span>}
-        <span className={waiting ? 'warn' : ''} onClick={() => { setView('decisions'); setSidebar(true) }}>◆ {waiting} waiting on you</span>
+        {/* Simple tells what needs you as notices (NoticeStack); session rows keep their counts. */}
+        {!simple && <span className={waiting ? 'warn' : ''} onClick={() => { setView('decisions'); setSidebar(true) }}>◆ {waiting} waiting on you</span>}
         <span className="grow" />
         {chatStatus?.via === 'chat' && <span>{chatStatus.mode === 'acceptEdits' ? 'Accept edits' : chatStatus.mode === 'plan' ? 'Plan' : chatStatus.mode === 'auto' ? 'Auto' : 'Manual'} · {chatStatus.model || 'default model'}</span>}
         {!panel && <span className="link" onClick={() => setPanel(true)}>Terminal ⌘J</span>}
       </footer>
       {palette && <Palette commands={commands} close={() => setPalette(false)} />}
       {resuming && <ResumePicker close={() => setResuming(false)} opened={(id) => openSession(id)} />}
-      {settings && <Settings close={() => { setSettings(false); loadPrefs() }} catalog={catalog} openShortcuts={() => { setSettings(false); setShortcutsHelp(true) }} />}
+      {settings && <Settings close={() => { setSettings(false); loadPrefs() }} catalog={catalog} openShortcuts={() => { setSettings(false); setShortcutsHelp(true) }}
+        showTerminal={(id, title) => { addTerm({ id }, title); setSettings(false); setPanel(true) }} />}
       {shortcutsHelp && <ShortcutsHelp close={() => setShortcutsHelp(false)} pinned={pinned.map((p) => p.item.name)} />}
-      {setupOpen && <SetupScreen state={setup.state} recheck={setup.recheck} showTerminal={(id, title) => addTerm({ id }, title)} close={() => setSetupOpen(false)} />}
+      {(setupOpen || tour.atSetup) && <SetupScreen state={setup.state} recheck={setup.recheck} showTerminal={(id, title) => addTerm({ id }, title)}
+        tour={tour.atSetup ? { skip: () => tour.press('skip') } : undefined} close={() => { setSetupOpen(false); if (tour.atSetup) tour.press('next') }} />}
+      <TourOverlay tour={tour} />
+      <NoticeStack open={openNotice} />
       {startingTicket && <StartTicket close={() => setStartingTicket(false)} started={(key, session) => { openTab({ kind: 'ticket', id: key }); setChatId(session) }} />}
     </div>
+    </PlainWordsContext.Provider>
     </RefsProvider>
   )
 }
 
-function Welcome({ recent, pick, open }: { recent: string[]; pick: () => void; open: (p: string) => void }): React.JSX.Element {
+function Welcome({ recent, pick, open, sample }: { recent: string[]; pick: () => void; open: (p: string) => void; sample: () => void }): React.JSX.Element {
   return (
-    <div className="welcome">
+    <div className="welcome" data-tour="pick-project">
       <h1>Signoff AI</h1>
       <p>Claude Code, with every decision, review and approval in one place.</p>
-      <button className="primary" onClick={pick}>Open Folder…</button>
+      <span className="bar"><button className="primary" onClick={pick}>Open Folder…</button><button onClick={sample} title="A tiny git repo in the app's data folder, made for trying things out">Use sample project instead</button></span>
       {recent.length > 0 && <><h3>Recent</h3>{recent.map((p) => <div key={p} className="link" onClick={() => open(p)}>{base(p)} <span className="meta">{p}</span></div>)}</>}
     </div>
   )
