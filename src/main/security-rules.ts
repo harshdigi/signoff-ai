@@ -43,10 +43,30 @@ export const allowedPermission = (permission: string): boolean => permission ===
 
 // How Claude may be started: only the four normal permission modes, never a flag that skips permission checks.
 export const SAFE_MODES = ['default', 'acceptEdits', 'plan', 'auto'] as const
-const BANNED_ARGS = /^--(dangerously-skip-permissions|allow-dangerously-skip-permissions)$/
+// - Both spellings count: "--flag value" and "--flag=value". Every --permission-mode is checked, not only the first.
+const BANNED_ARGS = /^--(dangerously-skip-permissions|allow-dangerously-skip-permissions)(=.*)?$/
+const MODE_FLAG = '--permission-mode'
 export function checkClaudeArgs(args: string[]): void {
   const bad = args.find((a) => BANNED_ARGS.test(a))
   if (bad) throw new Error(`refused to start claude with ${bad}: Signoff AI never skips permission checks`)
-  const i = args.indexOf('--permission-mode')
-  if (i >= 0 && !(SAFE_MODES as readonly string[]).includes(args[i + 1] ?? '')) throw new Error(`refused to start claude in permission mode ${args[i + 1]}`)
+  args.forEach((a, i) => {
+    const mode = a === MODE_FLAG ? args[i + 1] ?? '' : a.startsWith(`${MODE_FLAG}=`) ? a.slice(MODE_FLAG.length + 1) : null
+    if (mode !== null && !(SAFE_MODES as readonly string[]).includes(mode)) throw new Error(`refused to start claude in permission mode ${mode}`)
+  })
+}
+
+// What the window may add when it opens a claude terminal: which conversation, and nothing else.
+// - Flags that change what claude may do (--settings, --mcp-config, --allowedTools, -p ...) are refused: the app's own
+//   flags (protocol.ts, chat.ts) carry those.
+const WINDOW_FLAGS = ['--session-id', '--resume']
+const CONVERSATION_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/
+export function windowClaudeArgs(args: unknown): string[] {
+  if (args === undefined) return []
+  if (!Array.isArray(args) || !args.every((a): a is string => typeof a === 'string')) throw new Error('claude arguments must be a list of words')
+  const only = `the window may only pass ${WINDOW_FLAGS.join(' or ')} with an id`
+  for (let i = 0; i < args.length; i += 2) {
+    if (!WINDOW_FLAGS.includes(args[i])) throw new Error(`refused claude argument ${args[i]}: ${only}`)
+    if (!CONVERSATION_ID.test(args[i + 1] ?? '')) throw new Error(`refused ${args[i]} ${args[i + 1] ?? ''}: not a conversation id`)
+  }
+  return args
 }

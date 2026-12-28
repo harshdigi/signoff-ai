@@ -2,6 +2,12 @@
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
 import type { Notice, NoticeTarget } from '../shared/need-notice'
+import type { AddonsState, LanguageServerCheck, LoadedContributions } from '../shared/addon-api'
+import type { CoreView } from '../shared/core-copy'
+import type { DeveloperState } from '../shared/developer-state'
+import type { LspEvent, LspLocationRequest, LspNotification, LspOpened, LspRequest, LspSpots } from '../shared/lsp'
+import type { House, LookCheck } from '../shared/look-gate'
+import type { AddedLook, CurrentLook, ImportedLook, LookList, UsedLook } from '../shared/look-api'
 
 // The window gets these calls and nothing else (no raw ipcRenderer).
 type DataEvent = { id: string; data: string }
@@ -10,6 +16,7 @@ type ChatEvent = { session: string; event: Record<string, unknown> }
 type ReviewViewArg = { session: string | null; scope: 'ticket' | 'session' | 'today' | 'commit' | 'uncommitted'; commit?: string | null }
 type ChatStatus = { session: string; running: boolean; busy: boolean; sending: boolean; terminal: string | null; menu: { question: string; detail: string[]; options: string[]; selected: number } | null }
 type SpeechEvent = { type: 'ready' | 'ended' } | { type: 'partial' | 'final'; text: string } | { type: 'error'; code: string; message: string }
+type CodeSpot = { root: string; path: string; line: number; text: string }
 
 const subscribe = <T,>(channel: string, cb: (e: T) => void): (() => void) => {
   const handler = (_e: IpcRendererEvent, payload: T): void => cb(payload)
@@ -22,14 +29,69 @@ const api = {
     isFullScreen: (): Promise<boolean> => ipcRenderer.invoke('window:isFullScreen'),
     onFullScreen: (cb: (on: boolean) => void) => subscribe<boolean>('window:fullscreen', cb)
   },
+  // Unsaved editor files (shared/unsaved.ts): the page reports them; on close or quit main may ask it to save them all.
+  unsaved: {
+    report: (paths: string[]) => ipcRenderer.send('unsaved:report', paths),
+    saved: (id: number, failed: { path: string; why: string }[]) => ipcRenderer.send('unsaved:saved', id, failed),
+    onSaveAll: (cb: (id: number) => void) => subscribe<number>('unsaved:saveAll', cb)
+  },
+  // Check for updates (main/update-check.ts): opens the app's releases page in your browser. No address is passed.
+  updates: {
+    open: (): Promise<void> => ipcRenderer.invoke('updates:open')
+  },
   // Something needs you (activity-notify.ts): show is a notice for the window; open is a clicked macOS notification.
   notices: {
     onShow: (cb: (n: Notice) => void) => subscribe<Notice>('notice:show', cb),
     onOpen: (cb: (t: NoticeTarget) => void) => subscribe<NoticeTarget>('notice:open', cb)
   },
+  // Your add-ons (main/addon-host.ts): the window runs each in its own closed frame; main keeps the folder, snapshots,
+  // switches and approvals. This object is the app page's only: a frame has no bridge at all.
+  // - review: opens the macOS dialog that allows a code add-on. Nothing here approves; only that dialog does.
+  // - call: a frame's files / programs / settings call, forwarded with that frame's add-on id. Main checks the
+  //   approved permissions itself (main/addon-broker.ts).
+  // - data: the JSON contributions of a loaded add-on, read by main.
+  addons: {
+    list: (): Promise<AddonsState> => ipcRenderer.invoke('addons:list'),
+    setEnabled: (id: string, on: boolean): Promise<void> => ipcRenderer.invoke('addons:setEnabled', id, on),
+    review: (id: string, auto: boolean): Promise<{ asked: boolean; approved: boolean }> => ipcRenderer.invoke('addons:review', id, auto),
+    call: (id: string, method: 'files.read' | 'process.checkLanguageServers' | 'settings.set', args: unknown[]): Promise<unknown> => ipcRenderer.invoke('addons:call', id, method, args),
+    data: (id: string): Promise<LoadedContributions> => ipcRenderer.invoke('addons:data', id),
+    undo: (id: string): Promise<void> => ipcRenderer.invoke('addons:undo', id),
+    loaded: (id: string, hash: string): Promise<void> => ipcRenderer.invoke('addons:loaded', id, hash),
+    crashed: (id: string, message: string, phase: 'activate' | 'runtime' | 'abuse'): Promise<{ disabled: boolean; rolledBack: boolean; crashes: number }> => ipcRenderer.invoke('addons:crashed', id, message, phase),
+    restart: (safe: boolean): Promise<void> => ipcRenderer.invoke('addons:restart', safe),
+    customize: (): Promise<string> => ipcRenderer.invoke('addons:customize'),
+    noticeSeen: (key: string): Promise<void> => ipcRenderer.invoke('addons:noticeSeen', key),
+    onChanged: (cb: () => void) => subscribe<void>('addons:changed', () => cb())
+  },
+  // Developer tools (main/developer-mode.ts): add-ons, their language servers, Customize Signoff, your own build.
+  // ask: the main process asks you in a macOS dialog; the answer is the state after it.
+  developer: {
+    state: (): Promise<DeveloperState> => ipcRenderer.invoke('developer:state'),
+    ask: (on: boolean): Promise<DeveloperState> => ipcRenderer.invoke('developer:ask', on)
+  },
+  // Your private copy of the app (main/core-manager.ts): its state, stop a build, restart into a staged build.
+  // state is null while developer tools are off.
+  core: {
+    state: (): Promise<CoreView | null> => ipcRenderer.invoke('core:state'),
+    cancel: (): Promise<void> => ipcRenderer.invoke('core:cancel'),
+    restart: (): Promise<void> => ipcRenderer.invoke('core:restart')
+  },
+  // Language servers from add-ons (main/lsp-host.ts).
+  lsp: {
+    open: (addonId: string, serverId: string, root: string): Promise<LspOpened> => ipcRenderer.invoke('lsp:open', addonId, serverId, root),
+    request: (key: string, method: LspRequest, params: unknown): Promise<unknown> => ipcRenderer.invoke('lsp:request', key, method, params),
+    locations: (key: string, method: LspLocationRequest, params: unknown): Promise<LspSpots> => ipcRenderer.invoke('lsp:locations', key, method, params),
+    notify: (key: string, method: LspNotification, params: unknown): Promise<void> => ipcRenderer.invoke('lsp:notify', key, method, params),
+    check: (addonId: string): Promise<LanguageServerCheck[]> => ipcRenderer.invoke('lsp:check', addonId),
+    onEvent: (cb: (e: LspEvent) => void) => subscribe<LspEvent>('lsp:event', cb)
+  },
   onDeepLink: (cb: (l: { action: 'run'; skill: string } | { action: 'ask'; text: string }) => void) => subscribe<{ action: 'run'; skill: string } | { action: 'ask'; text: string }>('deeplink', cb),
   board: {
     state: () => ipcRenderer.invoke('board:state'),
+    // What changed since this window last asked (fresh: it has nothing yet), and older settled items, a page at a time.
+    sync: (fresh: boolean) => ipcRenderer.invoke('board:sync', fresh),
+    history: () => ipcRenderer.invoke('board:history'),
     reviewDiff: (review: string, change: string): Promise<string> => ipcRenderer.invoke('board:reviewDiff', review, change),
     thread: (id: string) => ipcRenderer.invoke('board:thread', id),
     answer: (id: string, text: string) => ipcRenderer.invoke('board:answer', id, text),
@@ -79,13 +141,17 @@ const api = {
   sessions: {
     rename: (id: string, title: string) => ipcRenderer.invoke('session:rename', id, title),
     setParent: (id: string, parent: string | null) => ipcRenderer.invoke('session:setParent', id, parent),
-    remove: (id: string) => ipcRenderer.invoke('session:remove', id),
+    // worktree: also remove its worktree (branch kept); anyway: even with unsaved work. Returns what happened to the folder.
+    remove: (id: string, o: { worktree?: boolean; anyway?: boolean } = {}): Promise<{ removed: string | null; kept: string | null }> => ipcRenderer.invoke('session:remove', id, o),
+    removeCheck: (id: string): Promise<{ path: string; unsaved: string } | null> => ipcRenderer.invoke('session:removeCheck', id),
     restore: (id: string) => ipcRenderer.invoke('session:restore', id),
     // Its folder is gone: add the worktree again from the parent's folder, or pick another folder (null: cancelled).
     restoreFolder: (id: string) => ipcRenderer.invoke('session:restoreFolder', id),
     pickFolder: (id: string): Promise<string | null> => ipcRenderer.invoke('session:pickFolder', id),
     // Removed sessions only; permanent.
-    delete: (ids: string[]) => ipcRenderer.invoke('session:delete', ids)
+    delete: (ids: string[]) => ipcRenderer.invoke('session:delete', ids),
+    // Restart background sessions (main/stale-sessions.ts): main lists them and asks in a macOS dialog first.
+    restartHosted: (): Promise<void> => ipcRenderer.invoke('sessions:restartHosted')
   },
   story: {
     get: (session: string) => ipcRenderer.invoke('story:get', session),
@@ -132,7 +198,9 @@ const api = {
     setup: (session: string) => ipcRenderer.invoke('monitor:setup', session),
     checkAsked: (session: string, recipients: { app: string; where: string; tags: string[] }[]) => ipcRenderer.invoke('monitor:checkAsked', session, recipients),
     choose: (repo: string, chosen: unknown) => ipcRenderer.invoke('monitor:choose', repo, chosen),
-    start: (o: { session: string; owner?: string; windowMinutes: number; checkMinutes: number; notify: boolean; recipients: { app: string; where: string; tags: string[] }[] }) => ipcRenderer.invoke('monitor:start', o),
+    start: (o: { session: string; owner?: string; windowMinutes: number; checkMinutes: number; notify: boolean; firefight: boolean; recipients: { app: string; where: string; tags: string[] }[] }) => ipcRenderer.invoke('monitor:start', o),
+    setUnattended: (id: string, o: { notify?: boolean; firefight?: boolean }) => ipcRenderer.invoke('monitor:setUnattended', id, o),
+    firefight: (id: string): Promise<string> => ipcRenderer.invoke('monitor:firefight', id),
     stop: (id: string, why: string) => ipcRenderer.invoke('monitor:stop', id, why),
     startChange: (o: { session: string; subject: string; focus?: string; since: string; windowMinutes: number; checkMinutes: number }) => ipcRenderer.invoke('monitor:startChange', o),
     checkNow: (id: string) => ipcRenderer.invoke('monitor:checkNow', id),
@@ -161,7 +229,13 @@ const api = {
     files: (q: string, include?: string) => ipcRenderer.invoke('code:files', q, include),
     grep: (o: { q: string; regex?: boolean; caseSensitive?: boolean; word?: boolean; include?: string }) => ipcRenderer.invoke('code:grep', o),
     read: (root: string, path: string): Promise<string> => ipcRenderer.invoke('code:read', root, path),
-    resolve: (ref: string, session: string | null): Promise<{ root: string; path: string; line: number } | null> => ipcRenderer.invoke('code:resolve', ref, session)
+    write: (root: string, path: string, text: string): Promise<void> => ipcRenderer.invoke('code:write', root, path, text),
+    resolve: (ref: string, session: string | null): Promise<{ root: string; path: string; line: number } | null> => ipcRenderer.invoke('code:resolve', ref, session),
+    definition: (root: string, path: string, word: string, line: number): Promise<CodeSpot[]> => ipcRenderer.invoke('code:definition', root, path, word, line),
+    references: (root: string, path: string, word: string): Promise<{ hits: CodeSpot[]; truncated: boolean }> => ipcRenderer.invoke('code:references', root, path, word),
+    repos: (): Promise<string[]> => ipcRenderer.invoke('code:repos'),
+    list: (root: string, dir: string): Promise<{ name: string; path: string; dir: boolean }[]> => ipcRenderer.invoke('code:list', root, dir),
+    reveal: (root: string, path: string): Promise<void> => ipcRenderer.invoke('code:reveal', root, path)
   },
   setup: {
     check: () => ipcRenderer.invoke('setup:check'),
@@ -199,6 +273,7 @@ const api = {
     list: () => ipcRenderer.invoke('bg:list'),
     stop: (stop: { server: string } | { session: string }) => ipcRenderer.invoke('bg:stop', stop),
     suspend: (session: string) => ipcRenderer.invoke('bg:suspend', session),
+    doneKept: (): Promise<{ path: string; pr: number; reason: string }[]> => ipcRenderer.invoke('worktrees:doneKept'),
     funes: () => ipcRenderer.invoke('funes:state'),
     share: (): Promise<{ id: string; title: string }> => ipcRenderer.invoke('funes:share'),
     unshare: (): Promise<{ id: string; title: string }> => ipcRenderer.invoke('funes:unshare')
@@ -244,6 +319,19 @@ const api = {
     clearCopies: (): Promise<number> => ipcRenderer.invoke('copies:clear'),
     // View → Pro layout was ticked or unticked (main/layout-menu.ts); already saved.
     onLayout: (cb: (layout: 'simple' | 'pro') => void) => subscribe<'simple' | 'pro'>('layout:changed', cb)
+  },
+  // Looks (main/ipc-looks.ts): data only. The window names a look; the main process checks it and hands back values.
+  looks: {
+    current: (): Promise<CurrentLook> => ipcRenderer.invoke('looks:current'),
+    list: (): Promise<LookList & CurrentLook> => ipcRenderer.invoke('looks:list'),
+    house: (): Promise<House> => ipcRenderer.invoke('looks:house'),
+    check: (text: string): Promise<LookCheck> => ipcRenderer.invoke('looks:check', text),
+    text: (id: string): Promise<string> => ipcRenderer.invoke('looks:text', id),
+    use: (id: string): Promise<UsedLook> => ipcRenderer.invoke('looks:use', id),
+    add: (text: string): Promise<AddedLook> => ipcRenderer.invoke('looks:add', text),
+    remove: (id: string): Promise<CurrentLook> => ipcRenderer.invoke('looks:remove', id),
+    exportFile: (id: string): Promise<string | null> => ipcRenderer.invoke('looks:export', id),
+    importFile: (): Promise<ImportedLook | null> => ipcRenderer.invoke('looks:import')
   },
   agent: {
     state: (): Promise<{ defaultEngine: 'claude' | 'antigravity'; agy: { installed: boolean; signedIn: boolean; detail: string } }> => ipcRenderer.invoke('agent:state'),

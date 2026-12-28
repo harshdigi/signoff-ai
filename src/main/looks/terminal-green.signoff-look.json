@@ -1,0 +1,39 @@
+{
+  "look": 1,
+  "name": "Terminal Green",
+  "author": "Signoff AI",
+  "description": "Phosphor on near-black, amber flags. In light mode: green-bar printout paper.",
+  "base": "both",
+  "tokens": {
+    "dark": {
+      "desk": "#070B07", "page": "#0A0F0A", "sheet": "#101810", "raise": "#192619", "well": "#060906",
+      "ink": "#B5F5B5", "ink-2": "#8EDB8E", "quiet": "#74B274",
+      "edge": "#142014", "line": "#1E301E", "line-strong": "#4F8A4F",
+      "brand": "#FFB000", "brand-hover": "#FFC233", "brand-press": "#E69E00", "on-brand": "#1A1000",
+      "brand-ink": "#FFB000", "brand-tint": "#2A2000", "brand-edge": "#FFB000",
+      "accent": "#4DE8C2", "accent-solid": "#2FD0A8", "on-accent": "#00201A", "accent-tint": "#0C2A24", "sel": "#12332B", "focus": "#4DE8C2",
+      "ok": "#7CFF7C", "ok-solid": "#4AE24A", "on-ok": "#032003", "ok-tint": "#0F2A0F",
+      "bad": "#FF6B5E", "bad-solid": "#FF6B5E", "on-bad": "#2A0500", "bad-tint": "#331410",
+      "parked": "#E0A8FF", "parked-tint": "#2A1838",
+      "mark": "#FFB00050"
+    },
+    "light": {
+      "desk": "#EAF1E7", "page": "#F6FAF4", "sheet": "#FFFFFF", "raise": "#DEE8DA", "well": "#EFF5EC",
+      "ink": "#0F2A12", "ink-2": "#23452A", "quiet": "#48634C",
+      "edge": "#D3DFCE", "line": "#C8D6C3", "line-strong": "#6F8B75",
+      "brand": "#FFB000", "brand-hover": "#FFC233", "brand-press": "#E69E00", "on-brand": "#1A1000",
+      "brand-ink": "#7D5300", "brand-tint": "#FFF1CC", "brand-edge": "#A87400",
+      "accent": "#0A6652", "accent-solid": "#0A6652", "on-accent": "#FFFFFF", "accent-tint": "#DBF2EB", "sel": "#CDEAE1", "focus": "#0A6652",
+      "ok": "#187318", "ok-solid": "#187318", "on-ok": "#FFFFFF", "ok-tint": "#DEF4DE",
+      "bad": "#BC3220", "bad-solid": "#BC3220", "on-bad": "#FFFFFF", "bad-tint": "#FFE6E1",
+      "parked": "#8A2FA3", "parked-tint": "#F5E6FA",
+      "mark": "#FFB00066"
+    }
+  },
+  "fonts": { "ui": "mono", "mono": "Menlo" },
+  "density": "compact",
+  "rail": { "labels": false },
+  "corners": "sharp",
+  "accentStyle": "flag",
+  "editorTheme": { "dark": "Dark 2026", "light": "Light 2026" }
+}

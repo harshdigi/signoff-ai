@@ -3,6 +3,8 @@
 import type { BoardState } from '../board/types'
 import { base, type Commit, type EditorTab, type ReviewView, type Scope, type Scoped, type ScopedFile, type ScopedSet } from './types'
 import { isTest, ordered } from './review-order'
+import { FileIcon } from '../addons/AddonParts'
+import { EmptyState } from './EmptyState'
 
 // Review (Files changed tab): pick a scope, then the files in folded Code and Tests sections, grouped by folder. Opening a file shows
 // its diff with Prev / Next and "Mark reviewed", so the list is only needed to jump around.
@@ -29,7 +31,7 @@ function Files({ files, set, open, active }: { files: ScopedFile[]; set: ScopedS
           {list.map((f) => (
             <div key={f.path} className={'side-item rv-file' + (active === `diff:${set.root}::${f.path}` ? ' on' : '') + (f.reviewed === 'done' ? ' rv-done' : '')} onClick={() => open(set, f)} title={f.path}>
               <span className={'st ' + f.status}>{LETTER[f.status]}</span>
-              <span className={'name' + (f.status === 'deleted' ? ' gone' : '')}>{base(f.path)}</span>
+              <FileIcon path={f.path} /><span className={'name' + (f.status === 'deleted' ? ' gone' : '')}>{base(f.path)}</span>
               {f.reviewed === 'done' && <span className="rv-mark" title="Reviewed">✓</span>}
               {f.reviewed === 'changed' && <span className="rv-mark changed" title="Changed since you reviewed it">●</span>}
             </div>
@@ -83,7 +85,7 @@ export default function ReviewView({ board, view, setView, scoped, error, retry,
       )}
       {!scoped && !error && <div className="side-empty">Loading…</div>}
       {error && <div className="err">Could not load the changes: {error} <button className="sm" onClick={retry}>Retry</button></div>}
-      {scoped && all.length === 0 && <div className="side-empty">No changes in this scope{view.scope === 'session' ? ' yet: files this session edits show here' : ''}.</div>}
+      {scoped && all.length === 0 && <EmptyState art="changes" title={view.scope === 'session' ? 'No changes yet' : 'No changes here'} mark="changes" compact>{view.scope === 'session' ? 'Files this session edits show here, for you to review.' : 'Nothing changed in this scope.'}</EmptyState>}
       {scoped?.groups.map((set) => {
         const code = set.files.filter((f) => !isTest(f.path))
         const tests = set.files.filter((f) => isTest(f.path))

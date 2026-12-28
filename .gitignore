@@ -5,6 +5,8 @@ dist
 out
 # Built from native/speech by scripts/build-speech.mjs
 resources/speech/signoff-speech
+# Built from native/cli by scripts/build-cli.mjs
+resources/decision-protocol/bin/signoff-cli
 *.tsbuildinfo
 .eslintcache
 *.log*

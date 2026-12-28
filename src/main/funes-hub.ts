@@ -4,6 +4,8 @@ import { spawn, type ChildProcess } from 'child_process'
 import { chmodSync, existsSync, readFileSync, unlinkSync, writeFileSync } from 'fs'
 import { join } from 'path'
 import { createServer, type Server, type Socket } from 'net'
+import type { ShareFunes } from './settings'
+import { shellPathKnown } from './shell-env'
 
 // One funes for every session (SIGNOFF-42-IDLE/D9).
 // - funes speaks MCP only over stdio, one client each. The hub runs one `funes mcp` and serves many sessions from it
@@ -33,6 +35,56 @@ export function shimScript(socket: string, fallback: string[]): string {
     `exec ${fallback.map(q).join(' ')}`,
     ''
   ].join('\n')
+}
+
+// What sharing does to Claude Code's funes entry, with Claude Code's own commands (run by /bin/sh -c).
+// Share: the entry runs the shim ($1). Back: the entry runs the original command again ("$@").
+export const SHARE_FUNES = 'claude mcp remove funes --scope user && claude mcp add --scope user funes -- "$1"'
+export const UNSHARE_FUNES = 'claude mcp remove funes --scope user && claude mcp add --scope user funes -- "$@"'
+
+// Sharing rewrites the funes entry in ~/.claude.json, so the app asks first and never does it by itself (SIGNOFF-60).
+// - Asked on start when funes is set up, not shared yet, and you have not chosen "one per session" (shareFunes false).
+// - shareFunes 'ask' (the default) and true both ask: true with an entry that is not shared means it was changed
+//   outside the app, or the share did not go through.
+// - An entry that is already shared stays shared; nothing is asked or written.
+export const shouldAskToShare = (entry: string[] | null, shim: string, shareFunes: ShareFunes): entry is string[] =>
+  shareFunes !== false && !!entry && entry[0] !== shim
+
+export type FunesAnswer = 'share' | 'keep'
+export const FUNES_QUESTION = {
+  message: 'Share one funes for all sessions?',
+  detail: 'funes is set up in Claude Code. Each session starts its own copy, and one that ran a search can hold over 2 GB. Signoff AI can run one for all its sessions instead. That changes the funes entry in ~/.claude.json to a small script from Signoff AI; outside the app funes works as before. You can switch any time in Settings, under Claude\'s toolbox.',
+  share: 'Share one funes for all sessions',
+  keep: 'Keep one per session'
+}
+
+// The question on start, and what follows from the answer. Returns the answer, or 'not asked'.
+// - keep: remembered (shareFunes false), so it is asked once.
+// - share: the caller switches the entry; a failure there is the caller's to report.
+export async function askToShareFunes(p: {
+  entry: string[] | null; shim: string; shareFunes: ShareFunes
+  ask: () => Promise<FunesAnswer>; keep: () => void; share: (entry: string[]) => Promise<void>
+}): Promise<FunesAnswer | 'not asked'> {
+  if (!shouldAskToShare(p.entry, p.shim, p.shareFunes)) return 'not asked'
+  const answer = await p.ask()
+  if (answer === 'share') await p.share(p.entry)
+  else p.keep()
+  return answer
+}
+
+// The funes command a shim runs when the app is not there: its own record of the entry from before sharing, read
+// back from its exec line (the words shimScript quoted). null: no shim, or not one the app wrote.
+export function shimFallback(shim: string): string[] | null {
+  let text: string
+  try {
+    text = readFileSync(shim, 'utf8')
+  } catch {
+    return null // no shim: nothing was shared from here
+  }
+  const line = text.split('\n').find((l) => l.startsWith('exec '))
+  if (!line) return null
+  const words = [...line.slice(5).matchAll(/'((?:[^']|'\\'')*)'/g)].map((m) => m[1].replace(/'\\''/g, "'"))
+  return words.length ? words : null
 }
 
 // The funes entry in Claude Code's user config (~/.claude.json), read only.
@@ -132,6 +184,7 @@ export class FunesHub {
     if (!m.method) return // an answer to a request from funes: the hub answers those itself (fromFunes)
     let init: unknown
     try {
+      await shellPathKnown() // `funes` is found on the login shell's PATH
       init = await this.ensure(m.params)
     } catch (e) {
       if (request) this.send(conn, { id: m.id, error: { code: -32000, message: `funes could not start: ${(e as Error).message}` } })

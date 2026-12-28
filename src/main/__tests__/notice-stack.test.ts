@@ -22,6 +22,16 @@ describe('notice stack', () => {
     expect(s.told.has(`k${MAX_TOLD_KEYS}`)).toBe(true)
   })
 
+  it('a notice that stays (Restart background sessions) has no clock: not after the time, not after a hover', () => {
+    const staying: Notice = { ...notice('stale-sessions'), button: 'Restart', stays: true }
+    let s = pushNotice(pushNotice(EMPTY_STACK, staying, 0), notice('a'), 0)
+    expect(nextHideIn(s, 0)).toBe(NOTICE_SHOW_MS) // only the ordinary one's clock
+    s = resumeNotices(pauseNotices(s, 1000), 2000)
+    s = dropExpired(s, 10 * NOTICE_SHOW_MS)
+    expect([keys(s), nextHideIn(s, 10 * NOTICE_SHOW_MS)]).toEqual([['stale-sessions'], null])
+    expect(keys(dropNotice(s, 'stale-sessions'))).toEqual([]) // closed, or its button pressed
+  })
+
   it('never shows the same item twice, even after it was closed', () => {
     let s = pushNotice(EMPTY_STACK, notice('a'), 0)
     s = pushNotice(s, notice('a'), 1)

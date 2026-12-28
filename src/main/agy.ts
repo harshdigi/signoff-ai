@@ -1,13 +1,13 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { execFileSync } from 'child_process'
 import { randomUUID } from 'crypto'
 import { existsSync, readFileSync } from 'fs'
 import { homedir } from 'os'
-import { delimiter, dirname, join, resolve } from 'path'
+import { delimiter, dirname, join } from 'path'
 import * as b from '../shared/board'
 import { needFolder } from '../shared/session-folder'
-import { getApproval, leaveToTerminal, PERMISSION_HOOK_MS, requestApproval } from '../shared/approvals'
+import { PERMISSION_HOOK_MS } from '../shared/approvals'
+import type { ApprovalDesk } from './approval-desk'
 import { indexChatEvent } from '../shared/memory'
 import { AcpClient, type Notification } from './acp'
 import { setContext } from './context'
@@ -26,7 +26,6 @@ import { SESSION_VARS } from './terminals'
 // - Board messages are sent as the next prompt when a turn ends (what Claude's Stop hook does).
 
 export const AGY_MODES: Record<string, string> = { default: 'default', acceptEdits: 'accept-edits', plan: 'plan', auto: 'auto' }
-const POLL_MS = 500
 
 type Run = {
   client: AcpClient; ref: string; busy: boolean; queue: string[]; text: string; started: number; lastActive: number
@@ -37,7 +36,12 @@ type Hooks = {
   note: (session: string, event: Record<string, unknown>) => void
   status: (session: string) => void
   command: () => string | null // the agy binary, or null when Antigravity is not installed
+  approvals: ApprovalDesk // permission prompts: filed, signed and checked in one place (approval-desk.ts)
+  cli: RunCli
 }
+// Runs a signoff command to its end as a child of the app (index.ts, the same way the app's socket runs them);
+// stdin: the hook input. Resolves with what it printed; rejects when it could not run or failed.
+export type RunCli = (argv: string[], stdin: string, cwd: string) => Promise<string>
 
 const ev = (o: Record<string, unknown>): Record<string, unknown> => ({ uuid: randomUUID(), ...o })
 
@@ -193,7 +197,7 @@ export class AgyEngine {
       }
     })
     await client.request('initialize', { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false } })
-    const meta = { antigravity: { systemPrompt: { append: this.brief(session, s.cwd, launch) } } }
+    const meta = { antigravity: { systemPrompt: { append: await this.brief(session, s.cwd, launch) } } }
     if (s.engine_ref) {
       // session/load replays the conversation as updates; they are already saved here, so they are skipped (loading).
       await client.request('session/load', { sessionId: s.engine_ref, cwd: s.cwd, mcpServers: [], _meta: meta })
@@ -213,13 +217,10 @@ export class AgyEngine {
   // What a Claude session gets at start: the protocol, the ticket's decisions, autonomy, flow docs, code graph.
   // It comes from the same CLI hook. If that fails, the protocol text alone is used (logged), so the session still
   // follows the decision protocol, without the ticket's decisions.
-  private brief(session: string, cwd: string, launch: ClaudeLaunch & { decide: string }): string {
+  private async brief(session: string, cwd: string, launch: ClaudeLaunch & { decide: string }): Promise<string> {
     try {
-      // DECISION_IDE_RESOURCES: where the hook reads the protocol text (the decide launcher sets it for Claude sessions).
-      const env: NodeJS.ProcessEnv = { ...process.env, ...launch.env, ELECTRON_RUN_AS_NODE: '1', DECISION_IDE_RESOURCES: resolve(dirname(launch.decide), '..', '..') }
-      delete env.DECISION_IDE_APP // the --terminal hook steps aside for app sessions; here the app asks for it itself
-      const out = execFileSync(launch.env.DECISION_IDE_NODE, [launch.env.DECISION_IDE_CLI, 'hook', 'session-start', '--terminal'],
-        { input: JSON.stringify({ session_id: session, cwd }), env, encoding: 'utf8', timeout: 20_000 })
+      // --terminal: the hook also prints the protocol text, which Claude sessions get as a system prompt instead.
+      const out = await this.hooks.cli(['hook', 'session-start', '--terminal'], JSON.stringify({ session_id: session, cwd }), cwd)
       return (JSON.parse(out) as { hookSpecificOutput: { additionalContext: string } }).hookSpecificOutput.additionalContext
     } catch (e) {
       console.error(`antigravity brief for ${session} failed, protocol text only:`, e)
@@ -277,13 +278,10 @@ export class AgyEngine {
       return o ? { outcome: { outcome: 'selected', optionId: o.optionId } } : { outcome: { outcome: 'cancelled' } }
     }
     const { tool, input } = approvalOf(call)
-    let a = requestApproval(this.db, session, tool, input, String(call.toolCallId ?? ''))
-    const deadline = Date.now() + PERMISSION_HOOK_MS
-    while (a.status === 'pending' && Date.now() < deadline && this.runs.get(session) === r) {
-      await new Promise((res) => setTimeout(res, POLL_MS))
-      a = getApproval(this.db, a.id)
-    }
-    if (a.status === 'pending') a = leaveToTerminal(this.db, a.id)
+    // Only an answer the app signed comes back from the desk (SIGNOFF-61): one written to the store by anything else
+    // is put back to waiting.
+    const desk = this.hooks.approvals
+    const a = await desk.wait(desk.request(session, tool, input, String(call.toolCallId ?? '')), Date.now() + PERMISSION_HOOK_MS, () => this.runs.get(session) === r)
     r.lastActive = Date.now()
     if (a.status === 'allowed') return pick(a.scope === 'chat' ? 'allow_always' : 'allow_once')
     const why = a.status === 'denied' && a.result ? (JSON.parse(a.result) as { message?: string }).message : null

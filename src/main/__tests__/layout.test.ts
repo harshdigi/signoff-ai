@@ -7,10 +7,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { getSettings, saveSettings } from '../settings'
 import { openStore, type Store } from '../store'
 import { PLAIN } from '../../renderer/src/ide/plain-words'
-import { hiddenViews, IN_CHANGES, moreTabs, SIDE_VIEWS, SIMPLE_TABS } from '../../renderer/src/ide/simple-layout'
+import { moreEntries, moreTabs, MORE_VIEWS, RAIL, railLabels, SIMPLE_TABS } from '../../renderer/src/ide/simple-layout'
 import type { SessionTab } from '../../renderer/src/ide/simple-layout'
 
-// Simple vs Pro: the setting, View → Pro layout, what Simple hides, and its plain words.
+// Simple vs Pro (on screen: Show advanced tools off / on): the setting, the View menu item, the rail, what Simple
+// hides, and its plain words.
 type Item = { id?: string; label?: string; role?: string; type?: string; checked?: boolean; click?: (i: Item) => void; submenu?: FakeMenu }
 type Template = Omit<Item, 'submenu'> & { submenu?: Template[] | FakeMenu }
 class FakeMenu {
@@ -53,7 +54,7 @@ describe('layout setting', () => {
   })
 })
 
-describe('View → Pro layout', () => {
+describe('View → Show advanced tools', () => {
   beforeEach(() => { appMenu = null })
   it('is a check item added under the existing View menu; picking it reports the new state', async () => {
     const { addLayoutToView, showLayoutInMenu, PRO_LAYOUT_ITEM } = await import('../layout-menu')
@@ -62,8 +63,8 @@ describe('View → Pro layout', () => {
     addLayoutToView(false, pick)
     expect(appMenu!.items.map((i) => i.role)).toEqual(['editMenu', 'viewMenu'])
     const item = appMenu!.getMenuItemById(PRO_LAYOUT_ITEM)!
-    expect(item).toMatchObject({ label: 'Pro layout', type: 'checkbox', checked: false })
-    expect(appMenu!.items[1].submenu!.items.map((i) => i.label ?? i.type)).toEqual(['Reload', 'separator', 'Pro layout'])
+    expect(item).toMatchObject({ label: 'Show advanced tools', type: 'checkbox', checked: false })
+    expect(appMenu!.items[1].submenu!.items.map((i) => i.label ?? i.type)).toEqual(['Reload', 'separator', 'Show advanced tools'])
     item.click!({ ...item, checked: true }) // Electron ticks it before the click handler runs
     expect(pick).toHaveBeenCalledWith(true)
     showLayoutInMenu(true) // a switch made in Settings
@@ -77,26 +78,46 @@ describe('View → Pro layout', () => {
     appMenu = null
     addLayoutToView(true, () => {})
     expect(appMenu!.items.map((i) => i.label)).toEqual(['View'])
-    expect(appMenu!.items[0].submenu!.items[0]).toMatchObject({ label: 'Pro layout', checked: true })
+    expect(appMenu!.items[0].submenu!.items[0]).toMatchObject({ label: 'Show advanced tools', checked: true })
+  })
+})
+
+describe('the rail', () => {
+  const addonViews = [{ addon: 'lsp', id: 'servers', title: 'Language servers' }]
+  it('is Sessions, Needs you, Files, Search and Settings; More only with Show advanced tools on', () => {
+    expect(railLabels('simple')).toEqual(['Sessions', 'Needs you', 'Files', 'Search', 'Settings'])
+    expect(railLabels('pro')).toEqual(['Sessions', 'Needs you', 'Files', 'Search', 'More', 'Settings'])
+    expect(RAIL.map((e) => e.view)).toEqual(['sessions', 'decisions', 'files', 'search'])
+  })
+  it('Simple has no More, whatever developer mode says', () => {
+    expect(moreEntries('simple', false, addonViews)).toBeNull()
+    expect(moreEntries('simple', true, addonViews)).toBeNull()
+  })
+  it('More lists Run, Teams, Skills and Tools; add-on views only in developer mode', () => {
+    expect(moreEntries('pro', false, addonViews)!.map((m) => m.label)).toEqual(['Run', 'Teams', 'Skills', 'Tools'])
+    expect(moreEntries('pro', true, addonViews)!.map((m) => [m.view, m.label, m.icon])).toEqual([
+      ['run', 'Run', 'play'], ['workflows', 'Teams', 'team'], ['skills', 'Skills', 'spark'], ['mcps', 'Tools', 'tool'],
+      ['addon:lsp:servers', 'Language servers', null]
+    ])
+  })
+  it('no view is both on the rail and under More, and neither has Background or Add-ons', () => {
+    const all = [...RAIL, ...MORE_VIEWS].map((e) => e.view as string)
+    expect(new Set(all).size).toBe(all.length)
+    expect(all.filter((v) => v === 'background' || v === 'addons')).toEqual([])
   })
 })
 
 describe('what Simple shows and hides', () => {
   // A session's Pro tabs, as SessionPage lists them (Map β only while God mode is on).
   const PRO: SessionTab[] = ['chat', 'files', 'tests', 'ship', 'monitor', 'story', 'decisions', 'agents', 'terminals']
-  it('a session has Chat, Changes and Questions; Test plan is inside Changes', () => {
-    expect(SIMPLE_TABS.map((t) => PLAIN.tab[t as keyof typeof PLAIN.tab])).toEqual(['Chat', 'Changes', 'Questions'])
-    expect(IN_CHANGES).toEqual(['tests'])
+  it('a session has Chat, Changes, Questions, Tests and Terminal as tabs', () => {
+    expect(SIMPLE_TABS.map((t) => PLAIN.tab[t as keyof typeof PLAIN.tab])).toEqual(['Chat', 'Changes', 'Questions', 'Tests', 'Terminal'])
   })
   it('More ▸ lists exactly the other tabs, in Pro order; Map β only when the session has it', () => {
-    expect(moreTabs(PRO)).toEqual(['ship', 'monitor', 'story', 'agents', 'terminals'])
-    expect(moreTabs([...PRO, 'map'])).toEqual(['ship', 'monitor', 'story', 'agents', 'terminals', 'map'])
-    const all = new Set([...SIMPLE_TABS, ...IN_CHANGES, ...moreTabs([...PRO, 'map'])])
+    expect(moreTabs(PRO)).toEqual(['ship', 'monitor', 'story', 'agents'])
+    expect(moreTabs([...PRO, 'map'])).toEqual(['ship', 'monitor', 'story', 'agents', 'map'])
+    const all = new Set([...SIMPLE_TABS, ...moreTabs([...PRO, 'map'])])
     expect([...all].sort()).toEqual([...PRO, 'map'].sort())
-  })
-  it('the rail keeps Sessions; every other side view opens from ⌘K', () => {
-    expect(hiddenViews().map((v) => v.view)).toEqual(SIDE_VIEWS.map(([v]) => v).filter((v) => v !== 'sessions'))
-    expect(hiddenViews().find((v) => v.view === 'search')!.title).toBe('Search: code, files, decisions, chats')
   })
 })
 

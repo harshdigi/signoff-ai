@@ -27,7 +27,7 @@ import { grepForAsk } from './code-search'
 import type { Scope, Scoped } from './scopes'
 import { getSettings } from './settings'
 import type { Store } from './store'
-import { tryGit } from './workspace'
+import { gitAllowed, TRUST_FIRST, tryGit } from './workspace'
 
 // The Map β tab (SIGNOFF-51, God mode beta).
 // - One project graph per repo, built once at its main checkout; a worktree starts from a copy of it (graphFor). graphify update runs on the
@@ -105,6 +105,7 @@ async function sessionCheckout(db: Store, scopeOf: (session: string, scope: Scop
   const row = db.prepare('SELECT cwd, ticket FROM sessions WHERE id = ?').get(session) as { cwd: string | null; ticket: string | null } | undefined
   const cwd = row?.cwd
   if (!row || !cwd || !existsSync(cwd)) throw new Error('this session has no folder yet')
+  if (!gitAllowed(db, cwd)) throw new Error(TRUST_FIRST) // an open folder not trusted yet: no git there (M5)
   const scope = await timed('scope', () => scopeOf(session, 'session'))
   const own = await tryGit(cwd, ['rev-parse', '--show-toplevel'])
   const changedIn = new Map<string, number>()

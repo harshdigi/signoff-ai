@@ -27,4 +27,9 @@ export interface SessionHost {
   attach(name: string): AttachCommand
   // Redraws the whole screen of one attached view, named by the pid of its attach process.
   repaint(clientPid: number): void
+  // When the host's server started (ms since 1970); null when none runs. Sessions outlive the app that started
+  // them, so after an update they still run under the old app (stale-sessions.ts).
+  serverStartedAt(): number | null
+  // Ends the server and every session on it. Nothing runs: nothing to do.
+  stopServer(): void
 }

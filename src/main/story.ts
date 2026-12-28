@@ -1,6 +1,6 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { execFileSync } from 'child_process'
+import { runGit } from './git-run'
 import type { Store } from './store'
 import { headlessArgs } from './headless'
 
@@ -61,17 +61,17 @@ export function parseStory(out: string): Story {
 }
 
 // Files changed on the branch against where it left main (the same base Files changed uses: origin/main).
-export function diffStatOf(cwd: string): string {
+export async function diffStatOf(cwd: string): Promise<string> {
   try {
-    const base = execFileSync('git', ['merge-base', 'origin/main', 'HEAD'], { cwd, encoding: 'utf8' }).trim()
-    return execFileSync('git', ['diff', '--stat', base], { cwd, encoding: 'utf8' })
+    const base = (await runGit(cwd, ['merge-base', 'origin/main', 'HEAD'])).trim()
+    return await runGit(cwd, ['diff', '--stat', base])
   } catch (e) {
     return `(could not read the branch's changes: ${(e as Error).message.split('\n')[0]})`
   }
 }
 
 export async function writeStory(db: Store, ticket: string, cwd: string, run: (args: string[]) => Promise<{ code: number; out: string }>): Promise<Story> {
-  const r = await run(headlessArgs(storyPrompt(ticket, diagramOf(db, ticket), diffStatOf(cwd)), { disallow: ['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'Bash'] }))
+  const r = await run(headlessArgs(storyPrompt(ticket, diagramOf(db, ticket), await diffStatOf(cwd)), { disallow: ['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'Bash'] }))
   if (r.code !== 0) throw new Error(`the story run failed: ${r.out.slice(0, 200)}`)
   const s = parseStory(r.out)
   db.prepare('INSERT INTO stories (ticket, story, written_at) VALUES (?, ?, ?) ON CONFLICT(ticket) DO UPDATE SET story = excluded.story, written_at = excluded.written_at').run(ticket, JSON.stringify(s), new Date().toISOString())

@@ -1,8 +1,11 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { randomBytes } from 'crypto'
+import { ApprovalDesk } from '../approval-desk'
+import { Signer } from '../signer'
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
-import { join } from 'path'
+import { dirname, join } from 'path'
 import { gunzipSync } from 'zlib'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished } from 'vitest'
 import { setAutonomy } from '../../shared/autonomy'
@@ -24,6 +27,10 @@ import type { Row } from '../processes'
 import { endLeftoverTestServers, endTestServer } from './test-tmux'
 
 beforeAll(endLeftoverTestServers)
+
+// What Antigravity sessions need from the app (agy.ts); no test here starts one, so the CLI is never run.
+const agyDeps = (store: Store): { approvals: ApprovalDesk; cli: () => Promise<string> } =>
+  ({ approvals: new ApprovalDesk(store, new Signer(randomBytes(32)), () => {}), cli: () => Promise.reject(new Error('no CLI in this test')) })
 
 // A fake interactive `claude` on PATH, run in a real terminal: it reads keystrokes, writes a transcript
 // to $HOME/.claude/projects/p/<id>.jsonl the way Claude Code does (user, assistant, turn_duration lines)
@@ -137,7 +144,7 @@ beforeEach(() => {
   settings = { ...DEFAULTS }
   socket = `dide-chat-${process.pid}-${n++}`
   tmux = new Tmux(join(__dirname, '../../../resources/tmux.conf'), socket)
-  chat = new ChatManager(db, () => ({ args: ['--plugin-dir', '/p'], env: { DECISION_IDE_DB: 'x' }, decide: '/bin/decide' }), { settings: () => settings, files: () => ['a.rb'], attachments: join(dir, 'att'), host: tmux, copies: new TranscriptCopies(join(dir, 'copies'), () => settings.keepTranscriptCopies) }, terms)
+  chat = new ChatManager(db, () => ({ args: ['--plugin-dir', '/p'], env: { DECISION_IDE_DB: 'x' }, decide: '/bin/decide' }), { settings: () => settings, files: () => ['a.rb'], attachments: join(dir, 'att'), host: tmux, copies: new TranscriptCopies(join(dir, 'copies'), () => settings.keepTranscriptCopies), ...agyDeps(db) }, terms)
 })
 afterEach(() => {
   chat.stopAll()
@@ -303,6 +310,27 @@ describe('terminal chats', () => {
     await until(() => chat.status(id).menu === null && !chat.status(id).busy)
   })
 
+  it('a message sent while Claude Code shows a choice is held: nothing is typed and no Enter answers the choice', async () => {
+    process.env.FAKE_MENU = '1'
+    onTestFinished(() => { delete process.env.FAKE_MENU })
+    const id = chat.create('/tmp')
+    hookRuns(id)
+    chat.send(id, 'clean up')
+    await until(() => chat.status(id).menu !== null)
+    const enters = (): number => readFileSync(log, 'utf8').split('{"key":"enter"}').length - 1
+    expect(enters()).toBe(1)
+    chat.send(id, 'no, stop')
+    // Well past the quiet time and the Enter delay: before the fix the text was typed and Enter chose "Yes" (option 0).
+    await new Promise((r) => setTimeout(r, 2500))
+    expect(readFileSync(log, 'utf8')).not.toContain('"chose"')
+    expect(chat.history(id).filter((e) => e.type === 'notice').map((e) => e.text)).toEqual(['Claude Code is asking a question in its terminal. Answer it first (its card here, or the Terminal button); your message is sent after that.'])
+    // Answered by the user: the held message goes in after it.
+    chat.choose(id, 'Do you want to proceed?', 2)
+    await until(() => readFileSync(log, 'utf8').includes('{"chose":2}'))
+    await until(() => enters() === 2)
+    await until(() => chat.history(id).some((e) => e.type === 'prompt' && e.text === 'no, stop'))
+  }, 20_000)
+
   it('picking a mode presses ⇧Tab until the footer shows it; model and effort are kept on the session', async () => {
     const id = chat.create('/tmp')
     hookRuns(id)
@@ -336,7 +364,7 @@ describe('terminal chats', () => {
     await expect(teams.start(d, [0, 2])).rejects.toThrow(`${d} is already starting`)
     const kids = await first
     expect(db.prepare('SELECT title, role, cwd, branch, base_branch FROM sessions WHERE parent_id = ? ORDER BY title').all(lead)).toEqual([
-      { title: 'API', role: 'implementer', cwd: join(repo, '.claude/worktrees/KA-1-pay-api'), branch: 'KA-1-pay-api', base_branch: 'KA-1-pay' },
+      { title: 'API', role: 'implementer', cwd: join(dirname(repo), 'worktrees/repo/KA-1-pay-api'), branch: 'KA-1-pay-api', base_branch: 'KA-1-pay' },
       { title: 'reviewer', role: 'reviewer', cwd: repo, branch: 'KA-1-pay', base_branch: null }
     ])
     expect(g('worktree', 'list', '--porcelain').match(/^branch refs\/heads\/.+$/gm)).toEqual(['branch refs/heads/KA-1-pay', 'branch refs/heads/KA-1-pay-api'])
@@ -609,7 +637,7 @@ describe('terminal chats', () => {
     chat.send(id, 'first')
     await until(() => !chat.status(id).busy && said(id).length === 2)
     const created = new Promise<string>((resolve) => chat.onStatus((st) => st.session !== id && st.running && resolve(st.session)))
-    const to = chat.handoff(id, 'manual')
+    const to = await chat.handoff(id, 'manual')
     hookRuns(await created)
     await until(() => said(to).length === 2)
     expect(said(to)[0]).toContain('You are continuing the work of the chat')
@@ -799,20 +827,52 @@ describe('round B: watchdog, checked delivery, mode from hooks, keeping sessions
     expect(claudePid(id)).not.toBe(before)
   })
 
+  // SIGNOFF-61, Restart background sessions: after an update the tmux server still belongs to the old app.
+  it('restartHosted lists what runs, ends the server, and starts each session again with its conversation on a new one', async () => {
+    const a = chat.create('/tmp')
+    const b2 = chat.create('/tmp')
+    await ready(a)
+    await ready(b2)
+    recordActivity(db, b2, { status: 'working', detail: 'Bash: npm test' }, Date.now())
+    db.prepare("INSERT INTO sessions (id, state, tmux, started_at, updated_at) VALUES ('from-terminal', 'working', 'claude-1', 't', 't')").run()
+    tmux.start('claude-1', { cwd: '/tmp', command: ['sleep', '30'], env: {}, unset: [], cols: 80, rows: 20 })
+    tmux.start('stray', { cwd: '/tmp', command: ['sleep', '30'], env: {}, unset: [], cols: 80, rows: 20 })
+    const byName = (): Record<string, unknown> => Object.fromEntries(chat.hosted().map((h) => [h.name, { id: h.id, working: h.working, inTerminal: h.inTerminal }]))
+    expect(byName()).toEqual({
+      [a]: { id: a, working: false, inTerminal: false }, [b2]: { id: b2, working: true, inTerminal: false },
+      'claude-1': { id: 'from-terminal', working: false, inTerminal: true }, stray: { id: null, working: false, inTerminal: true }
+    })
+    const pids = [claudePid(a), claudePid(b2)]
+    const started = tmux.serverStartedAt()!
+    await new Promise((r) => setTimeout(r, 1100)) // tmux tells its start time in whole seconds
+    const done = chat.restartHosted()
+    expect(done.failed).toEqual([{ session: 'stray', why: 'no session on the board points at it' }])
+    expect(done.restarted).toHaveLength(3)
+    expect(tmux.serverStartedAt()!).toBeGreaterThan(started)
+    // Each runs again under its own id (the Terminal one too: it continues in the app), resumed.
+    expect(tmux.panes().map((p) => p.name).sort()).toEqual([a, b2, 'from-terminal'].sort())
+    expect([chat.status(a).running, chat.status(b2).running, claudePid(a) !== pids[0], claudePid(b2) !== pids[1]]).toEqual([true, true, true, true])
+    await until(() => argv().filter((x) => x.includes('--resume')).length >= 2)
+    // Nothing runs: nothing to do.
+    chat.stopAll()
+    tmux.stopServer()
+    expect([chat.hosted(), chat.restartHosted()]).toEqual([[], { restarted: [], failed: [] }])
+  }, 30_000) // two sessions start, a second passes for tmux's clock, three start again: over the default 5 s on a busy Mac
+
   it('on quit, sessions stop by default; kept running when Settings says so, and attached again at the next start', async () => {
     const stopped = chat.create('/tmp')
     await ready(stopped)
     chat.closeForQuit()
     expect(tmux.has(stopped)).toBe(false)
 
-    chat = new ChatManager(db, () => ({ args: ['--plugin-dir', '/p'], env: { DECISION_IDE_DB: 'x' }, decide: '/bin/decide' }), { settings: () => settings, files: () => ['a.rb'], attachments: join(dir, 'att'), host: tmux, copies: new TranscriptCopies(join(dir, 'copies'), () => settings.keepTranscriptCopies) }, terms)
+    chat = new ChatManager(db, () => ({ args: ['--plugin-dir', '/p'], env: { DECISION_IDE_DB: 'x' }, decide: '/bin/decide' }), { settings: () => settings, files: () => ['a.rb'], attachments: join(dir, 'att'), host: tmux, copies: new TranscriptCopies(join(dir, 'copies'), () => settings.keepTranscriptCopies), ...agyDeps(db) }, terms)
     settings.keepSessionsOnQuit = true
     const kept = chat.create('/tmp')
     await ready(kept)
     chat.closeForQuit()
     expect([tmux.has(kept), chat.status(kept).running]).toEqual([true, false])
 
-    chat = new ChatManager(db, () => ({ args: ['--plugin-dir', '/p'], env: { DECISION_IDE_DB: 'x' }, decide: '/bin/decide' }), { settings: () => settings, files: () => ['a.rb'], attachments: join(dir, 'att'), host: tmux, copies: new TranscriptCopies(join(dir, 'copies'), () => settings.keepTranscriptCopies) }, terms)
+    chat = new ChatManager(db, () => ({ args: ['--plugin-dir', '/p'], env: { DECISION_IDE_DB: 'x' }, decide: '/bin/decide' }), { settings: () => settings, files: () => ['a.rb'], attachments: join(dir, 'att'), host: tmux, copies: new TranscriptCopies(join(dir, 'copies'), () => settings.keepTranscriptCopies), ...agyDeps(db) }, terms)
     expect(chat.reattachKept()).toEqual([kept])
     expect(chat.status(kept)).toMatchObject({ running: true, busy: false })
     expect(argv().filter((a) => a.includes(kept))).toHaveLength(1) // attached, not started again

@@ -1,5 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { randomBytes } from 'crypto'
+import { Signer } from '../signer'
 import Database from 'better-sqlite3'
 import { mkdtempSync } from 'fs'
 import { tmpdir } from 'os'
@@ -20,7 +22,7 @@ describe('board:changed without the 2 s poll', () => {
     const path = join(mkdtempSync(join(tmpdir(), 'ipcb-')), 'board.db')
     const db = openStore(path)
     const other = new Database(path)
-    const stop = registerBoardIpc(db, () => null, () => 'running')
+    const stop = registerBoardIpc(db, () => null, () => 'running', new Signer(randomBytes(32)))
     await wait(200) // the store watch starts a moment late on macOS
     const write = (id: string): void => void other.prepare("INSERT INTO sessions (id, state, started_at, updated_at) VALUES (?, 'working', 't', 't')").run(id)
     const t0 = Date.now()

@@ -13,14 +13,14 @@ export const PHASES: Phase[] = [
     { id: 'plan.approach', label: 'Implementation approach' },
     { id: 'plan.naming', label: 'Naming and structure' },
     { id: 'plan.tests', label: 'Test plan cases' },
-    { id: 'plan.split', label: 'Splitting the work into steps or team pieces' }
+    { id: 'plan.split', label: 'How to split the work into steps' }
   ] },
   { id: 'impl', label: 'Implementing', items: [
     { id: 'impl.reviews', label: 'Accept its own code reviews' },
     { id: 'impl.details', label: 'Small design details inside the plan' },
     { id: 'impl.fixes', label: 'Fix failing tests and lint' },
-    { id: 'impl.patterns', label: 'Choose between equivalent patterns already in the repo' },
-    { id: 'impl.surprise', label: 'Record a surprise and carry on (otherwise stop and ask)' }
+    { id: 'impl.patterns', label: 'Pick between ways the project already does something' },
+    { id: 'impl.surprise', label: 'Keep going when something unexpected turns up (and note it)' }
   ] },
   { id: 'ship', label: 'Shipping', items: [
     { id: 'ship.commit', label: 'Commit' },
@@ -30,8 +30,8 @@ export const PHASES: Phase[] = [
     { id: 'ship.comments', label: 'Answer PR review comments' }
   ] },
   { id: 'after', label: 'After merge', items: [
-    { id: 'after.monitor', label: 'Start the monitor' },
-    { id: 'after.firefight', label: 'Prepare fire-fighting branches (pushing them still asks)' }
+    { id: 'after.monitor', label: 'Watch the change after it is merged' },
+    { id: 'after.firefight', label: 'Prepare a fix branch if something breaks (pushing it still asks)' }
   ] }
 ]
 // Always ask, whatever the mode (D2): shown greyed and locked.
@@ -104,7 +104,9 @@ export function setAutonomy(db: Store, session: string, a: { mode?: string; item
 export const allows = (a: Autonomy, item: string): boolean => !item.startsWith('lock.') && a.items.includes(item)
 
 // Whether this session hands an item to Claude, and the name the board records it under.
-export function delegate(db: Store, session: string, item: string | undefined, fallback: Autonomy = ASK): { by: string } | { reason: string } | null {
+// signed: whether a decision carries your own answer (the app signed it, main/signer.ts). Plan first counts only such a plan.
+export type Signed = (decision: string) => boolean
+export function delegate(db: Store, session: string, item: string | undefined, fallback: Autonomy, signed: Signed): { by: string } | { reason: string } | null {
   if (!item) return null
   if (item.startsWith('lock.')) return { reason: `${item} always asks` }
   if (!ITEMS.includes(item)) throw new BoardError(`unknown autonomy item: ${item}`)
@@ -113,14 +115,46 @@ export function delegate(db: Store, session: string, item: string | undefined, f
   // Autonomy applies only while the session's Claude Code mode is Auto (in Manual it would stop at every permission).
   const cc = (db.prepare('SELECT mode FROM sessions WHERE id = ?').get(session) as { mode: string | null } | undefined)?.mode
   if (cc !== 'auto') return { reason: `Claude Code is in ${cc ?? 'an unknown'} mode, not Auto: autonomy is paused` }
-  if (a.plan && !planApproved(db, session)) return { reason: 'Plan first: the plan is not approved yet; post it with signoff plan and wait for the answer' }
+  if (a.plan && !planApproved(db, session, signed)) return { reason: 'Plan first: the plan is not approved yet; post it with signoff plan and wait for the answer' }
   return { by: `claude (${a.mode === 'custom' ? 'Custom' : MODES[a.mode].label})` }
 }
 
 // Plan first: the user approved this session's latest plan card.
-export function planApproved(db: Store, session: string): boolean {
-  const r = db.prepare("SELECT status, answer FROM decisions WHERE session_id = ? AND autonomy_item = ? ORDER BY created_at DESC, rowid DESC LIMIT 1").get(session, PLAN_ITEM) as { status: string; answer: string | null } | undefined
-  return !!r && ['answered', 'applied'].includes(r.status) && /^approve/i.test(r.answer ?? '')
+// An approval nobody signed (a row written by another program, or by the session) does not count.
+export function latestPlan(db: Store, session: string): { id: string; status: string; answer: string | null } | undefined {
+  return db.prepare("SELECT id, status, answer FROM decisions WHERE session_id = ? AND autonomy_item = ? ORDER BY created_at DESC, rowid DESC LIMIT 1").get(session, PLAN_ITEM) as { id: string; status: string; answer: string | null } | undefined
+}
+export function planApproved(db: Store, session: string, signed: Signed): boolean {
+  const r = latestPlan(db, session)
+  return !!r && ['answered', 'applied'].includes(r.status) && /^approve/i.test(r.answer ?? '') && signed(r.id)
+}
+
+// The one switch for a decision the user settled in the chat instead of on its card (SIGNOFF-60).
+// - true: the session cannot close it. It notes what was decided on the card (signoff reply) and the user confirms.
+// - false: the session closes it itself with signoff settle, as before SIGNOFF-60.
+// Either way a plan, an approval, a terminal action and anything on the always-ask list stay the user's.
+export const CHAT_SETTLED_NEEDS_CARD = true
+
+// Why a session may not answer one of its decisions itself; null when it may.
+// - how: 'answer' (signoff answer) or 'settle' (signoff settle, "the chat decided it").
+// - ordinary: a plain question, not a plan, an action or an always-ask item. Only these can be noted and carried on
+//   with; the others wait for the user.
+export type SelfAnswerRule = { how: 'answer' | 'settle'; chatSettledNeedsCard: boolean; fallback: Autonomy; signed: Signed }
+export type SelfAnswerRefusal = { why: string; ordinary: boolean }
+export function whyNotSelfAnswer(db: Store, session: string, decision: string, rule: SelfAnswerRule): SelfAnswerRefusal | null {
+  const d = db.prepare('SELECT autonomy_item, action FROM decisions WHERE id = ?').get(decision) as { autonomy_item: string | null; action: string | null } | undefined
+  if (!d) throw new BoardError(`no decision ${decision}`)
+  const item = d.autonomy_item
+  if (item === PLAN_ITEM) return { why: 'only the user approves a plan', ordinary: false }
+  if (d.action === 'terminal') return { why: 'only the user runs a terminal action', ordinary: false }
+  if (d.action === 'consent') return { why: 'only the user approves or declines an action', ordinary: false }
+  if (item?.startsWith('lock.')) return { why: `${item} always asks`, ordinary: false }
+  // Handed to Claude by this session's autonomy, in Auto mode: the session's own to settle.
+  const handed = item && ITEMS.includes(item) ? delegate(db, session, item, rule.fallback, rule.signed) : null
+  if (handed && 'by' in handed) return null
+  if (rule.how === 'settle' && !rule.chatSettledNeedsCard) return null
+  if (!item) return { why: 'it was posted without an autonomy item (--item), so it is the user\'s to answer', ordinary: true }
+  return { why: handed && 'reason' in handed ? handed.reason : `${item} is not something a session can settle`, ordinary: true }
 }
 
 // A review Claude may accept itself (impl.reviews): every file accepted, recorded with who accepted it.

@@ -1,9 +1,9 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { execFileSync } from 'child_process'
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'fs'
 import { join, resolve, sep } from 'path'
 import { deleteSession, postDecision, addReview, setRemoved, splitPatch, touchSession } from '../shared/board'
+import { runGit } from './git-run'
 import type { Store } from './store'
 
 // First-run walkthrough (the guided tour): its sample project and its sample board items.
@@ -32,13 +32,13 @@ const SAMPLE_FILES: Record<string, string> = {
   ].join('\n')
 }
 
-const git = (cwd: string, args: string[]): string =>
-  execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+// Through the git line, one command after the other: the app's window never waits on git (SIGNOFF-61).
+const git = runGit
 
-const hasCommit = (dir: string): boolean => {
+const hasCommit = async (dir: string): Promise<boolean> => {
   if (!existsSync(join(dir, '.git'))) return false
   try {
-    git(dir, ['rev-parse', '--verify', '-q', 'HEAD'])
+    await git(dir, ['rev-parse', '--verify', '-q', 'HEAD'])
     return true
   } catch {
     return false // no commit yet: an earlier try stopped half way, so it is finished below
@@ -48,17 +48,25 @@ const hasCommit = (dir: string): boolean => {
 // The sample project: made once, then reused as it is (your edits there are kept).
 // - The name and email are set in this repo only, so commits work on a machine with no git identity.
 // - Signing and global hooks are off for the one commit, so a signing key or a hook cannot block it.
-export function ensureSampleProject(userData: string): string {
+// - Two calls at once (a double click) share one making: the second would fail on "nothing to commit".
+const making = new Map<string, Promise<string>>()
+export function ensureSampleProject(userData: string): Promise<string> {
+  const running = making.get(userData) ?? makeSampleProject(userData).finally(() => making.delete(userData))
+  making.set(userData, running)
+  return running
+}
+
+async function makeSampleProject(userData: string): Promise<string> {
   const dir = join(userData, SAMPLE_DIR)
-  if (hasCommit(dir)) return dir
+  if (await hasCommit(dir)) return dir
   mkdirSync(dir, { recursive: true })
   for (const [name, text] of Object.entries(SAMPLE_FILES)) if (!existsSync(join(dir, name))) writeFileSync(join(dir, name), text)
-  git(dir, ['init', '-q'])
-  git(dir, ['symbolic-ref', 'HEAD', 'refs/heads/main'])
-  git(dir, ['config', 'user.name', 'Signoff AI walkthrough'])
-  git(dir, ['config', 'user.email', 'walkthrough@signoff.invalid'])
-  git(dir, ['add', '--', ...Object.keys(SAMPLE_FILES)])
-  git(dir, ['-c', 'commit.gpgsign=false', '-c', `core.hooksPath=${join(dir, '.git', 'hooks')}`, 'commit', '-q', '-m', 'Sample project for the walkthrough'])
+  await git(dir, ['init', '-q'])
+  await git(dir, ['symbolic-ref', 'HEAD', 'refs/heads/main'])
+  await git(dir, ['config', 'user.name', 'Signoff AI walkthrough'])
+  await git(dir, ['config', 'user.email', 'walkthrough@signoff.invalid'])
+  await git(dir, ['add', '--', ...Object.keys(SAMPLE_FILES)])
+  await git(dir, ['-c', 'commit.gpgsign=false', '-c', `core.hooksPath=${join(dir, '.git', 'hooks')}`, 'commit', '-q', '-m', 'Sample project for the walkthrough'])
   return dir
 }
 

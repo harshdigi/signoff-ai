@@ -4,9 +4,10 @@ import { execFileSync, spawnSync } from 'child_process'
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { runAsync, startTestApp, type TestApp } from '../../main/__tests__/test-app'
 import { openStore } from '../../main/store'
-import { answer, postDecision, queueMessage } from '../../shared/board'
+import { answer, postDecision, queueMessage, submitReview } from '../../shared/board'
 import { saveSettings } from '../../main/settings'
 import { setAutonomy } from '../../shared/autonomy'
 import { GOD_MODE_BRIEF, setGodMode } from '../../shared/project-map'
@@ -24,6 +25,14 @@ const decide = (args: string[], env: Record<string, string> = {}, input?: string
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'decide-cli-'))
 })
+// SIGNOFF-61: some commands ask the running app (whose answer is this, a permission prompt, a terminal answer). A
+// test that needs it starts a stand-in for the app in this process (running()) and runs the CLI without blocking
+// (decideAsync), so the stand-in can answer. Without it the CLI finds no socket: "the app is not running".
+let app: TestApp | null = null
+const running = async (): Promise<TestApp> => (app = await startTestApp(dir, openStore(join(dir, 'board.db'))))
+afterEach(() => { app?.stop(); app = null })
+const decideAsync = (args: string[], env: Record<string, string> = {}, input?: string): Promise<{ code: number; out: string; err: string }> =>
+  runAsync('node', [CLI, ...args], { cwd: dir, input, env: { PATH: process.env.PATH!, DECISION_IDE_DB: join(dir, 'board.db'), CLAUDE_CODE_SESSION_ID: 'test-runner', ...env } })
 const S = ['--session', 's1']
 
 describe('decide CLI', () => {
@@ -62,10 +71,11 @@ describe('decide CLI', () => {
     expect(decide(['team', 'propose', '--ticket', 'KA-1', '--id', 'D12', '--name', 'Y', '--role', 'a :: 1 :: x', '--reads-only', 'b', ...S]).err).toBe('signoff: --reads-only names no --role: b')
   })
 
-  it('post, list, answer, ack keep the prototype output', () => {
+  it('post, list, answer, ack keep the prototype output', async () => {
     expect(decide([...S, 'post', '--ticket', 'abc-1', '--id', 'd1', '--question', 'Q?', '--ref', 'abc-1/d0'])).toMatchObject({ code: 0, out: 'ABC-1/D1' })
     expect(decide(['list', '--ticket', 'ABC-1']).out).toBe('ABC-1/D1 [open] Q?  (refs ABC-1/D0)')
-    expect(decide(['answer', '--ticket', 'ABC-1', '--id', 'D1', '--text', 'yes']).code).toBe(0)
+    await running() // an answer from the terminal is confirmed in the app, which signs it
+    expect((await decideAsync(['answer', '--ticket', 'ABC-1', '--id', 'D1', '--text', 'yes'])).code).toBe(0)
     expect(decide(['list']).out).toBe('ABC-1/D1 [answered] Q?  (refs ABC-1/D0)\n    -> yes')
     expect(decide([...S, 'ack', '--ticket', 'ABC-1', '--id', 'D1']).out).toBe('ok')
   })
@@ -90,7 +100,9 @@ describe('decide CLI', () => {
 
   it('recall finds earlier decisions by topic', () => {
     decide([...S, 'post', '--ticket', 'ABC-4', '--id', 'D1', '--question', 'Store the customer VAT or the business id?'])
-    decide(['answer', '--ticket', 'ABC-4', '--id', 'D1', '--text', 'The VAT, backfilled'])
+    const db = openStore(join(dir, 'board.db'))
+    answer(db, 'ABC-4/D1', 'The VAT, backfilled', 'board')
+    db.close()
     const out = decide(['recall', 'customer', 'vat']).out
     expect(out).toMatch(/^\[decision ABC-4\/D1 · ABC-4 · \d{4}-\d{2}-\d{2}\] Store the customer VAT or the business id\?: The \[VAT\], backfilled/)
     expect(decide(['recall', 'nothing-like-this']).out).toBe('nothing found')
@@ -103,15 +115,44 @@ describe('decide CLI', () => {
     expect(decide(['nope']).code).toBe(2)
   })
 
-  it('wait times out with exit 2 and wakes on an answer', () => {
+  it('wait times out with exit 2 and wakes on an answer the app signed', async () => {
     decide([...S, 'post', '--ticket', 'ABC-1', '--id', 'D1', '--question', 'Q?'])
-    const t = decide([...S, 'wait', '--ticket', 'ABC-1', '--id', 'D1', '--timeout', '1', '--interval', '0.2'])
+    const waitArgs = [...S, 'wait', '--ticket', 'ABC-1', '--id', 'D1', '--timeout', '1', '--interval', '0.2']
+    const t = decide(waitArgs)
     expect(t.code).toBe(2)
     expect(JSON.parse(t.out)).toEqual({ type: 'timeout', still_open: ['ABC-1/D1'] })
-    decide(['answer', '--ticket', 'ABC-1', '--id', 'D1', '--text', 'go'])
-    const w = decide([...S, 'wait', '--ticket', 'ABC-1', '--id', 'D1', '--timeout', '2', '--interval', '0.2'])
+    const a = await running()
+    expect(await decideAsync(['answer', '--ticket', 'ABC-1', '--id', 'D1', '--text', 'go'])).toMatchObject({ code: 0, out: 'ok' })
+    const w = await decideAsync([...waitArgs.slice(0, -3), '2', '--interval', '0.2'])
     expect(w.code).toBe(0)
-    expect(JSON.parse(w.out)).toMatchObject({ type: 'answer', id: 'ABC-1/D1', answer: 'go' })
+    expect(JSON.parse(w.out)).toMatchObject({ type: 'answer', id: 'ABC-1/D1', answer: 'go', by: 'user' })
+    // SIGNOFF-61, the app not running: nothing can check the signature, so your answer reads as not answered yet.
+    a.stop()
+    app = null
+    const closed = decide(waitArgs)
+    expect([closed.code, JSON.parse(closed.out), closed.err]).toEqual([2, { type: 'timeout', still_open: ['ABC-1/D1'] }, 'signoff: ABC-1/D1 has an answer that Signoff AI did not sign (written from outside the app, or the app is not running): still waiting for the user'])
+    // What Claude may settle itself needs no signature, so it is an answer with the app closed too; `by` says whose.
+    decide([...S, 'post', '--ticket', 'ABC-1', '--id', 'D2', '--question', 'Name?', '--recommend', 'GiftCard :: matches the table', '--level', 'inform', '--evidence', 'app/models/gift_card.rb:1 :: the table name'])
+    const own = decide([...S, 'wait', '--ticket', 'ABC-1', '--id', 'D2', '--timeout', '1', '--interval', '0.2'])
+    expect([own.code, JSON.parse(own.out)]).toMatchObject([0, { type: 'answer', id: 'ABC-1/D2', by: 'claude' }])
+  })
+
+  it('wait --review: accepted counts when the user submitted it in the app, or Claude accepted its own', async () => {
+    writeFileSync(join(dir, 'p.diff'), '# a.rb  (new)\n+x\n')
+    expect(decide([...S, 'propose', '--ticket', 'ABC-1', '--title', 'PR 1', '--patch', 'p.diff']).out).toBe('R-1\n  C1 a.rb')
+    const a = await running()
+    const db = openStore(join(dir, 'board.db'))
+    // The last line: a board message waiting for the session is printed before it.
+    const wait = async (): Promise<[number, { type: string }]> => { const r = await decideAsync([...S, 'wait', '--review', 'R-1', '--timeout', '1', '--interval', '0.2']); return [r.code, JSON.parse(r.out.split('\n').at(-1)!)] }
+    // Marked accepted in the store by something that is not the app.
+    db.prepare("UPDATE review_changes SET verdict = 'accept' WHERE review_id = 'R-1'").run()
+    db.prepare("UPDATE reviews SET status = 'accepted', submitted_at = 't' WHERE id = 'R-1'").run()
+    expect(await wait()).toEqual([2, { type: 'timeout', review: 'R-1' }])
+    // The app opened it again, so it can be submitted for real.
+    expect(db.prepare("SELECT status, note FROM reviews WHERE id = 'R-1'").get()).toEqual({ status: 'open', note: 'An answer here was not made in the app, so it does not count. Submit it again.' })
+    db.transaction(() => { submitReview(db, 'R-1', { acceptRest: true }); a.signer.sign(db, 'review', 'R-1', 'window') })()
+    expect(await wait()).toMatchObject([0, { type: 'review', id: 'R-1', status: 'accepted', by: 'user' }])
+    db.close()
   })
 
   it('propose prints the review and its files; review shows verdicts', () => {
@@ -214,7 +255,7 @@ describe('decide CLI', () => {
     expect(decide([...S, 'post', '--ticket', 'ABC-1', '--id', 'D1', '--question', 'Q?', '--option', 'A', '--option', 'B']).out).toContain('ABC-1/D1')
   })
 
-  it('autonomy: an item handed to Claude is settled at once and recorded; others wait; locked ones always ask', () => {
+  it('autonomy: an item handed to Claude is settled at once and recorded; others wait; locked ones always ask', async () => {
     decide([...S, 'register'])
     const post = (...extra: string[]): string => decide([...S, 'post', '--ticket', 'ABC-1', ...extra]).out
     // Ask as you go (the default): naming the item changes nothing.
@@ -230,25 +271,33 @@ describe('decide CLI', () => {
     expect(decide([...S, 'plan', '--ticket', 'ABC-1', '--id', 'D9', '--file', 'plan.md']).out).toBe('ABC-1/D9')
     expect(db.prepare("SELECT action, draft, autonomy_item AS item FROM decisions WHERE id = 'ABC-1/D9'").get()).toEqual({ action: 'consent', draft: '1. Add GiftCard\n2. Redeem at checkout', item: 'plan' })
     answer(db, 'ABC-1/D9', 'Approve', 'you')
-    expect(post('--id', 'D2', '--question', 'Helper name?', '--recommend', 'redeem! :: one verb', '--item', 'impl.details')).toBe('ABC-1/D2\nsettled by claude (Plan first, then run): go ahead, no need to wait')
+    // SIGNOFF-61: an approval the app did not sign is not the user's (anything can write that row). Still waits.
+    const a = await running()
+    const postA = async (...extra: string[]): Promise<string> => (await decideAsync([...S, 'post', '--ticket', 'ABC-1', ...extra])).out
+    expect((await postA('--id', 'D10', '--question', 'Forged plan?', '--recommend', 'x', '--item', 'impl.details')).split('\n')[1]).toBe('waits for the user: Plan first: the plan is not approved yet; post it with signoff plan and wait for the answer')
+    // The app opened the plan card again; the user approves it there, which the app signs.
+    expect(db.prepare("SELECT status FROM decisions WHERE id = 'ABC-1/D9'").get()).toEqual({ status: 'open' })
+    db.transaction(() => { answer(db, 'ABC-1/D9', 'Approve', 'board'); a.signer.sign(db, 'decision', 'ABC-1/D9', 'window') })()
+    expect(await postA('--id', 'D2', '--question', 'Helper name?', '--recommend', 'redeem! :: one verb', '--item', 'impl.details')).toBe('ABC-1/D2\nsettled by claude (Plan first, then run): go ahead, no need to wait')
     expect(db.prepare("SELECT status, answer, answered_by, autonomy_item AS item FROM decisions WHERE id = 'ABC-1/D2'").get()).toEqual({ status: 'answered', answer: 'redeem! :: one verb', answered_by: 'claude (Plan first, then run)', item: 'impl.details' })
-    expect(post('--id', 'D3', '--question', 'Commit?', '--action', 'consent', '--item', 'ship.commit').split('\n')[1]).toBe('settled by claude (Plan first, then run): go ahead, no need to wait')
+    expect((await postA('--id', 'D3', '--question', 'Commit?', '--action', 'consent', '--item', 'ship.commit')).split('\n')[1]).toBe('settled by claude (Plan first, then run): go ahead, no need to wait')
     expect((db.prepare("SELECT answer FROM decisions WHERE id = 'ABC-1/D3'").get() as { answer: string }).answer).toBe('Approve')
-    expect(post('--id', 'D4', '--question', 'Push?', '--action', 'consent', '--item', 'ship.push').split('\n')[1]).toBe('waits for the user: ship.push is not handed to Claude in this session')
+    expect((await postA('--id', 'D4', '--question', 'Push?', '--action', 'consent', '--item', 'ship.push')).split('\n')[1]).toBe('waits for the user: ship.push is not handed to Claude in this session')
     setAutonomy(db, 's1', { mode: 'full' })
-    expect(post('--id', 'D5', '--question', 'Merge?', '--action', 'consent', '--item', 'lock.merge').split('\n')[1]).toBe('waits for the user: lock.merge always asks')
-    expect(decide([...S, 'post', '--ticket', 'ABC-1', '--id', 'D6', '--question', 'x', '--item', 'impl.nope']).err).toBe('signoff: unknown autonomy item: impl.nope')
+    expect((await postA('--id', 'D5', '--question', 'Merge?', '--action', 'consent', '--item', 'lock.merge')).split('\n')[1]).toBe('waits for the user: lock.merge always asks')
+    expect((await decideAsync([...S, 'post', '--ticket', 'ABC-1', '--id', 'D6', '--question', 'x', '--item', 'impl.nope'])).err).toBe('signoff: unknown autonomy item: impl.nope')
   })
 
-  it('autonomy: with impl.reviews handed over, a proposal is accepted at once and says so', () => {
+  it('autonomy: with impl.reviews handed over, a proposal is accepted at once and says so', async () => {
     decide([...S, 'register'])
     const db = openStore(join(dir, 'board.db'))
     setAutonomy(db, 's1', { mode: 'planFirst' })
     db.prepare("UPDATE sessions SET mode = 'auto' WHERE id = 's1'").run()
     postDecision(db, { ticket: 'ABC-1', number: 'D1', session: 's1', question: 'Approve the plan?', action: 'consent', item: 'plan' })
     answer(db, 'ABC-1/D1', 'Approve', 'you')
+    ;(await running()).signer.sign(db, 'decision', 'ABC-1/D1', 'window') // the plan approval is the user's: signed by the app
     writeFileSync(join(dir, 'p.diff'), '# a.rb  (new)\n+x\n')
-    expect(decide([...S, 'propose', '--ticket', 'ABC-1', '--title', 'PR 1', '--patch', 'p.diff']).out).toBe('R-1\n  C1 a.rb\naccepted by claude (Plan first, then run): apply it now, no need to wait')
+    expect((await decideAsync([...S, 'propose', '--ticket', 'ABC-1', '--title', 'PR 1', '--patch', 'p.diff'])).out).toBe('R-1\n  C1 a.rb\naccepted by claude (Plan first, then run): apply it now, no need to wait')
     expect(decide(['review', '--id', 'R-1']).out).toBe('R-1 [accepted] PR 1\n  overall note: Accepted by claude (Plan first, then run)\n  C1 a.rb: accept')
   })
 
@@ -491,19 +540,32 @@ describe('decide CLI', () => {
     expect(decide(['hook', 'session-start', '--terminal'], {}, JSON.stringify({ session_id: 's9', cwd: dir }))).toMatchObject({ code: 1, err: 'signoff hook: --terminal needs DECISION_IDE_RESOURCES (set by the decide launcher)' })
   })
 
-  it('hook permission: an answer in the app becomes the decision; no answer in time leaves it to the terminal', () => {
+  it('hook permission: the app files the prompt and signs your answer; no answer in time, or no app, leaves it to the terminal', async () => {
     decide([...S, 'register'])
+    const a = await running()
     const db = openStore(join(dir, 'board.db'))
-    // A standing "allow for this chat" answers at once (no waiting in this test).
-    db.prepare("INSERT INTO approvals (id, session_id, tool_name, input, status, scope, result, created_at) VALUES ('P-1', 's1', 'Bash', ?, 'allowed', 'chat', 'x', 't')").run(JSON.stringify({ command: 'npm test' }))
-    db.close()
     const input = (cmd: string): string => JSON.stringify({ session_id: 's1', tool_name: 'Bash', tool_input: { command: cmd }, tool_use_id: 'tu' })
-    expect(JSON.parse(decide(['hook', 'permission'], {}, input('npm test')).out)).toEqual({ hookSpecificOutput: { hookEventName: 'PermissionRequest', decision: { behavior: 'allow', updatedInput: { command: 'npm test' } } } })
-    const r = decide(['hook', 'permission'], { DECISION_IDE_PERMISSION_WAIT_MS: '300' }, input('rm -rf build'))
+    const pending = (): { id: string }[] => db.prepare("SELECT id FROM approvals WHERE status = 'pending'").all() as { id: string }[]
+    // A standing "allow for this chat" written by something else (SIGNOFF-61) allows nothing: the prompt still waits.
+    db.prepare("INSERT INTO approvals (id, session_id, tool_name, input, status, scope, result, created_at) VALUES ('P-1', 's1', 'Bash', ?, 'allowed', 'chat', 'x', 't')").run(JSON.stringify({ command: 'npm test' }))
+    const asked = decideAsync(['hook', 'permission'], {}, input('npm test'))
+    for (let i = 0; i < 100 && !pending().length; i++) await new Promise((r) => setTimeout(r, 50))
+    a.desk.answer(pending()[0].id, { allow: true, scope: 'chat' })
+    const allowed = { hookSpecificOutput: { hookEventName: 'PermissionRequest', decision: { behavior: 'allow', updatedInput: { command: 'npm test' } } } }
+    expect(JSON.parse((await asked).out)).toEqual(allowed)
+    // Yours, so it stands: the same call is answered at once.
+    expect(JSON.parse((await decideAsync(['hook', 'permission'], {}, input('npm test'))).out)).toEqual(allowed)
+    const r = await decideAsync(['hook', 'permission'], { DECISION_IDE_PERMISSION_WAIT_MS: '300' }, input('rm -rf build'))
     expect(r).toMatchObject({ code: 0, out: '' })
-    const after = openStore(join(dir, 'board.db'))
-    expect(after.prepare("SELECT status FROM approvals WHERE input LIKE '%rm -rf build%'").get()).toEqual({ status: 'terminal' })
-    after.close()
+    expect(db.prepare("SELECT status FROM approvals WHERE input LIKE '%rm -rf build%'").get()).toEqual({ status: 'terminal' })
+    // The app is not running: no card, no decision; Claude Code asks in the terminal at once.
+    a.stop()
+    app = null
+    const count = (): number => (db.prepare('SELECT COUNT(*) AS n FROM approvals').get() as { n: number }).n
+    const before = count()
+    expect(decide(['hook', 'permission'], {}, input('npm test'))).toEqual({ code: 0, out: '', err: '' })
+    expect(count()).toBe(before)
+    db.close()
   })
 
   it('post keeps the context points and the cost of a wrong choice; subtask add sets up an unseen ticket', () => {
@@ -602,26 +664,234 @@ describe('decide CLI', () => {
     expect(decide(['hook', 'activity', 'Stop'], { DECISION_IDE_DB: join(dir, 'missing.db') }, '{"session_id":"s1"}')).toMatchObject({ code: 0, err: expect.stringContaining('signoff hook activity:') })
   })
 
-  it('the plugin wrapper sends status hooks to the small hook bundle, which writes the same row', () => {
-    openStore(join(dir, 'board.db')).close()
-    const wrapper = join(__dirname, '../../../resources/decision-protocol/bin/signoff')
-    const r = spawnSync(wrapper, ['hook', 'activity', 'UserPromptSubmit'], {
-      encoding: 'utf8', cwd: dir, input: JSON.stringify({ session_id: 's2', prompt: 'hi' }),
-      env: { PATH: process.env.PATH!, DECISION_IDE_DB: join(dir, 'board.db'), DECISION_IDE_CLI: CLI, DECISION_IDE_NODE: process.execPath }
-    })
-    expect({ code: r.status, err: r.stderr }).toEqual({ code: 0, err: '' })
+  it('the plugin wrappers (signoff, and decide, its old name) run the app\'s client beside them, never the app binary as Node', async () => {
     const db = openStore(join(dir, 'board.db'))
-    expect(db.prepare('SELECT session_id, status, detail FROM session_activity').all()).toEqual([{ session_id: 's2', status: 'working', detail: null }])
+    await running()
+    const env = { PATH: '/usr/bin:/bin', DECISION_IDE_DB: join(dir, 'board.db'), CLAUDE_CODE_SESSION_ID: 'test-runner' }
+    const bin = join(__dirname, '../../../resources/decision-protocol/bin')
+    for (const name of ['signoff', 'decide']) {
+      expect(readFileSync(join(bin, name), 'utf8')).not.toContain('ELECTRON_RUN_AS_NODE')
+      expect(await runAsync(join(bin, name), ['hook', 'activity', 'UserPromptSubmit'], { cwd: dir, env, input: JSON.stringify({ session_id: name, prompt: 'hi' }) })).toEqual({ code: 0, out: '', err: '' })
+      expect(await runAsync(join(bin, name), ['list'], { cwd: dir, env })).toEqual({ code: 0, out: '', err: '' })
+    }
+    expect(db.prepare('SELECT session_id, status, detail FROM session_activity ORDER BY session_id').all()).toEqual([{ session_id: 'decide', status: 'working', detail: null }, { session_id: 'signoff', status: 'working', detail: null }])
     db.close()
+    // With the app closed a hook does nothing and does not fail; a command says why.
+    app!.stop()
+    app = null
+    expect(await runAsync(join(bin, 'signoff'), ['hook', 'stop'], { cwd: dir, env, input: '{}' })).toEqual({ code: 0, out: '', err: '' })
+    expect(await runAsync(join(bin, 'signoff'), ['list'], { cwd: dir, env })).toEqual({ code: 1, out: '', err: 'signoff: Signoff AI is not running, or was updated and needs a restart. Open or restart the app, then run this again.' })
+  })
+})
+
+// The developer switch as the app writes it (main/developer-mode.ts), beside the store.
+const developerTools = (on: boolean): void => writeFileSync(join(dir, 'developer-tools.json'), JSON.stringify({ on, migrated: false, changedAt: '2026-12-24T10:00:00.000Z' }))
+
+// SIGNOFF-60: add-ons and builds of your copy need developer tools, which only the user turns on.
+describe('developer tools off', () => {
+  const off = 'signoff: developer tools are off in Signoff AI, so add-ons and builds of your copy do nothing. Only the user can turn them on: Settings → General → Developer tools.'
+  it('signoff addon and signoff core say so, and leave no build request behind', () => {
+    for (const args of [['addon', 'list'], ['addon', 'check', 'x'], ['core', 'status'], ['core', 'build', '--no-wait']]) expect(decide(args)).toEqual({ code: 1, out: '', err: off })
+    developerTools(false)
+    expect(decide(['core', 'build', '--no-wait'])).toEqual({ code: 1, out: '', err: off })
+    const db = openStore(join(dir, 'board.db'))
+    expect(db.prepare("SELECT 1 FROM settings WHERE key = 'coreBuildRequest'").get()).toBeUndefined()
+    db.close()
+    developerTools(true)
+    expect(decide(['addon', 'list'])).toMatchObject({ code: 0, out: `no add-ons in ${join(dir, 'addons')}` })
+  })
+})
+
+// SIGNOFF-59 step 3: signoff addon check | list, on the add-ons folder beside the store.
+describe('signoff addon', () => {
+  beforeEach(() => developerTools(true))
+  const addon = (id: string, files: Record<string, string>, manifest: Record<string, unknown> = {}): void => {
+    mkdirSync(join(dir, 'addons', id), { recursive: true })
+    writeFileSync(join(dir, 'addons', id, 'addon.json'), JSON.stringify({ id, name: id, version: '1.0.0', api: 1, entry: 'main.js', permissions: [], description: 'x', ...manifest }))
+    for (const [f, text] of Object.entries(files)) writeFileSync(join(dir, 'addons', id, f), text)
+  }
+
+  it('check: a good add-on passes, without running it', () => {
+    addon('good', {
+      'main.js': "// @ts-check\n/** @param {import('../addon-api').SignoffApi} s */\nimport { greet } from './util.js'\nexport function activate(s) { throw new Error('ran') }\n",
+      'util.js': 'export const greet = () => "hi" // see https://example.com\n'
+    })
+    expect(decide(['addon', 'check', 'good'])).toEqual({ code: 0, out: 'good: ok', err: '' })
   })
 
-  it('the plugin wrapper runs this CLI with the app-provided node', () => {
-    const wrapper = join(__dirname, '../../../resources/decision-protocol/bin/decide')
-    const env = { PATH: process.env.PATH!, DECISION_IDE_DB: join(dir, 'board.db'), CLAUDE_CODE_SESSION_ID: 'test-runner' }
-    const ok = spawnSync(wrapper, ['list'], { encoding: 'utf8', cwd: dir, env: { ...env, DECISION_IDE_CLI: CLI, DECISION_IDE_NODE: process.execPath } })
-    expect(ok.status).toBe(0)
-    const bare = spawnSync(wrapper, ['list'], { encoding: 'utf8', cwd: dir, env })
-    expect(bare.status).not.toBe(0)
-    expect(bare.stderr).toContain('DECISION_IDE_CLI is not set')
+  it('check: a bad manifest, a syntax error, an unknown permission and bad imports each give a line', () => {
+    addon('broken', { 'main.js': 'export function activate(s) { s.x( }\n' })
+    expect(decide(['addon', 'check', 'broken'])).toEqual({ code: 1, out: "main.js:1: SyntaxError: Unexpected token '}'", err: '' })
+    addon('perm', { 'main.js': 'export function activate() {}\n' }, { permissions: ['network'] })
+    expect(decide(['addon', 'check', 'perm'])).toEqual({ code: 1, out: 'addon.json: unknown permission network', err: '' })
+    addon('noentry', {}, { entry: 'gone.js' })
+    expect(decide(['addon', 'check', 'noentry'])).toEqual({ code: 1, out: 'addon.json: entry gone.js does not exist', err: '' })
+    addon('imports', { 'main.js': "import React from 'react'\nimport './missing'\nimport '../other/x.js'\nexport function activate() {}\n" })
+    expect(decide(['addon', 'check', 'imports']).out.split('\n')).toEqual([
+      'main.js: imports "react": an add-on can import only its own files (./name.js)',
+      'main.js: imports "./missing": no such file (give the full name, with .js)',
+      'main.js: imports "../other/x.js": it is outside the add-on folder'
+    ])
+    expect(decide(['addon', 'check', 'nothere'])).toMatchObject({ code: 1, out: `no add-on nothere in ${join(dir, 'addons')}` })
+    expect(decide(['addon', 'check'])).toMatchObject({ code: 2, err: 'signoff: signoff addon check <id> | list' })
+  })
+
+  // SIGNOFF-61: a code add-on waits until you allowed it in the app's macOS dialog; the CLI only reports that.
+  it('list: each add-on with its version and status; the examples folder is not one', () => {
+    expect(decide(['addon', 'list']).out).toBe(`no add-ons in ${join(dir, 'addons')}`)
+    addon('good', { 'main.js': 'export function activate() {}\n' })
+    addon('asks', { 'main.js': 'export function activate() {}\n' }, { permissions: ['files.read'] })
+    addon('bad', {}, { entry: 'gone.js' })
+    mkdirSync(join(dir, 'addons', 'examples', 'hello'), { recursive: true })
+    expect(decide(['addon', 'list'])).toEqual({ code: 0, err: '', out: [
+      'asks  v1.0.0  needs-approval (not allowed yet; adds permission files.read)',
+      'bad  not loaded: entry gone.js does not exist',
+      'good  v1.0.0  needs-approval (not allowed yet)'
+    ].join('\n') })
+  })
+})
+
+// SIGNOFF-59 step 6: signoff core status | build | log, on the private copy beside the store.
+describe('signoff core', () => {
+  beforeEach(() => developerTools(true))
+  it('status before the copy exists; build --no-wait leaves one request for the app; log once there is one', () => {
+    expect(decide(['core', 'status'])).toEqual({ code: 0, out: 'no private copy yet (it is made when Customize Signoff opens); source: https://github.com/harshdigi/signoff-ai', err: '' })
+    expect(decide(['core', 'log']).err).toBe('signoff: no build log yet (signoff core build)')
+    expect(decide(['core', 'build', '--no-wait'])).toEqual({ code: 0, out: 'build requested; the app builds it (it must be running)', err: '' })
+    const db = openStore(join(dir, 'board.db'))
+    const row = db.prepare("SELECT value FROM settings WHERE key = 'coreBuildRequest'").get() as { value: string }
+    db.close()
+    expect(JSON.parse(row.value).at).toBeGreaterThan(0)
+    mkdirSync(join(dir, 'core-builds'), { recursive: true })
+    writeFileSync(join(dir, 'core-builds/build.log'), 'a\nb\nc\n')
+    expect(decide(['core', 'log', '--lines', '2']).out).toBe('b\nc')
+    expect(decide(['core', 'nope']).code).toBe(2)
+  })
+
+  it('status of a copy: base, your commits, the request and the staged build', () => {
+    const core = join(dir, 'core')
+    mkdirSync(core)
+    const g = (...a: string[]): string => execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@t.invalid', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', ...a], { cwd: core, encoding: 'utf8' }).trim()
+    g('init', '-q', '-b', 'mine')
+    g('commit', '-q', '--allow-empty', '-m', 'base')
+    const base = g('rev-parse', 'HEAD')
+    g('commit', '-q', '--allow-empty', '-m', 'mine')
+    const db = openStore(join(dir, 'board.db'))
+    saveSettings(db, { coreSource: '/src/signoff' })
+    db.prepare("INSERT INTO settings (key, value) VALUES ('coreCopy', ?)").run(JSON.stringify({ base, baseVersion: '1.0.8', staged: { sha: 'abcdef1234567890', path: '/x', at: 1 } }))
+    db.close()
+    decide(['core', 'build', '--no-wait'])
+    const out = decide(['core', 'status']).out.split('\n')
+    expect(out.slice(0, 4)).toEqual([`copy: ${core} (branch mine, never pushed)`, 'source: /src/signoff', `based on: ${base} (app 1.0.8)`, 'your commits on mine: 1'])
+    expect(out[4]).toMatch(/^build requested at .*; waits for the app to take it$/)
+    expect(out[5]).toBe('staged: abcdef123456; the user restarts into it from Add-ons ("Restart to use your build")')
+  })
+
+  it('status shows why the copy is refused', () => {
+    const db = openStore(join(dir, 'board.db'))
+    db.prepare("INSERT INTO settings (key, value) VALUES ('coreCopy', ?)").run(JSON.stringify({ blocked: 'This app was built from uncommitted changes.' }))
+    db.close()
+    expect(decide(['core', 'status']).out.split('\n')).toEqual(['no private copy yet (it is made when Customize Signoff opens); source: https://github.com/harshdigi/signoff-ai', 'refused: This app was built from uncommitted changes.'])
+  })
+})
+
+// SIGNOFF-60: the user signs off, so a session does not answer its own decisions.
+describe('a session does not answer its own decisions', () => {
+  // The environment of a command run inside a session the app started (main/protocol.ts, main/chat.ts).
+  const inApp = { DECISION_IDE_APP: '1', DECISION_IDE_SESSION: 's1', CLAUDE_CODE_SESSION_ID: 's1' }
+  const no = (id: string, why: string): string => `signoff: a session cannot answer its own decision ${id}: ${why}.`
+  // An ordinary question: the session is told how to note what the chat decided. Anything else waits for the user.
+  const noted = (id: string, why: string): string => {
+    const [ticket, number] = id.split('/')
+    return `${no(id, why)} If the user settled it in the chat, note that on its card: signoff reply --ticket ${ticket} --id ${number} --text "Settled in the chat: <what was decided>". Then tell the user to confirm it on the card, and keep working from what they said.`
+  }
+  const waits = (id: string, why: string): string => `${no(id, why)} Wait for the user to answer it on its card.`
+  const status = (id: string): string => {
+    const db = openStore(join(dir, 'board.db'))
+    const r = db.prepare('SELECT status FROM decisions WHERE id = ?').get(id) as { status: string }
+    db.close()
+    return r.status
+  }
+  const fullAuto = (mode: string): void => {
+    const db = openStore(join(dir, 'board.db'))
+    setAutonomy(db, 's1', { mode: 'full' })
+    db.prepare('UPDATE sessions SET mode = ? WHERE id = ?').run(mode, 's1')
+    db.close()
+  }
+
+  it('answer and settle are refused inside a session; from your own terminal answer works once, after you confirm it in the app', async () => {
+    decide([...S, 'post', '--ticket', 'ABC-1', '--id', 'D1', '--question', 'Which limit?'])
+    const why = "it was posted without an autonomy item (--item), so it is the user's to answer"
+    expect(decide(['answer', '--ticket', 'ABC-1', '--id', 'D1', '--text', 'yes'], inApp)).toEqual({ code: 1, out: '', err: noted('ABC-1/D1', why) })
+    expect(decide([...S, 'settle', '--ticket', 'ABC-1', '--id', 'D1', '--text', '5k', '--done'], inApp)).toEqual({ code: 1, out: '', err: noted('ABC-1/D1', why) })
+    // Any command Claude Code runs carries CLAUDECODE, also in a session started in your own terminal.
+    expect(decide(['answer', '--ticket', 'ABC-1', '--id', 'D1', '--text', 'yes'], { CLAUDECODE: '1', CLAUDE_CODE_SESSION_ID: 's1' }).err).toBe(noted('ABC-1/D1', why))
+    // Naming another session does not help: the session is the one the command runs in.
+    expect(decide(['--session', 'other', 'settle', '--ticket', 'ABC-1', '--id', 'D1', '--text', '5k'], { CLAUDECODE: '1', CLAUDE_CODE_SESSION_ID: 'ghost' }).err).toBe(waits('ABC-1/D1', 'this session is not on the board'))
+    expect(status('ABC-1/D1')).toBe('open')
+    // The note the refusal asks for goes on the card, and the user's own terminal still answers.
+    expect(decide([...S, 'reply', '--ticket', 'ABC-1', '--id', 'D1', '--text', 'Settled in the chat: 5k per day'], inApp)).toMatchObject({ code: 0, out: 'ok' })
+    expect(status('ABC-1/D1')).toBe('open')
+    // SIGNOFF-61: only the app records an answer of yours. Closed: nothing is recorded.
+    expect(decide(['answer', '--ticket', 'ABC-1', '--id', 'D1', '--text', '5k'])).toEqual({ code: 1, out: '', err: 'signoff: Signoff AI is not running, and only the app can record your answer. Open it, then answer on the card or run this again.' })
+    expect(status('ABC-1/D1')).toBe('open')
+    // Running: it asks you in a dialog. Cancel records nothing; confirm records and signs it.
+    const a = await running()
+    a.confirm.say = false
+    expect(await decideAsync(['answer', '--ticket', 'ABC-1', '--id', 'D1', '--text', '5k'])).toEqual({ code: 1, out: '', err: 'signoff: ABC-1/D1 was not answered: it was not confirmed in Signoff AI' })
+    expect(status('ABC-1/D1')).toBe('open')
+    a.confirm.say = true
+    expect(await decideAsync(['answer', '--ticket', 'ABC-1', '--id', 'D1', '--text', '5k'])).toMatchObject({ code: 0, out: 'ok' })
+    expect(a.confirm.asked).toEqual([{ id: 'ABC-1/D1', text: '5k' }, { id: 'ABC-1/D1', text: '5k' }])
+    const db = openStore(join(dir, 'board.db'))
+    expect([a.signer.who(db, 'decision', 'ABC-1/D1'), db.prepare("SELECT origin FROM signatures WHERE ref = 'ABC-1/D1'").get()]).toEqual(['user', { origin: 'dialog' }])
+    db.close()
+    expect(await decideAsync(['answer', '--ticket', 'ABC-1', '--id', 'D1', '--text', '6k'])).toEqual({ code: 1, out: '', err: 'signoff: ABC-1/D1 is answered, not open' })
+  })
+
+  it('a decision whose kind is handed to Claude can still be settled by the session, while Claude Code is in Auto', () => {
+    decide([...S, 'register', '--ticket', 'ABC-2'])
+    fullAuto('default')
+    // Posted while autonomy is paused (Manual), so it waits.
+    expect(decide([...S, 'post', '--ticket', 'ABC-2', '--id', 'D1', '--question', 'Helper name?', '--item', 'impl.details', '--recommend', 'build_quote']).out).toBe('ABC-2/D1\nwaits for the user: Claude Code is in default mode, not Auto: autonomy is paused')
+    expect(decide([...S, 'settle', '--ticket', 'ABC-2', '--id', 'D1', '--text', 'build_quote'], inApp).err).toBe(noted('ABC-2/D1', 'Claude Code is in default mode, not Auto: autonomy is paused'))
+    fullAuto('auto')
+    expect(decide([...S, 'settle', '--ticket', 'ABC-2', '--id', 'D1', '--text', 'build_quote', '--done'], inApp)).toEqual({ code: 0, out: 'ok', err: '' })
+    expect(status('ABC-2/D1')).toBe('applied')
+  })
+
+  it('a plan, an approval, a terminal action and an always-ask item are never answered by a session, whatever its autonomy', () => {
+    decide([...S, 'register', '--ticket', 'ABC-3'])
+    fullAuto('auto')
+    writeFileSync(join(dir, 'plan.md'), '1. Add the column\n2. Backfill\n')
+    expect(decide([...S, 'plan', '--ticket', 'ABC-3', '--id', 'D1', '--file', 'plan.md'], inApp).out).toBe('ABC-3/D1')
+    for (const cmd of [['answer', '--ticket', 'ABC-3', '--id', 'D1', '--text', 'Approve'], [...S, 'settle', '--ticket', 'ABC-3', '--id', 'D1', '--text', 'Approve']])
+      expect(decide(cmd, inApp)).toEqual({ code: 1, out: '', err: waits('ABC-3/D1', 'only the user approves a plan') })
+    decide([...S, 'post', '--ticket', 'ABC-3', '--id', 'D2', '--question', 'Push?', '--action', 'terminal', '--command', 'git push'], inApp)
+    expect(decide([...S, 'settle', '--ticket', 'ABC-3', '--id', 'D2', '--text', 'Done'], inApp).err).toBe(waits('ABC-3/D2', 'only the user runs a terminal action'))
+    // An approval the session did not get from its autonomy when it posted (an always-ask item never is).
+    decide([...S, 'post', '--ticket', 'ABC-3', '--id', 'D3', '--question', 'Merge the pull request?', '--action', 'consent', '--item', 'lock.merge'], inApp)
+    expect(decide([...S, 'settle', '--ticket', 'ABC-3', '--id', 'D3', '--text', 'Approve'], inApp).err).toBe(waits('ABC-3/D3', 'only the user approves or declines an action'))
+    decide([...S, 'post', '--ticket', 'ABC-3', '--id', 'D4', '--question', 'Delete the old table?', '--item', 'lock.delete'], inApp)
+    expect(decide([...S, 'settle', '--ticket', 'ABC-3', '--id', 'D4', '--text', 'Yes'], inApp).err).toBe(waits('ABC-3/D4', 'lock.delete always asks'))
+    // SIGNOFF-61, from your own terminal: settle records "decided in the chat", which never counts for these.
+    for (const n of ['D1', 'D2', 'D3', 'D4'])
+      expect(decide([...S, 'settle', '--ticket', 'ABC-3', '--id', n, '--text', 'Approve']).err).toBe(`signoff: ABC-3/${n} is only the user's to answer: answer it on its card, or run signoff answer (Signoff AI asks you to confirm it)`)
+    expect(['D1', 'D2', 'D3', 'D4'].map((n) => status(`ABC-3/${n}`))).toEqual(['open', 'open', 'open', 'open'])
+  })
+
+  it('the Stop hook tells the session exactly what to run for a question settled in the chat', () => {
+    decide([...S, 'post', '--ticket', 'ABC-4', '--id', 'D1', '--question', 'Which limit?'])
+    const db = openStore(join(dir, 'board.db'))
+    db.prepare("UPDATE decisions SET created_at = '2026-10-14T09:00:00Z' WHERE id = 'ABC-4/D1'").run()
+    db.close()
+    const t = join(dir, 'chat.jsonl')
+    writeFileSync(t, JSON.stringify({ type: 'user', timestamp: '2026-10-14T10:00:00Z', message: { content: 'just use 5k, skip the card' } }) + '\n')
+    const reason = JSON.parse(decide(['hook', 'stop'], inApp, JSON.stringify({ session_id: 's1', transcript_path: t })).out).reason as string
+    const command = /signoff reply --ticket ABC-4 --id D1 --text "Settled in the chat: <what was decided>"/.exec(reason)
+    expect(command).not.toBeNull()
+    // The command it names works inside the session and leaves the card open.
+    expect(decide([...S, 'reply', '--ticket', 'ABC-4', '--id', 'D1', '--text', 'Settled in the chat: 5k per day'], inApp)).toMatchObject({ code: 0, out: 'ok' })
+    expect(status('ABC-4/D1')).toBe('open')
   })
 })

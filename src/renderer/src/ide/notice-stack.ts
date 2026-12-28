@@ -16,9 +16,21 @@ export type NoticeStack = { shown: ShownNotice[]; told: ReadonlySet<string>; pau
 
 export const EMPTY_STACK: NoticeStack = { shown: [], told: new Set(), paused: false }
 
+// What a notice is about, for its icon and colour (the words are the notice's own line):
+// - stuck: a session that crashed or looks stuck;
+// - done: a session that finished;
+// - needs-you: everything else, which waits on you (a question, a change, a permission, a waiting session).
+// Read from the key main builds (activity-notify.ts): "stuck:<session>:<time>", "decision:<id>", …
+export type NoticeKind = 'needs-you' | 'stuck' | 'done'
+export function noticeKind(key: string): NoticeKind {
+  const head = key.slice(0, key.indexOf(':'))
+  return head === 'stuck' || head === 'crashed' ? 'stuck' : head === 'done' ? 'done' : 'needs-you'
+}
+
 export function pushNotice(s: NoticeStack, notice: Notice, now: number): NoticeStack {
   if (s.told.has(notice.key)) return s
-  const entry: ShownNotice = { notice, hideAt: s.paused ? null : now + NOTICE_SHOW_MS, left: NOTICE_SHOW_MS }
+  // stays: no clock at all (hideAt stays null through hover and after it).
+  const entry: ShownNotice = { notice, hideAt: s.paused || notice.stays ? null : now + NOTICE_SHOW_MS, left: NOTICE_SHOW_MS }
   return { ...s, shown: [...s.shown, entry].slice(-MAX_NOTICES), told: new Set([...s.told, notice.key].slice(-MAX_TOLD_KEYS)) }
 }
 
@@ -35,7 +47,7 @@ export function pauseNotices(s: NoticeStack, now: number): NoticeStack {
 
 export function resumeNotices(s: NoticeStack, now: number): NoticeStack {
   if (!s.paused) return s
-  return { ...s, paused: false, shown: s.shown.map((e) => ({ ...e, hideAt: now + e.left })) }
+  return { ...s, paused: false, shown: s.shown.map((e) => ({ ...e, hideAt: e.notice.stays ? null : now + e.left })) }
 }
 
 export function dropExpired(s: NoticeStack, now: number): NoticeStack {

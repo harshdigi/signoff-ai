@@ -138,30 +138,71 @@ function chatLinesIn(buf: Buffer, offset: number): AtLine[] {
 }
 
 // Incremental read: only bytes after `offset`, and only complete lines (a line being written stays for next time).
-export function readNew(path: string, offset: number): { lines: Raw[]; offset: number } {
-  if (!existsSync(path)) return { lines: [], offset }
+// - Read READ_STEP_BYTES at a time (SIGNOFF-60): one string for a whole 259 MB transcript blocked the app for half a
+//   second, and past about 512 MB it could not be made at all.
+export const READ_STEP_BYTES = 16 * 1024 * 1024
+type Step = { lines: Raw[]; offset: number; more: boolean } // more: complete lines may follow offset
+
+function readStep(path: string, offset: number, stepBytes: number): Step {
+  if (!existsSync(path)) return { lines: [], offset, more: false }
   const fd = openSync(path, 'r')
   try {
     const size = fstatSync(fd).size
     if (size < offset) offset = 0 // the file was replaced: read it again from the start
-    if (size === offset) return { lines: [], offset }
-    const buf = Buffer.alloc(size - offset)
-    readSync(fd, buf, 0, buf.length, offset)
-    const text = buf.toString('utf8')
-    const end = text.lastIndexOf('\n')
-    if (end < 0) return { lines: [], offset }
-    const lines: Raw[] = []
-    for (const l of text.slice(0, end).split('\n')) {
-      try {
-        if (l.trim()) lines.push(JSON.parse(l))
-      } catch {
-        // a line Claude Code wrote in a format we do not read: skip it
-      }
+    // A line longer than one step: the read grows until it holds the line's end, or the file's.
+    for (let want = stepBytes; offset < size; want *= 2) {
+      const buf = Buffer.alloc(Math.min(want, size - offset))
+      readSync(fd, buf, 0, buf.length, offset)
+      const toEnd = offset + buf.length >= size
+      const end = buf.lastIndexOf(0x0a)
+      if (end < 0 && !toEnd) continue
+      if (end < 0) break
+      return { lines: parsedLines(buf.subarray(0, end)), offset: offset + end + 1, more: !toEnd }
     }
-    return { lines, offset: offset + Buffer.byteLength(text.slice(0, end + 1)) }
+    return { lines: [], offset, more: false }
   } finally {
     closeSync(fd)
   }
+}
+
+function parsedLines(buf: Buffer): Raw[] {
+  const lines: Raw[] = []
+  for (let from = 0; from < buf.length; ) {
+    const nl = buf.indexOf(0x0a, from)
+    const to = nl < 0 ? buf.length : nl
+    const text = buf.toString('utf8', from, to)
+    try {
+      if (text.trim()) lines.push(JSON.parse(text))
+    } catch {
+      // a line Claude Code wrote in a format we do not read: skip it
+    }
+    from = to + 1
+  }
+  return lines
+}
+
+export function readNew(path: string, offset: number, stepBytes = READ_STEP_BYTES): { lines: Raw[]; offset: number } {
+  const lines: Raw[] = []
+  for (let more = true; more; ) {
+    const step = readStep(path, offset, stepBytes)
+    for (const l of step.lines) lines.push(l)
+    offset = step.offset
+    more = step.more
+  }
+  return { lines, offset }
+}
+
+// Takes a kept read forward to the end of the file, one step at a time.
+// - Each step starts where the kept read stands, so a read in turns and a plain one may run on the same file.
+function readOn(path: string, kept: { offset: number }, take: (lines: Raw[]) => void, stepBytes: number): boolean {
+  const step = readStep(path, kept.offset, stepBytes)
+  take(step.lines)
+  kept.offset = step.offset
+  return step.more
+}
+// The same, letting the app go on between steps: for reads nobody waits on within a frame (Agents tab, points, Files changed).
+async function readOnInTurns(path: string, kept: { offset: number }, take: (lines: Raw[]) => void, stepBytes: number): Promise<void> {
+  while (readOn(path, kept, take, stepBytes)) await new Promise((r) => setImmediate(r))
 }
 
 // Where the transcript is: the path the SessionStart hook recorded, else <id>.jsonl in Claude Code's project folders.
@@ -223,17 +264,23 @@ const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit'])
 export const KEEP_CHATS = 2
 type Kept = { offset: number; lines: ChatLine[] }
 const chats = new BoundedMap<string, Kept>(KEEP_CHATS)
-export function chatLinesOf(path: string): ChatLine[] {
+function keptChat(path: string): { kept: Kept; take: (lines: Raw[]) => void } {
   let c = chats.get(path)
   const size = existsSync(path) ? statSync(path).size : 0
   if (!c || size < c.offset) c = { offset: 0, lines: [] } // new, or replaced: read from the start
-  if (size !== c.offset) {
-    const r = readNew(path, c.offset)
-    for (const l of toChatLines(r.lines, c.lines.length)) if ('at' in l) c.lines.push(l)
-    c.offset = r.offset
-  }
   chats.set(path, c) // set again: now the newest
-  return c.lines
+  const kept = c
+  return { kept, take: (lines) => { for (const l of toChatLines(lines, kept.lines.length)) if ('at' in l) kept.lines.push(l) } }
+}
+export function chatLinesOf(path: string, stepBytes = READ_STEP_BYTES): ChatLine[] {
+  const { kept, take } = keptChat(path)
+  while (readOn(path, kept, take, stepBytes)) { /* to the end */ }
+  return kept.lines
+}
+export async function loadChatLines(path: string, stepBytes = READ_STEP_BYTES): Promise<ChatLine[]> {
+  const { kept, take } = keptChat(path)
+  await readOnInTurns(path, kept, take, stepBytes)
+  return kept.lines
 }
 
 // What Files changed needs from a transcript, kept per file and read on from where the last read stopped. Transcripts
@@ -243,25 +290,35 @@ export function chatLinesOf(path: string): ChatLine[] {
 export const KEEP_TRANSCRIPT_FACTS = 50
 type Facts = { offset: number; edited: Set<string>; dirs: Set<string>; since: string | null }
 const facts = new BoundedMap<string, Facts>(KEEP_TRANSCRIPT_FACTS)
-function factsOf(path: string): Facts {
+function keptFacts(path: string): { kept: Facts; take: (lines: Raw[]) => void } {
   let f = facts.get(path)
   const size = existsSync(path) ? statSync(path).size : 0
   if (!f || size < f.offset) f = { offset: 0, edited: new Set(), dirs: new Set(), since: null } // new, or replaced: read from the start
-  const r = readNew(path, f.offset)
-  for (const e of r.lines) {
-    if (e.timestamp && (!f.since || e.timestamp < f.since)) f.since = e.timestamp
-    if (e.type !== 'assistant' || !Array.isArray(e.message?.content)) continue
-    for (const b of e.message!.content as { type: string; name?: string; input?: { file_path?: string; notebook_path?: string; command?: string } }[]) {
-      if (b.type !== 'tool_use' || !b.name) continue
-      const file = EDIT_TOOLS.has(b.name) ? b.input?.file_path ?? b.input?.notebook_path : undefined
-      if (file) f.edited.add(file)
-      const cmd = b.name === 'Bash' ? b.input?.command : undefined
-      if (cmd) for (const d of writtenDirs(cmd, '~')) f.dirs.add(d)
-    }
-  }
-  f.offset = r.offset
   facts.set(path, f)
-  return f
+  const kept = f
+  return { kept, take: (lines) => {
+    for (const e of lines) {
+      if (e.timestamp && (!kept.since || e.timestamp < kept.since)) kept.since = e.timestamp
+      if (e.type !== 'assistant' || !Array.isArray(e.message?.content)) continue
+      for (const b of e.message!.content as { type: string; name?: string; input?: { file_path?: string; notebook_path?: string; command?: string } }[]) {
+        if (b.type !== 'tool_use' || !b.name) continue
+        const file = EDIT_TOOLS.has(b.name) ? b.input?.file_path ?? b.input?.notebook_path : undefined
+        if (file) kept.edited.add(file)
+        const cmd = b.name === 'Bash' ? b.input?.command : undefined
+        if (cmd) for (const d of writtenDirs(cmd, '~')) kept.dirs.add(d)
+      }
+    }
+  } }
+}
+function factsOf(path: string): Facts {
+  const { kept, take } = keptFacts(path)
+  while (readOn(path, kept, take, READ_STEP_BYTES)) { /* to the end */ }
+  return kept
+}
+// Reads the facts up to the file's end in turns; editedFiles, sessionSince and shellDirs then answer from what is kept.
+export async function loadTranscriptFacts(path: string, stepBytes = READ_STEP_BYTES): Promise<void> {
+  const { kept, take } = keptFacts(path)
+  await readOnInTurns(path, kept, take, stepBytes)
 }
 
 export const editedFiles = (path: string): string[] => [...factsOf(path).edited]

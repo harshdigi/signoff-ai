@@ -8,7 +8,8 @@ import { SOCKET } from './tmux'
 // Terminal integration (IDE/D19): Claude sessions you start in your own terminal follow the decision protocol too.
 // - Opt-in from Settings, like VS Code's "Install 'code' command in PATH". The change is shown before it is made.
 // - Adds two global hooks to ~/.claude/settings.json and a `signoff` launcher in ~/.local/bin (plus `decide`, its old
-//   name, which the hooks call).
+//   name, which the hooks call). The launcher runs the app's signoff client, which talks to the running app; with the
+//   app closed the hooks do nothing and the session runs as plain Claude Code.
 // - Replaces the prototype board's hooks (decision-board/hooks/*.sh), if present. Other hooks are not touched.
 // - No permission hook: in your own terminal it would hold Claude Code's prompt until you answered in the app.
 // - Wraps `claude` in your shell (~/.zshrc or ~/.bashrc) so it runs in the app's tmux: one session, usable from both.
@@ -19,7 +20,8 @@ type Entry = { matcher?: string; hooks: Hook[] }
 type Settings = { hooks?: Record<string, Entry[]> } & Record<string, unknown>
 type Removed = { event: string; hook: Hook }
 type State = { launcher: string; removed: Removed[]; backup: string; at: string; shellFile?: string | null }
-export type App = { node: string; cli: string; resources: string; db: string; shell: string }
+// client: the signoff command of this app (paths.ts cliClient), a small client of the running app.
+export type App = { client: string; resources: string; db: string; shell: string }
 export type Plan = {
   on: boolean; settingsPath: string; launcher: string; before: string; after: string; removed: string[]; added: string[]; prototypeBoard: string | null
   shellFile: string | null; shellBlock: string
@@ -108,7 +110,7 @@ export function enableIntegration(home: string, stateFile: string, app: App): Pl
   mkdirSync(dirname(p.launcher), { recursive: true })
   writeFileSync(p.launcher, [
     '#!/bin/sh', MARKER, '# Lets Claude sessions in your own terminal use the decision board. Undo in the app\'s Settings removes it.',
-    `DECISION_IDE_DB=${q(app.db)} DECISION_IDE_RESOURCES=${q(app.resources)} ELECTRON_RUN_AS_NODE=1 exec ${q(app.node)} ${q(app.cli)} "$@"`, ''
+    `DECISION_IDE_DB=${q(app.db)} exec ${q(app.client)} "$@"`, ''
   ].join('\n'))
   chmodSync(p.launcher, 0o755)
   // signoff: the same launcher under the current name. A `signoff` that is not ours (another tool) is left alone.
@@ -133,13 +135,14 @@ export function enableIntegration(home: string, stateFile: string, app: App): Pl
 // The app moved (renamed or reinstalled elsewhere) while Terminal integration was on: the launcher and the shell
 // wrapper still point into the old app. Rewrite them for this app. Only when it is on, our launcher is still there,
 // and it names another app; a launcher you removed stays removed.
+// Also a launcher from before SIGNOFF-61, which ran the app's binary as Node: that no longer works, so it is rewritten.
 export function repairIntegration(home: string, stateFile: string, app: App): boolean {
   const p = paths(home)
   if (!readState(stateFile) || !existsSync(p.launcher)) return false
   const text = readFileSync(p.launcher, 'utf8')
   // Also when the signoff launcher (added after the rename) is still missing.
   const aliasMissing = !existsSync(p.alias)
-  if (!text.includes(MARKER) || (text.includes(app.resources) && !aliasMissing)) return false
+  if (!text.includes(MARKER) || (text.includes(`exec ${q(app.client)} `) && !aliasMissing)) return false
   enableIntegration(home, stateFile, app)
   return true
 }

@@ -7,7 +7,8 @@
     "src/preload/*.d.ts",
     "src/shared/search-score.ts",
     "src/shared/plain-words.ts",
-    "src/shared/need-notice.ts"
+    "src/shared/need-notice.ts",
+    "src/shared/addon-api.ts"
   ],
   "compilerOptions": {
     "composite": true,

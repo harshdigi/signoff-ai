@@ -7,23 +7,35 @@ import TerminalView from '../components/TerminalView'
 import { useState } from 'react'
 import { act } from './useBoard'
 import { usePlainWords } from '../ide/plain-words'
+import { EmptyState } from '../ide/EmptyState'
+import { decisionStamp, reviewStamp } from './sign-off'
+import { useLingering } from './use-lingering'
 
 const closed = (b: BoardState, sid: string | null): boolean => !!sid && b.sessions.find((s) => s.id === sid)?.state === 'done'
 const newestFirst = (x: Decision, y: Decision): number => (y.answered_at || y.withdrawn_at || y.created_at).localeCompare(x.answered_at || x.withdrawn_at || x.created_at)
+
+// A history row's card is built when the row is first opened, not for every closed row (hundreds in a long
+// session). Once opened it stays, so text typed in it survives closing the row.
+function useOpenedOnce(): { opened: boolean; onToggle: (e: React.SyntheticEvent<HTMLDetailsElement>) => void } {
+  const [opened, setOpened] = useState(false)
+  return { opened, onToggle: (e) => { if (e.currentTarget.open) setOpened(true) } }
+}
 
 // One line per settled decision; click to expand the full card.
 function DecisionRow({ d, b, refresh }: { d: Decision; b: BoardState; refresh: () => void }): React.JSX.Element {
   const result = d.status === 'withdrawn' ? `withdrawn: ${d.withdrawn_reason ?? ''}` : d.answer ?? ''
   const plainWords = usePlainWords()
+  const { opened, onToggle } = useOpenedOnce()
   return (
-    <details className="crow">
+    // A link to this decision (board/Refs.tsx) lands on the row: its card may not exist yet.
+    <details className="crow" onToggle={onToggle} data-decision={d.id}>
       <summary>
         <span className="id">{plainWords ? <>{plainWords.decision} <span className="plain-id">{d.id}</span></> : d.id}</span><span className={'pill ' + d.status}>{d.status}</span>
         {d.level !== 'ask' && <span className={'pill level-' + d.level}>{plainWords ? plainWords.level[d.level] : d.level === 'inform' ? 'Claude' : 'auto'}</span>}
         <span className="crow-q">{d.question}</span><span className="crow-a">{result}</span>
         <span className="meta">{time(d.answered_at || d.withdrawn_at || d.created_at)}</span>
       </summary>
-      <DecisionCard d={d} b={b} refresh={refresh} startOpen />
+      {opened && <DecisionCard d={d} b={b} refresh={refresh} startOpen />}
     </details>
   )
 }
@@ -31,14 +43,15 @@ function DecisionRow({ d, b, refresh }: { d: Decision; b: BoardState; refresh: (
 function ReviewRow({ r, b, refresh }: { r: Review; b: BoardState; refresh: () => void }): React.JSX.Element {
   const done = r.changes.filter((c) => c.verdict !== 'pending').length
   const plainWords = usePlainWords()
+  const { opened, onToggle } = useOpenedOnce()
   return (
-    <details className="crow">
+    <details className="crow" onToggle={onToggle}>
       <summary>
         <span className="id">{plainWords ? <>{plainWords.review} <span className="plain-id">{r.id}</span></> : r.id}</span><span className={'pill ' + r.status}>{r.status.replace('_', ' ')}</span>
         <span className="crow-q">{r.title}</span><span className="crow-a">{done} of {r.changes.length} files reviewed</span>
         <span className="meta">{time(r.submitted_at || r.created_at)}</span>
       </summary>
-      <ReviewCard r={r} b={b} refresh={refresh} />
+      {opened && <ReviewCard r={r} b={b} refresh={refresh} />}
     </details>
   )
 }
@@ -46,9 +59,13 @@ function ReviewRow({ r, b, refresh }: { r: Review; b: BoardState; refresh: () =>
 export function General({ b, refresh, open }: { b: BoardState; refresh: () => void; open: (sid: string) => void }): React.JSX.Element {
   // A closed session's open items are no longer waited on: General drops them, its own tab keeps them.
   const live = b.decisions.filter((d) => d.status === 'open' && !closed(b, d.session))
-  const reviews = b.reviews.filter((r) => r.status === 'open' && !closed(b, r.session))
-  const actions = live.filter((d) => d.action)
-  const asks = live.filter((d) => !d.action && onYou(d))
+  const openReviews = b.reviews.filter((r) => r.status === 'open' && !closed(b, r.session))
+  // A card signed here stays a moment, stamped, before it moves to History (sign-off.ts LINGER_MS).
+  const justLeft = useLingering([...live.map((d) => d.id), ...openReviews.map((r) => r.id)])
+  const signedNow = (d: Decision): boolean => justLeft.includes(d.id) && !!decisionStamp(d)
+  const reviews = b.reviews.filter((r) => openReviews.includes(r) || (justLeft.includes(r.id) && !!reviewStamp(r)))
+  const actions = b.decisions.filter((d) => d.action && (live.includes(d) || signedNow(d)))
+  const asks = b.decisions.filter((d) => !d.action && ((live.includes(d) && onYou(d)) || signedNow(d)))
   const product = live.filter(forProduct)
   const later = live.filter(forLater)
   const history = b.decisions.filter((d) => d.status !== 'open').sort(newestFirst)
@@ -58,7 +75,7 @@ export function General({ b, refresh, open }: { b: BoardState; refresh: () => vo
       <h2>Waiting on you ({asks.length + reviews.length})</h2>
       {reviews.map((r) => <ReviewCard key={r.id} r={r} b={b} refresh={refresh} />)}
       {asks.map((d) => <DecisionCard key={d.id} d={d} b={b} refresh={refresh} />)}
-      {!asks.length && !reviews.length && <p className="empty">Nothing waiting on you.</p>}
+      {!asks.length && !reviews.length && <EmptyState art="signed" title="Nothing needs your sign-off" mark="sign-off">Claude flags you here when it needs a choice, a review or a permission.</EmptyState>}
       {product.length > 0 && <ProductList list={product} b={b} refresh={refresh} />}
       {later.length > 0 && <><h2>Later ({later.length})</h2>{later.map((d) => <DecisionCard key={d.id} d={d} b={b} refresh={refresh} />)}</>}
       <h2>Sessions</h2>
@@ -97,17 +114,23 @@ type SessionTab = 'waiting' | 'decisions' | 'reviews'
 export function SessionView({ s, b, refresh, terminal }: { s: Session; b: BoardState; refresh: () => void; terminal: string | null }): React.JSX.Element {
   const [err, setErr] = useState<string | null>(null)
   const mine = b.decisions.filter((d) => d.session === s.id)
-  const open = mine.filter((d) => d.status === 'open')
+  const stillOpen = mine.filter((d) => d.status === 'open')
   const settled = mine.filter((d) => d.status !== 'open').sort(newestFirst)
   const reviews = b.reviews.filter((r) => r.session === s.id)
-  const openReviews = reviews.filter((r) => r.status === 'open')
+  const reviewsOpen = reviews.filter((r) => r.status === 'open')
+  // A card signed in the Waiting tab stays a moment, stamped (sign-off.ts LINGER_MS). Counts stay those still open.
+  const justLeft = useLingering([...stillOpen.map((d) => d.id), ...reviewsOpen.map((r) => r.id)])
+  const open = mine.filter((d) => d.status === 'open' || (justLeft.includes(d.id) && !!decisionStamp(d)))
+  const openReviews = reviews.filter((r) => r.status === 'open' || (justLeft.includes(r.id) && !!reviewStamp(r)))
   const sameTicket = s.ticket ? b.decisions.filter((d) => d.ticket === s.ticket && d.session !== s.id && d.status === 'open') : []
-  const blocking = open.filter(onYou).length + openReviews.length
+  const blocking = stillOpen.filter(onYou).length + reviewsOpen.length
+  const lingering = open.length + openReviews.length > stillOpen.length + reviewsOpen.length
   const [picked, setTab] = useState<SessionTab | null>(null)
   const [who, setWho] = useState<'all' | 'ask' | 'claude'>('all')
   const shown = settled.filter((d) => who === 'all' || (who === 'ask' ? d.level === 'ask' : d.level !== 'ask'))
   // Default: what needs you first; the Waiting tab disappears when nothing does.
-  const tab: SessionTab = picked === 'waiting' && !blocking ? 'decisions' : picked ?? (blocking ? 'waiting' : 'decisions')
+  const waitingShown = blocking > 0 || lingering // the Waiting tab stays while its last signed card is still shown
+  const tab: SessionTab = picked === 'waiting' && !waitingShown ? 'decisions' : picked ?? (waitingShown ? 'waiting' : 'decisions')
   // An embedded session takes the command as typed input + Enter, as if the user typed `! <command>` themselves.
   const runInTerminal = terminal
     ? async (d: Decision): Promise<void> => {
@@ -117,7 +140,7 @@ export function SessionView({ s, b, refresh, terminal }: { s: Session; b: BoardS
       }
     : undefined
   const tabs: [SessionTab, string, number][] = [
-    ...(blocking ? [['waiting', 'Waiting on you', blocking] as [SessionTab, string, number]] : []),
+    ...(waitingShown ? [['waiting', 'Waiting on you', blocking] as [SessionTab, string, number]] : []),
     ['decisions', 'Decisions', settled.length], ['reviews', 'Reviews', reviews.length]
   ]
   return (
@@ -151,7 +174,7 @@ export function SessionView({ s, b, refresh, terminal }: { s: Session; b: BoardS
             {shown.length ? shown.map((d) => <DecisionRow key={d.id} d={d} b={b} refresh={refresh} />) : <p className="empty">Nothing here yet.</p>}
           </>
         )}
-        {tab === 'reviews' && (reviews.length ? [...openReviews, ...reviews.filter((r) => r.status !== 'open').reverse()].map((r) => <ReviewRow key={r.id} r={r} b={b} refresh={refresh} />) : <p className="empty">No reviews yet.</p>)}
+        {tab === 'reviews' && (reviews.length ? [...reviewsOpen, ...reviews.filter((r) => r.status !== 'open').reverse()].map((r) => <ReviewRow key={r.id} r={r} b={b} refresh={refresh} />) : <p className="empty">No reviews yet.</p>)}
         {sameTicket.length > 0 && (
           <details className="also">
             <summary>Also open on {s.ticket} in other sessions ({sameTicket.length})</summary>

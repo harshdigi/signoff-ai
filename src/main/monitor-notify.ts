@@ -1,7 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import type { Store } from './store'
-import { addEvent, getSetup, raisedKey, type Monitor, type Recipient } from '../shared/monitors'
+import { addEvent, getMonitor, getSetup, raisedKey, type Monitor, type Recipient } from '../shared/monitors'
 import { recordRequest, requestsOf } from '../shared/review-requests'
 import type { Setup } from './monitor-setup'
 import { headlessArgs } from './headless'
@@ -145,10 +145,14 @@ export async function checkApprovals(db: Store, m: Monitor, run: (args: string[]
 }
 
 // Sends the review request and records each result on the monitor's timeline.
-export async function sendReviewRequest(db: Store, m: Monitor, deps: {
+// - Only for a watch whose box is ticked now (notify, read again from the board: it can be unticked on the card while
+//   CI runs). Not ticked: nothing runs and nothing is posted (SIGNOFF-61, security review M6).
+export async function sendReviewRequest(db: Store, stale: Monitor, deps: {
   pr: (repo: string, pr: number) => Promise<Pr>
   run: (args: string[]) => Promise<{ code: number; out: string }>
 }): Promise<Sent[]> {
+  const m = getMonitor(db, stale.id)
+  if (!m.notify) return []
   const n = m.pr
   if (n === null) return [] // a change watch has no pull request
   const planned = plan(db, m)

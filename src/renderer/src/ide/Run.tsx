@@ -5,6 +5,7 @@ import { errText, type Task } from './types'
 import { useAsk } from './useAsk'
 import AskStatus from './AskStatus'
 import { Icon } from './icons'
+import { ConfirmAct } from '../components/ConfirmAct'
 
 // Run (left bar): what each repo in the folder can run, one folded group per repo (▶ on the header starts its app),
 // each command tagged Launch / Console / Test / Data / Other.
@@ -53,7 +54,7 @@ export default function RunView({ tasks, trusted, run, ask, reload, session, ope
                 <button className="row-act run-go" disabled={!trusted} onClick={() => run(t)} title={trusted ? `Run: ${t.command}` : 'Trust the folder first'}>▶</button>
                 <span className="name">{t.label}</span>
                 <span className="dir">{GROUPS[order(t)]?.[1]}</span>
-                {t.source === 'custom' && <button className="row-act" title="Remove this command" onClick={() => remove(t)}>×</button>}
+                {t.source === 'custom' && <ConfirmAct label="×" title="Remove this command" ask="Remove this command?" yes="Remove" no="Keep" className="row-act" run={() => remove(t)} />}
               </div>
             ))}
           </details>

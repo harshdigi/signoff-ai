@@ -5,6 +5,7 @@ import { errText, type CatalogItem, type Role, type Workflow } from './types'
 import { flowSteps, readsOnly, recommend, sessionsLine, warnings, type Answers } from './workflow-guide'
 import { SideHead } from './SideHead'
 import { Chev } from './icons'
+import { ConfirmAct } from '../components/ConfirmAct'
 
 // Workflows (IDE/D21): team setups to start a session with, and your routines (pinned skills).
 // Each setup explains itself: how it runs, what it is good and not good for, and what it costs in sessions.
@@ -55,7 +56,7 @@ export default function WorkflowsView({ workflows, reload, trusted, start, routi
             <span className="row-acts" onClick={(e) => e.stopPropagation()}>
               <button className="row-act" disabled={!trusted} title={trusted ? 'Start a session with this team' : 'Trust the folder first'} onClick={() => start(w.id)}>▶</button>
               <button className="row-act" title={w.builtIn ? 'Copy and edit' : 'Edit'} onClick={() => setEditing({ id: w.builtIn ? `${w.id}-copy` : w.id, name: w.builtIn ? `${w.name} (copy)` : w.name, description: w.description, team: w.team, goodFor: w.goodFor, notFor: w.notFor })}>✎</button>
-              {!w.builtIn && <button className="row-act" title="Delete" onClick={() => remove(w.id)}>×</button>}
+              {!w.builtIn && <ConfirmAct label="×" title="Delete this team setup" ask={`Delete ${w.name}?`} yes="Delete" no="Keep" className="row-act" run={() => remove(w.id)} />}
             </span>
           </div>
           {open === w.id && <Details w={w} />}

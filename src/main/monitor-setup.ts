@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { execFileSync } from 'child_process'
 import type { Store } from './store'
+import { runGit } from './git-run'
 import { getSetup, saveSetup } from '../shared/monitors'
 import { headlessArgs, runHeadless } from './headless'
 
@@ -25,7 +26,7 @@ const SHAPE = `{
   "messaging": [{ "app": "Slack", "mcp": "<server name>", "sendTool": "<tool that posts a message>",
     "searchTool": "<read-only tool that searches messages in a channel, or null>",
     "threadTool": "<read-only tool that reads the replies in a message thread, or null>",
-    "destinations": [{ "kind": "channel|person|group", "name": "#lrs-reviews", "id": "<id if the tool gives one>" }],
+    "destinations": [{ "kind": "channel|person|group", "name": "#shop-reviews", "id": "<id if the tool gives one>" }],
     "needs": ["what a message needs, e.g. channel id, mention format <!subteam^ID>"] }],
   "errors": [{ "app": "Scout", "mcp": "<server name>", "tools": ["<read tools for errors, logs, traces>"],
     "services": ["<service names that match this repo>"], "needs": ["what a check needs"] }],
@@ -72,21 +73,34 @@ export function repoOf(remote: string): string | null {
   return m ? `${m[1]}/${m[2]}` : null
 }
 
-export function repoOfFolder(folder: string): string {
-  let url: string
-  try {
-    url = execFileSync('git', ['remote', 'get-url', 'origin'], { cwd: folder, encoding: 'utf8' })
-  } catch {
-    throw new Error(`${folder} has no origin remote, so there is no pull request to watch`)
-  }
+// url: what `git remote get-url origin` printed in the folder; null when it failed.
+function repoFromOrigin(folder: string, url: string | null): string {
+  if (url === null) throw new Error(`${folder} has no origin remote, so there is no pull request to watch`)
   const repo = repoOf(url)
   if (!repo) throw new Error(`cannot read owner/name from the origin remote: ${url.trim()}`)
   return repo
 }
+const ORIGIN_URL = ['remote', 'get-url', 'origin']
+
+// For the signoff CLI only: a short process of its own, where waiting on git is fine.
+export function repoOfFolder(folder: string): string {
+  let url: string | null
+  try {
+    url = execFileSync('git', ORIGIN_URL, { cwd: folder, encoding: 'utf8' })
+  } catch {
+    url = null
+  }
+  return repoFromOrigin(folder, url)
+}
+
+// For the app: through the git line, so the window never waits on git (SIGNOFF-61).
+export async function repoInFolder(folder: string): Promise<string> {
+  return repoFromOrigin(folder, await runGit(folder, ORIGIN_URL).catch(() => null))
+}
 
 // Runs the check (a few minutes at most) and saves what it found, keeping any earlier choices.
 export async function runSetup(db: Store, folder: string, env: NodeJS.ProcessEnv): Promise<{ repo: string } & Setup> {
-  const repo = repoOfFolder(folder)
+  const repo = await repoInFolder(folder)
   const r = await runHeadless(headlessArgs(SETUP_PROMPT, { disallow: ['Edit', 'Write', 'MultiEdit', 'NotebookEdit'] }), { cwd: folder, env, timeoutMs: 300_000 })
   if (r.code !== 0) throw new Error(`the setup check failed: ${r.out.slice(0, 300)}`)
   const setup: Setup = { found: parseFound(r.out), foundAt: new Date().toISOString(), chosen: getSetup<Setup>(db, repo)?.chosen ?? null }

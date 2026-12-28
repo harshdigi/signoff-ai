@@ -1,6 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { execFile } from 'child_process'
+import { shellPathKnown } from './shell-env'
 import type { Store } from './store'
 import { addEvent, getSetup, liveMonitors, setStage, type Monitor } from '../shared/monitors'
 import { recordRequest, requestsOf } from '../shared/review-requests'
@@ -32,9 +33,9 @@ export type WatchEvents = {
 export const THREAD_EVERY_MS = 15 * 60_000
 
 // gh, optionally in a folder (then `gh pr view` with no number means that folder's current branch).
-export const ghIn = (cwd: string | undefined, args: string[]): Promise<string> => new Promise((resolve, reject) => {
+export const ghIn = (cwd: string | undefined, args: string[]): Promise<string> => shellPathKnown().then(() => new Promise((resolve, reject) => {
   execFile('gh', args, { cwd, timeout: 60_000, maxBuffer: 10 * 1024 * 1024 }, (err, out, errOut) => (err ? reject(new Error(`gh ${args.slice(0, 3).join(' ')}: ${(errOut || err.message).trim()}`)) : resolve(out)))
-})
+}))
 export const gh: Gh = (args) => ghIn(undefined, args)
 
 const failedOf = (checks: Check[]): string[] => checks.filter((c) => ['FAILURE', 'TIMED_OUT', 'CANCELLED', 'ACTION_REQUIRED', 'ERROR'].includes((c.conclusion ?? '').toUpperCase())).map((c) => c.name)

@@ -5,7 +5,7 @@ import { existsSync, readFileSync, realpathSync } from 'fs'
 import { basename, dirname, join, relative, resolve } from 'path'
 import { parseArgs } from 'util'
 import { openStore, type Store } from '../main/store'
-import { dbPath } from './db-path'
+import { addonsDir, dataDir, dbPath } from './db-path'
 import { main as activityHook } from './hook-activity'
 import { recordActivity } from '../shared/activity'
 import * as b from '../shared/board'
@@ -17,7 +17,7 @@ import { syncBoard } from '../main/store/import-board'
 import { getSettings } from '../main/settings'
 import { addedLines, match, rulesFor, unlabelled, type Hit } from '../shared/sensitive'
 import { GRAPH_FILE, graphBrief, graphifyBin, hasGraph, impactOf, refresh, safeEnv } from '../shared/graph'
-import { acceptByClaude, autonomyBrief, delegate, DISCUSS_BRIEF, getAutonomy, getDiscuss, PLAN_ITEM } from '../shared/autonomy'
+import { acceptByClaude, autonomyBrief, delegate, DISCUSS_BRIEF, getAutonomy, getDiscuss, CHAT_SETTLED_NEEDS_CARD, latestPlan, PLAN_ITEM, whyNotSelfAnswer, type Signed } from '../shared/autonomy'
 import { startMonitor } from '../shared/monitors'
 import { repoOfFolder } from '../main/monitor-setup'
 import { anchorsFor, docsBrief, findDocs, indexDocs, touchedDocs, verifyDocs } from '../main/flows'
@@ -28,8 +28,17 @@ import { addCase, cases, planOf, setCase, type CaseStatus } from '../shared/test
 import { openComments, replyComment } from '../shared/comments'
 import type { TaskGroup } from '../main/tasks'
 import { runAsk } from './ask'
+import { checkAddon, listAddons } from '../main/addon-check'
+import { settingsTableState } from '../main/addon-state'
+import { corePaths, coreStatusLines, pendingCoreBuild, requestCoreBuild, settingsTableCore } from '../main/core-state'
+import { hasCopy, MINE } from '../main/core-copy'
+import { developerOn } from '../main/developer-mode'
+import { nodeRunner } from '../main/node-runner'
 import { askToSettle, lastPromptAtFile, settle, staleDecisions } from '../shared/stale'
-import { getApproval, leaveToTerminal, requestApproval } from '../shared/approvals'
+import { PERMISSION_WAIT_MS } from '../shared/approvals'
+import { claimsAnswer, onlyTheUserAnswers, recordedByClaude, type ProofKind, type Who } from '../shared/proof'
+import type { AddonsReply, AnswerReply, PermissionReply, WhoReply } from '../shared/cli-wire'
+import { askApp } from './app-client'
 import { addLink, addTrace, findEntity, foundAt, getGodMode, GOD_MODE_BRIEF, KINDS, mapLines, NEAR, readMap, repoKey, setProperty, upsertEntity, type Kind } from '../shared/project-map'
 
 // signoff (old name: decide, still works): how Claude sessions talk to Signoff AI.
@@ -48,10 +57,13 @@ const USAGE = `signoff <command> [options]   (session id defaults to $CLAUDE_COD
   wait      --ticket K --id Dn [--id ...] | --review R-n   [--timeout 3000] [--interval 2]
   inbox     print undelivered board messages and mark them delivered
   list      [--ticket K] [--open]
-  answer    --ticket K --id Dn --text T
+  answer    --ticket K --id Dn --text T   from your own terminal: Signoff AI asks you to confirm it in the app, then signs it.
+            Refused inside a Claude session (the user answers on the card)
   ack       --ticket K --id Dn [--id ...]
   reply     --ticket K --id Dn --text T | --text-file FILE   (a file keeps line breaks: points, paragraphs)
   settle    --ticket K --id Dn --text T [--done]   the chat decided it (an option, or something else); --done: already implemented
+            inside a session: for a decision whose --item is handed to you (signoff autonomy). Never a plan, an
+            approval, a terminal action or an always-ask item. Otherwise it prints what to do instead
   withdraw  --ticket K --id Dn --reason R | --review R-n --reason R   (a review you posted that no longer applies)
   propose   --ticket K --title T --patch FILE [--summary S | --summary-file FILE] [--file NAME]
             [--sensitive REASON ...]   summary points: "- [verified file:line] ..." or "- [inferred] ..."
@@ -77,10 +89,13 @@ const USAGE = `signoff <command> [options]   (session id defaults to $CLAUDE_COD
             | link --from <name|id> --to <name|id> --label L | prop --entity <name|id> --key K --label L --value V [--options a,b,c] --bind file:line
             | trace --title T --step "entity :: label"... | show     the project map of this repo (God mode beta)
             [--repo PATH: when the session's folder is not the repo; default: the session's folder, else this folder]
+  addon     check <id> | list   your add-ons (the Customize Signoff session): check one before its final save (exit 1 on problems), or list them
+  core      status | build [--no-wait] | log [--lines N]   your private copy of the app (Customize Signoff): where it stands; ask the
+            running app to build it (waits and prints the result; exit 1 on failure); the last build's log
   hook      session-start [--terminal] | permission | stop [--terminal] | activity <Event>   (Claude Code hook input on stdin; --terminal: a session in your own terminal)
   ask       <question> [--skill S] [--folder F] [--model M]   a short spoken-style answer (for Siri / Shortcuts)
   import-prototype <board.json>   copy the prototype board's sessions, decisions and reviews in (switch-over)
-  mcp       permission-prompt MCP server for chat sessions (needs $DECISION_IDE_SESSION)`
+  mcp       permission-prompt MCP server for chat sessions (needs $DECISION_IDE_SESSION; run with your own Node)`
 
 
 const run = (cmd: string, args: string[]): string => {
@@ -108,10 +123,92 @@ function graphCmd(args: string[]): number {
   return r.status ?? 1
 }
 
+// signoff core status | build [--no-wait] | log [--lines N] (SIGNOFF-59 step 6).
+// build leaves a request in the store; the running app takes it (its store watch, no window needed) and builds.
+// It waits here, reading the store every CORE_POLL_MS, until a build that ended after the request is recorded.
+const CORE_USAGE = 'signoff core status | build [--no-wait] | log [--lines N]'
+const CORE_POLL_MS = 10_000
+const CORE_WAIT_MS = 60 * 60_000
+// signoff addon and signoff core work only while the user has developer tools on (main/developer-mode.ts).
+// The app enforces it; this says so up front instead of leaving a request the app will ignore.
+function needDeveloperTools(): void {
+  if (!developerOn(dataDir())) throw new b.BoardError('developer tools are off in Signoff AI, so add-ons and builds of your copy do nothing. Only the user can turn them on: Settings → General → Developer tools.')
+}
+
+function coreCmd(args: string[]): number {
+  needDeveloperTools()
+  const [sub, ...more] = args
+  const { values: o } = parseArgs({ args: more, strict: true, options: { 'no-wait': { type: 'boolean' }, lines: { type: 'string' } } })
+  const db = openStore(dbPath())
+  const paths = corePaths(dataDir())
+  if (sub === 'status') {
+    const s = settingsTableCore(db).read()
+    const exists = hasCopy(paths.dir)
+    const ahead = exists && s.base ? Number(run('git', ['-C', paths.dir, 'rev-list', '--count', `${s.base}..${MINE}`]) || NaN) : null
+    console.log(coreStatusLines(s, { dir: paths.dir, source: getSettings(db).coreSource, exists, ahead: Number.isNaN(ahead) ? null : ahead, requested: pendingCoreBuild(db) }).join('\n'))
+    return 0
+  }
+  if (sub === 'log') {
+    if (!existsSync(paths.log)) throw new b.BoardError('no build log yet (signoff core build)')
+    const n = Number(o.lines ?? 200)
+    if (!Number.isInteger(n) || n < 1) throw new Usage(CORE_USAGE)
+    console.log(readFileSync(paths.log, 'utf8').trimEnd().split('\n').slice(-n).join('\n'))
+    return 0
+  }
+  if (sub !== 'build') throw new Usage(CORE_USAGE)
+  const at = Date.now()
+  requestCoreBuild(db, at)
+  console.log('build requested; the app builds it (it must be running)')
+  if (o['no-wait']) return 0
+  const store = settingsTableCore(db)
+  let stage: string | null = null
+  for (const end = at + CORE_WAIT_MS; Date.now() < end;) {
+    sleep(CORE_POLL_MS)
+    const s = store.read()
+    if (s.lastBuild && s.lastBuild.at >= at) {
+      if (s.lastBuild.ok) {
+        console.log(`built ${s.lastBuild.sha}; staged for "Restart to use your build" in Add-ons`)
+        return 0
+      }
+      console.log(`build ${s.lastBuild.cancelled ? 'stopped' : 'failed'} at ${s.lastBuild.stage}:\n${s.lastBuild.tail.join('\n')}`)
+      return 1
+    }
+    if (s.building && s.building.stage !== stage) console.log(`… ${(stage = s.building.stage)}`)
+    if (!s.building && pendingCoreBuild(db)) console.log('… waiting for the app to take the request (is Signoff AI running?)')
+  }
+  console.log('no result after 60 minutes: signoff core status')
+  return 1
+}
+
+// signoff addon check <id> | list (SIGNOFF-59 step 3). check prints each problem on its own line and exits 1.
+// The syntax check needs a Node: yours, found on PATH (main/node-runner.ts). The app's binary no longer runs as Node.
+// list: which approvals count is the app's to say (it signs them, main/addon-approvals.ts), so the lines come from
+// the running app. Not running: nothing can be checked, and every code add-on reads as not allowed yet.
+async function addonCmd(args: string[]): Promise<number> {
+  needDeveloperTools()
+  const [sub, id, ...more] = args
+  if (more.length) throw new Usage('signoff addon check <id> | list')
+  if (sub === 'list' && !id) {
+    const fromApp = await askApp<AddonsReply>({ op: 'addons' })
+    console.log((fromApp?.lines ?? listAddons(addonsDir(), settingsTableState(openStore(dbPath())).read(), {}, process.env.PATH ?? '')).join('\n'))
+    return 0
+  }
+  if (sub !== 'check' || !id) throw new Usage('signoff addon check <id> | list')
+  // The resources folder: set by the app for the commands it runs; else the one beside this bundle (out/cli).
+  const problems = checkAddon(addonsDir(), id, nodeRunner(process.env.DECISION_IDE_RESOURCES || join(__dirname, '../../resources'), process.env))
+  if (!problems.length) {
+    console.log(`${id}: ok`)
+    return 0
+  }
+  console.log(problems.join('\n'))
+  return 1
+}
+
 // The Claude process this command runs under: CLAUDE_PID, else walk up to the nearest "claude".
 function claudePid(): string | null {
   if (process.env.CLAUDE_PID) return process.env.CLAUDE_PID
-  let cur = String(process.ppid)
+  // Run by the app for a client (main/cli-server.ts): the walk starts at the client, not at the app.
+  let cur = process.env.SIGNOFF_CLIENT_PID || String(process.ppid)
   for (let i = 0; i < 6; i++) {
     const row = run('ps', ['-o', 'ppid=,comm=', '-p', cur]).trim().split(/\s+(.*)/)
     if (row.length < 2 || !row[0]) return null
@@ -128,8 +225,64 @@ const ttyOf = (pid: string | null): string | null => {
 
 class Usage extends Error {}
 
+// Inside a Claude session (SIGNOFF-60). Two marks, either is enough:
+// - DECISION_IDE_APP: set by the app for every session it starts (main/protocol.ts protocolLaunch);
+// - CLAUDECODE: set by Claude Code itself for every command it runs, so sessions in your own terminal count too.
+const insideClaudeSession = (): boolean => !!process.env.DECISION_IDE_APP || !!process.env.CLAUDECODE
+
+// A session does not answer its own decisions (shared/autonomy.ts whyNotSelfAnswer). Inside one:
+// - signoff answer and signoff settle work for a decision its autonomy hands to Claude, in Auto mode;
+// - a plan, an approval, a terminal action and an always-ask item are never the session's;
+// - an ordinary question the user settled in the chat: noted with signoff reply and confirmed on the card, or
+//   closed by signoff settle, as CHAT_SETTLED_NEEDS_CARD says.
+// The session is the one this command runs in (its environment), whatever --session says.
+// Returns the name the answer is recorded under (Claude's, never yours); null outside a session.
+// This stops an honest session. A dishonest one is stopped by the signature: only the app signs your answers, and
+// an answer recorded as Claude's never counts for something only you can answer (shared/proof.ts).
+function selfAnswerBy(db: Store, id: string, how: 'answer' | 'settle', signed: Signed): string | null {
+  if (!insideClaudeSession()) return null
+  const session = process.env.DECISION_IDE_SESSION || process.env.CLAUDE_CODE_SESSION_ID
+  const fallback = getSettings(db).autonomy
+  const no = session && db.prepare('SELECT 1 FROM sessions WHERE id = ?').get(session)
+    ? whyNotSelfAnswer(db, session, id, { how, chatSettledNeedsCard: CHAT_SETTLED_NEEDS_CARD, fallback, signed })
+    : { why: 'this session is not on the board', ordinary: false }
+  if (!no) {
+    const item = (db.prepare('SELECT autonomy_item FROM decisions WHERE id = ?').get(id) as { autonomy_item: string | null }).autonomy_item
+    const handed = item ? delegate(db, session!, item, fallback, signed) : null
+    return handed && 'by' in handed ? handed.by : 'chat'
+  }
+  const [ticket, number] = id.split('/')
+  const at = `--ticket ${ticket} --id ${number}`
+  // What the session does next, as exact commands.
+  const next = !no.ordinary ? 'Wait for the user to answer it on its card.'
+    : CHAT_SETTLED_NEEDS_CARD ? `If the user settled it in the chat, note that on its card: signoff reply ${at} --text "Settled in the chat: <what was decided>". Then tell the user to confirm it on the card, and keep working from what they said.`
+    : `If the user settled it in the chat: signoff settle ${at} --text "<what was decided>".`
+  throw new b.BoardError(`a session cannot answer its own decision ${id}: ${no.why}. ${next}`)
+}
+
+// Whose answer a card carries (shared/proof.ts). The app checks its own signature; with the app not running nothing
+// can be checked, so only what Claude may record itself counts and your answers read as not answered yet.
+async function whoAnswered(db: Store, kind: ProofKind, ref: string): Promise<Who | null> {
+  if (!claimsAnswer(db, kind, ref)) return null
+  const r = await askApp<WhoReply>({ op: 'who', kind, ref })
+  return r ? r.who : recordedByClaude(db, kind, ref) ? 'claude' : null
+}
+
+// Which plan approvals are yours, asked from the app before autonomy is read (delegate itself cannot wait).
+async function yourPlans(db: Store, sessions: (string | undefined)[]): Promise<Signed> {
+  const yours = new Set<string>()
+  for (const s of new Set(sessions)) {
+    const plan = s ? latestPlan(db, s) : undefined
+    if (plan && (await whoAnswered(db, 'decision', plan.id)) === 'user') yours.add(plan.id)
+  }
+  return (id) => yours.has(id)
+}
+
+// Hook input: Claude Code's JSON on stdin. Run by the app for a client, it comes in a file (main/cli-server.ts).
+const hookInput = (): string => readFileSync(process.env.SIGNOFF_STDIN_FILE || 0, 'utf8')
+
 // How long a terminal permission prompt waits for an answer in the app before Claude Code shows its own (hook timeout is 600 s).
-const PERMISSION_WAIT_MS = Number(process.env.DECISION_IDE_PERMISSION_WAIT_MS || 570_000)
+const PERMISSION_WAIT = Number(process.env.DECISION_IDE_PERMISSION_WAIT_MS || PERMISSION_WAIT_MS)
 
 // Registers session s for the current folder. Shared by `register` and the SessionStart hook.
 // The session's folder comes from Claude Code (the SessionStart hook passes it as `where`). A later `signoff register`
@@ -170,8 +323,8 @@ function protocolText(db: Store): string[] {
   return protocolParts(res, getSettings(db)).map((p) => p.trim())
 }
 
-function hook(db: Store, event: string | undefined, terminal = false): number {
-  const input = JSON.parse(readFileSync(0, 'utf8') || '{}') as {
+async function hook(db: Store, event: string | undefined, terminal = false): Promise<number> {
+  const input = JSON.parse(hookInput() || '{}') as {
     session_id?: string; cwd?: string; stop_hook_active?: boolean; transcript_path?: string; source?: string
     tool_name?: string; tool_input?: Record<string, unknown>; tool_use_id?: string
   }
@@ -212,19 +365,13 @@ function hook(db: Store, event: string | undefined, terminal = false): number {
     console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: lines.join('\n') } }))
     return 0
   }
-  // PermissionRequest (terminal chats): the prompt becomes a card in the app. Waits for the answer; if the user
-  // chooses the terminal, or nobody answers in time, it prints nothing and Claude Code shows its own prompt.
+  // PermissionRequest (terminal chats): the prompt becomes a card in the app. The app files it, waits for your answer
+  // and signs it (main/approval-desk.ts); this only passes the answer on. Nothing is printed, so Claude Code shows its
+  // own prompt, when you choose the terminal, nobody answers in time, or the app is not running.
   if (event === 'permission') {
     if (!input.tool_name) throw new Usage('permission hook input has no tool_name')
-    let a = requestApproval(db, input.session_id, input.tool_name, input.tool_input ?? {}, input.tool_use_id)
-    const deadline = Date.now() + PERMISSION_WAIT_MS
-    while (a.status === 'pending' && Date.now() < deadline) {
-      sleep(250)
-      a = getApproval(db, a.id)
-    }
-    if (a.status === 'pending') a = leaveToTerminal(db, a.id)
-    if (a.status === 'terminal') return 0
-    console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PermissionRequest', decision: JSON.parse(a.result!) } }))
+    const r = await askApp<PermissionReply>({ op: 'permission', ask: { session: input.session_id, tool: input.tool_name, input: input.tool_input ?? {}, toolUseId: input.tool_use_id }, waitMs: PERMISSION_WAIT })
+    if (r?.decision) console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PermissionRequest', decision: r.decision } }))
     return 0
   }
   if (event === 'stop') {
@@ -237,13 +384,13 @@ function hook(db: Store, event: string | undefined, terminal = false): number {
     }
     // Decisions the chat moved past (you kept talking instead of answering the card): ask once to settle or close them.
     const stale = getSettings(db).tidyDecisions ? staleDecisions(db, input.session_id, input.transcript_path ? lastPromptAtFile(input.transcript_path) : null) : []
-    if (stale.length) console.log(JSON.stringify({ decision: 'block', reason: askToSettle(db, stale) }))
+    if (stale.length) console.log(JSON.stringify({ decision: 'block', reason: askToSettle(db, stale, CHAT_SETTLED_NEEDS_CARD) }))
     return 0
   }
   throw new Usage('hook is session-start, permission or stop')
 }
 
-function main(argv: string[]): number {
+async function main(argv: string[]): Promise<number> {
   // Like the prototype, --session may come before the command: decide --session X post ...
   const args = [...argv]
   let globalSession: string | undefined
@@ -266,21 +413,26 @@ function main(argv: string[]): number {
     const s = process.env.DECISION_IDE_SESSION
     if (!s) throw new Usage('mcp needs DECISION_IDE_SESSION')
     // Runs until Claude Code closes stdin.
-    runMcp(openStore(dbPath()), s).catch((e) => {
+    try {
+      await runMcp(s)
+    } catch (e) {
       console.error(`signoff mcp: ${(e as Error).message}`)
-      process.exit(1)
-    })
+      return 1
+    }
+    await new Promise((r) => process.stdin.once('close', r))
     return 0
   }
   if (cmd === 'graph') return graphCmd(rest)
+  if (cmd === 'addon') return addonCmd(rest)
+  if (cmd === 'core') return coreCmd(rest)
   if (cmd === 'hook') {
     // Hooks always exit 1 on failure: exit 2 from a Stop hook would block the stop and could loop.
     try {
       // The global terminal hooks also fire in sessions the app started; the app's own plugin hooks handle those.
       if (rest.includes('--terminal') && process.env.DECISION_IDE_APP) return 0
       // Status hooks normally run out/cli/hook-activity.cjs directly (bin/signoff); this path does the same.
-      if (rest[0] === 'activity') return activityHook(rest[1], readFileSync(0, 'utf8'), Date.now())
-      return hook(openStore(dbPath()), rest[0], rest.includes('--terminal'))
+      if (rest[0] === 'activity') return activityHook(rest[1], hookInput(), Date.now())
+      return await hook(openStore(dbPath()), rest[0], rest.includes('--terminal'))
     } catch (e) {
       console.error(`signoff hook: ${(e as Error).message}`)
       return 1
@@ -326,6 +478,11 @@ function main(argv: string[]): number {
   // --text-file keeps an answer's line breaks (points, paragraphs); --text is one shell argument.
   const text = (): string => (o['text-file'] ? readFileSync(o['text-file'], 'utf8') : req('text'))
 
+  // Autonomy reads "is the plan approved": only an approval the app signed counts (SIGNOFF-61).
+  const signed: Signed = ['post', 'propose', 'monitor', 'answer', 'settle'].includes(cmd)
+    ? await yourPlans(db, [o.session || globalSession || process.env.CLAUDE_CODE_SESSION_ID, process.env.DECISION_IDE_SESSION])
+    : () => false
+
   // Discuss mode (SIGNOFF-35): nothing is posted while the user is discussing; the session talks in the chat instead.
   if (['post', 'propose', 'plan', 'split'].includes(cmd ?? '') && db.prepare('SELECT 1 FROM sessions WHERE id = ?').get(sid()) && getDiscuss(db, sid(), getSettings(db).discuss)) {
     throw new Usage('this session is in Discuss mode: nothing is posted. Talk it through in the chat; the user switches to Decide when it is time to act.')
@@ -345,7 +502,7 @@ function main(argv: string[]): number {
     }
     case 'monitor': {
       // A session starts its own monitor once its PR is open, when after.monitor is handed to it (SIGNOFF-24).
-      const d = delegate(db, sid(), 'after.monitor', getSettings(db).autonomy)
+      const d = delegate(db, sid(), 'after.monitor', getSettings(db).autonomy, signed)
       if (!d || !('by' in d)) { console.log(`waits for the user: ${d && 'reason' in d ? d.reason : 'after.monitor'}; they start it from Ship`); return 1 }
       const cwd = (db.prepare('SELECT cwd FROM sessions WHERE id = ?').get(sid()) as { cwd: string | null } | undefined)?.cwd
       if (!cwd) throw new b.BoardError('this session has no folder')
@@ -383,7 +540,7 @@ function main(argv: string[]): number {
       if (!o.id?.length) throw new Usage('--id is required')
       if (o.action && !['consent', 'terminal'].includes(o.action)) throw new Usage('--action is consent or terminal')
       // --item: which autonomy item this falls under. If the session hands it to Claude, it is settled at once.
-      const d = o.action === 'terminal' ? null : delegate(db, sid(), o.item, getSettings(db).autonomy)
+      const d = o.action === 'terminal' ? null : delegate(db, sid(), o.item, getSettings(db).autonomy, signed)
       const id = b.postDecision(db, {
         ticket: req('ticket'), number: (o.id || [])[0] || '', session: sid(), question: req('question'),
         options: o.option, recommend: o.recommend, evidence: o.evidence, refs: o.ref,
@@ -473,7 +630,7 @@ function main(argv: string[]): number {
       console.log(`told: ${finishPiece(db, sid(), req('summary')).join(', ')}`)
       return 0
     case 'wait':
-      return o.review ? waitReview(db, sid(), o.review, o) : waitDecisions(db, sid(), ids(), o)
+      return o.review ? await waitReview(db, sid(), o.review, o) : await waitDecisions(db, sid(), ids(), o)
     case 'inbox':
       for (const m of b.popMessages(db, sid(), 'inbox')) console.log(m.text)
       return 0
@@ -481,7 +638,22 @@ function main(argv: string[]): number {
       for (const line of decisionLines(db, o.ticket, o.open)) console.log(line)
       return 0
     case 'answer':
-      for (const id of ids()) b.answer(db, id, req('text'), 'terminal')
+      // Only for a decision that still waits.
+      // - Inside a session (selfAnswerBy): one its autonomy hands to Claude, recorded as Claude's.
+      // - From your own terminal: the app asks you to confirm it in a dialog and signs it. Nothing else can make an
+      //   answer of yours, so with the app closed there is nothing to record.
+      for (const id of ids()) {
+        const by = selfAnswerBy(db, id, 'answer', signed)
+        const d = db.prepare('SELECT status FROM decisions WHERE id = ?').get(id) as { status: string } | undefined
+        if (!d) throw new b.BoardError(`no decision ${id}`)
+        if (d.status !== 'open') throw new b.BoardError(`${id} is ${d.status}, not open`)
+        if (by) b.answer(db, id, req('text'), by)
+        else {
+          const r = await askApp<AnswerReply>({ op: 'answer', id, text: req('text') })
+          if (!r) throw new b.BoardError('Signoff AI is not running, and only the app can record your answer. Open it, then answer on the card or run this again.')
+          if (!r.answered) throw new b.BoardError(`${id} was not answered: it was not confirmed in Signoff AI`)
+        }
+      }
       console.log('ok')
       return 0
     case 'ack':
@@ -493,7 +665,12 @@ function main(argv: string[]): number {
       console.log('ok')
       return 0
     case 'settle':
-      for (const id of ids()) settle(db, id, sid(), text(), !!o.done)
+      for (const id of ids()) {
+        // From your own terminal too, a settle is recorded as "decided in the chat", which never counts for an action,
+        // a plan or an always-ask item (shared/proof.ts): those are answered on the card, or with signoff answer.
+        if (!selfAnswerBy(db, id, 'settle', signed) && onlyTheUserAnswers(db, id)) throw new b.BoardError(`${id} is only the user's to answer: answer it on its card, or run signoff answer (Signoff AI asks you to confirm it)`)
+        settle(db, id, sid(), text(), !!o.done)
+      }
       console.log('ok')
       return 0
     case 'withdraw': {
@@ -537,7 +714,7 @@ function main(argv: string[]): number {
         console.log(`sensitive (${sensitive.map((h) => h.area).join(', ')}): waits for the user`)
         return 0
       }
-      const auto = delegate(db, sid(), 'impl.reviews', getSettings(db).autonomy)
+      const auto = delegate(db, sid(), 'impl.reviews', getSettings(db).autonomy, signed)
       if (auto && 'by' in auto) { acceptByClaude(db, r.id, auto.by); console.log(`accepted by ${auto.by}: apply it now, no need to wait`) }
       return 0
     }
@@ -704,8 +881,18 @@ const sleep = (ms: number): void => {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
 }
 
+// Said once per card: it has an answer that does not count (shared/proof.ts), so the wait goes on.
+const notCounted = new Set<string>()
+function sayNotCounted(ref: string): void {
+  if (notCounted.has(ref)) return
+  notCounted.add(ref)
+  console.error(`signoff: ${ref} has an answer that Signoff AI did not sign (written from outside the app, or the app is not running): still waiting for the user`)
+}
+
 // Exit 0 with JSON lines when every listed decision is settled or a board message arrives; exit 2 on timeout (re-arm).
-function waitDecisions(db: Store, s: string, ids: string[], o: Opts): number {
+// An answer counts when it is the user's (signed by the app) or Claude's own to record; `by` says which. One that is
+// neither is still open.
+async function waitDecisions(db: Store, s: string, ids: string[], o: Opts): Promise<number> {
   const status = (id: string): Record<string, string> | undefined => db.prepare('SELECT * FROM decisions WHERE id = ?').get(id) as Record<string, string> | undefined
   const missing = ids.filter((i) => !status(i))
   if (missing.length) throw new b.BoardError(`unknown decision(s) ${missing.join(', ')}`)
@@ -713,7 +900,11 @@ function waitDecisions(db: Store, s: string, ids: string[], o: Opts): number {
   const deadline = Date.now() + Number(o.timeout || 3000) * 1000
   for (;;) {
     const ds = ids.map((i) => status(i)!)
-    const settled = ids.length > 0 && ds.every((d) => d.status !== 'open')
+    const by = new Map<string, Who | null>()
+    for (const d of ds) if (claimsAnswer(db, 'decision', d.id)) by.set(d.id, await whoAnswered(db, 'decision', d.id))
+    const open = (d: Record<string, string>): boolean => d.status === 'open' || by.get(d.id) === null
+    for (const d of ds) if (d.status !== 'open' && open(d)) sayNotCounted(d.id)
+    const settled = ids.length > 0 && !ds.some(open)
     if (settled || b.pendingMessages(db, s).length) {
       const msgs = b.popMessages(db, s, 'wait')
       b.touchSession(db, s, { state: 'working', note: settled ? 'answers received' : 'board message received' })
@@ -722,35 +913,40 @@ function waitDecisions(db: Store, s: string, ids: string[], o: Opts): number {
         for (const d of ds)
           console.log(JSON.stringify(d.status === 'withdrawn'
             ? { type: 'withdrawn', id: d.id, reason: d.withdrawn_reason }
-            : { type: 'answer', id: d.id, answer: d.answer, answered_at: d.answered_at }))
+            : { type: 'answer', id: d.id, answer: d.answer, answered_at: d.answered_at, by: by.get(d.id) }))
       } else {
-        const still = ds.filter((d) => d.status === 'open').map((d) => d.id)
+        const still = ds.filter(open).map((d) => d.id)
         if (still.length) console.log(JSON.stringify({ type: 'still_open', ids: still }))
       }
       return 0
     }
     if (Date.now() > deadline) {
-      console.log(JSON.stringify({ type: 'timeout', still_open: ds.filter((d) => d.status === 'open').map((d) => d.id) }))
+      console.log(JSON.stringify({ type: 'timeout', still_open: ds.filter(open).map((d) => d.id) }))
       return 2
     }
     sleep(Number(o.interval || 2) * 1000)
   }
 }
 
-function waitReview(db: Store, s: string, rid: string, o: Opts): number {
+// The same rule for a review: accepted or changes requested counts when the user submitted it in the app, or Claude
+// accepted its own under impl.reviews. Dismissed and replaced allow nothing, so they pass as they are.
+async function waitReview(db: Store, s: string, rid: string, o: Opts): Promise<number> {
   const review = (): Record<string, string> | undefined => db.prepare('SELECT * FROM reviews WHERE id = ?').get(rid) as Record<string, string> | undefined
   if (!review()) throw new b.BoardError(`unknown review ${rid}`)
   b.touchSession(db, s, { state: 'waiting', note: `waiting on review ${rid}` })
   const deadline = Date.now() + Number(o.timeout || 3000) * 1000
   for (;;) {
     const r = review()!
-    if (r.status !== 'open' || b.pendingMessages(db, s).length) {
+    const by = claimsAnswer(db, 'review', rid) ? await whoAnswered(db, 'review', rid) : undefined
+    const open = r.status === 'open' || by === null
+    if (r.status !== 'open' && open) sayNotCounted(rid)
+    if (!open || b.pendingMessages(db, s).length) {
       const msgs = b.popMessages(db, s, 'wait')
-      b.touchSession(db, s, { state: 'working', note: `review ${rid} ${r.status}` })
+      b.touchSession(db, s, { state: 'working', note: `review ${rid} ${open ? 'open' : r.status}` })
       for (const m of msgs) console.log(JSON.stringify({ type: 'message', text: m.text, at: m.created_at }))
       const changes = db.prepare('SELECT change_id AS id, file, verdict, comment FROM review_changes WHERE review_id = ? ORDER BY rowid').all(rid) as Record<string, string>[]
-      console.log(JSON.stringify(r.status !== 'open'
-        ? { type: 'review', id: rid, status: r.status, note: r.note, changes }
+      console.log(JSON.stringify(!open
+        ? { type: 'review', id: rid, status: r.status, note: r.note, changes, ...(by ? { by } : {}) }
         : { type: 'still_open', review: rid, questions: changes.filter((c) => c.verdict === 'question').map((c) => ({ id: c.id, file: c.file, question: c.comment })) }))
       return 0
     }
@@ -771,12 +967,16 @@ function printReview(db: Store, rid: string): void {
     console.log(`  ${c.change_id} ${c.file}: ${c.verdict}` + (c.comment ? ` — ${c.comment}` : ''))
 }
 
-try {
-  process.exitCode = main(process.argv.slice(2))
-} catch (e) {
+// Ends the process itself, once what it printed is out. Run by the app (an Electron utility process, main/cli-child.ts)
+// the command would otherwise never end: the link to the app keeps such a process alive after its work is done.
+const end = (code: number): void => void process.stdout.write('', () => process.stderr.write('', () => process.exit(code)))
+main(process.argv.slice(2)).then(end, (e: unknown) => {
   const parseError = String((e as { code?: string }).code || '').startsWith('ERR_PARSE_ARGS')
   if (e instanceof b.BoardError || e instanceof Usage || parseError) {
     console.error(`signoff: ${(e as Error).message}`)
-    process.exitCode = e instanceof Usage || parseError ? 2 : 1
-  } else throw e
-}
+    end(e instanceof Usage || parseError ? 2 : 1)
+  } else {
+    console.error(e)
+    end(1)
+  }
+})

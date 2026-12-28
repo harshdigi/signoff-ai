@@ -49,9 +49,9 @@ describe('board state', () => {
   it('a permission prompt past the hook timeout drops out: it goes to the terminal', () => {
     const db = openStore(join(mkdtempSync(join(tmpdir(), 'bs-')), 'b.db'))
     touchSession(db, 's1', {})
-    const old = requestApproval(db, 's1', 'Bash', { command: 'ls' })
+    const old = requestApproval(db, 's1', 'Bash', { command: 'ls' }, undefined, () => true)
     db.prepare('UPDATE approvals SET created_at = ? WHERE id = ?').run(new Date(Date.now() - 601_000).toISOString(), old.id)
-    const fresh = requestApproval(db, 's1', 'Bash', { command: 'pwd' })
+    const fresh = requestApproval(db, 's1', 'Bash', { command: 'pwd' }, undefined, () => true)
     expect(readBoard(db).approvals.map((a) => a.id)).toEqual([fresh.id])
     expect(getApproval(db, old.id).status).toBe('terminal')
   })

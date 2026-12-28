@@ -97,14 +97,14 @@ describe('shellDirs', () => {
     const f = join(mkdtempSync(join(tmpdir(), 'sd-')), 't.jsonl')
     const bash = (command: string): unknown => ({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Bash', input: { command } }] } })
     writeFileSync(f, [
-      bash('cd /work/checkout-kan-1 && patch -p1 < x.diff'),
+      bash('cd /work/checkout-abc-1 && patch -p1 < x.diff'),
       bash('git -C "/work/other repo" apply p.diff; git commit -m x'),
-      bash('git worktree add -b KAN-1 ~/wt/kan-1 origin/main'),
+      bash('git worktree add -b ABC-1 ~/wt/abc-1 origin/main'),
       bash('cd $HOME/x && patch -p1 < y.diff; cd relative/dir && git apply z.diff'),
       bash('cd /only/read && git log --oneline -5 && cat a.rb 2>&1'),
       { type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Read', input: { file_path: '/elsewhere/a.rb' } }] } }
     ].map((l) => JSON.stringify(l)).join('\n') + '\n')
-    expect(shellDirs(f, '/home/me')).toEqual(['/work/checkout-kan-1', '/work/other repo', '/home/me/wt/kan-1'])
+    expect(shellDirs(f, '/home/me')).toEqual(['/work/checkout-abc-1', '/work/other repo', '/home/me/wt/abc-1'])
   })
 })
 

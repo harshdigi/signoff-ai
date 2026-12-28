@@ -26,12 +26,14 @@ export function protocolParts(resources: string, settings: Settings): string[] {
 }
 
 // promptFile: where the joined prompt is written; rewritten at each start.
-export function protocolLaunch(p: { resources: string; cli: string; db: string; node: string; settings: Settings; promptFile: string; addDirs?: string[] }): ClaudeLaunch {
+export function protocolLaunch(p: { resources: string; db: string; settings: Settings; promptFile: string; addDirs?: string[] }): ClaudeLaunch {
   writePrompt(p.promptFile, protocolParts(p.resources, p.settings).join('\n'))
   return {
     args: ['--plugin-dir', join(p.resources, 'decision-protocol'), '--append-system-prompt-file', p.promptFile, ...(p.addDirs ?? []).flatMap((d) => ['--add-dir', d])],
     // DECISION_IDE_APP: marks sessions the app started, so the global terminal hooks (--terminal) stay out of them.
-    env: { DECISION_IDE_DB: p.db, DECISION_IDE_CLI: p.cli, DECISION_IDE_NODE: p.node, DECISION_IDE_APP: '1' }
+    // DECISION_IDE_DB: where the app's data folder is; the signoff command finds the app's socket beside it.
+    // No Node and no CLI path any more (SIGNOFF-61): a session cannot run the app's binary as Node.
+    env: { DECISION_IDE_DB: p.db, DECISION_IDE_APP: '1' }
   }
 }
 

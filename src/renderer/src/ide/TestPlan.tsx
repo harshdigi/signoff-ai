@@ -7,6 +7,7 @@ import { errText } from './types'
 import { useAsk } from './useAsk'
 import AskStatus from './AskStatus'
 import Specs from './Specs'
+import { ConfirmAct } from '../components/ConfirmAct'
 
 // Test plan (session page): the cases this change must pass. Claude drafts them from the diff and the decisions,
 // then verifies each with evidence; or you verify by hand. One plan per ticket, else per session.
@@ -60,7 +61,7 @@ export default function TestPlan({ s, b, ask: send, openChat }: { s: Session; b:
             {a.state.phase === 'working' && verifying.includes(c.idx) && c.status === 'pending'
               ? <span className="meta"><span className="spinner" /> verifying…</span>
               : <button disabled={a.state.phase === 'working'} onClick={() => verify([c])} title="Claude runs it and records the result">✦ Verify</button>}
-            <button className="row-act" title="Delete this case" onClick={() => run(window.api.plan.remove(plan, c.idx))}>×</button>
+            <ConfirmAct label="×" title="Delete this case" ask="Delete this case?" yes="Delete" no="Keep" className="row-act" run={() => run(window.api.plan.remove(plan, c.idx))} />
           </div>
           {c.steps && <div className="tp-field"><span className="meta">Steps</span><Rich text={c.steps} clampAt={8} /></div>}
           {c.expected && <div className="tp-field"><span className="meta">Expected</span><Rich text={c.expected} clampAt={6} /></div>}

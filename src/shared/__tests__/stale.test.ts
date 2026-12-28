@@ -44,8 +44,31 @@ describe('decisions the chat moved past', () => {
     b.postDecision(db, { ticket: 'ABC-1', number: 'D1', session: 's', question: 'Which limit?' })
     at('ABC-1/D1', '2026-10-14T09:00:00Z')
     const stale = staleDecisions(db, 's', '2026-10-14T10:00:00Z')
-    expect(askToSettle(db, stale)).toContain('- ABC-1/D1: Which limit?')
+    // SIGNOFF-60: the session is told, with the exact commands, to note what the chat agreed and leave the card
+    // open for the user. It is not told to answer its own decision.
+    expect(askToSettle(db, stale, true).split('\n')).toEqual([
+      'These decisions are still open, but the user has written to you since you posted them.',
+      'For each one, do exactly one of the three:',
+      '- ABC-1/D1: Which limit?',
+      '    the chat settled it (the user picked an option or asked for something else): signoff reply --ticket ABC-1 --id D1 --text "Settled in the chat: <what was decided>"',
+      '    it no longer applies: signoff withdraw --ticket ABC-1 --id D1 --reason "<why>"',
+      '    you still need the answer: leave it open and say nothing about it',
+      '',
+      'You cannot close your own decision: signoff reply only notes on its card what the chat decided, and the card stays open.',
+      'After a reply, tell the user in one line which cards to confirm, and keep working from what they said in the chat.',
+      'Only a decision you posted with an --item that signoff autonomy lists as yours can be closed by you: signoff settle, same arguments (add --done if you already implemented it).',
+      'Then stop.'
+    ])
     expect(staleDecisions(db, 's', '2026-10-14T10:00:00Z')).toEqual([])
+  })
+
+  it('with the switch off, the ask names signoff settle again (the flow before SIGNOFF-60)', () => {
+    b.postDecision(db, { ticket: 'ABC-1', number: 'D1', session: 's', question: 'Which limit?' })
+    at('ABC-1/D1', '2026-10-14T09:00:00Z')
+    const text = askToSettle(db, staleDecisions(db, 's', '2026-10-14T10:00:00Z'), false)
+    expect(text).toContain('    the chat settled it (the user picked an option or asked for something else): signoff settle --ticket ABC-1 --id D1 --text "<what was decided>"   (add --done if you already implemented it)')
+    expect(text).not.toContain('signoff reply')
+    expect(text).not.toContain('You cannot close your own decision')
   })
 
   it('settle records what the chat decided, and with done that it is implemented; only open decisions', () => {

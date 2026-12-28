@@ -2,6 +2,15 @@
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { useCallback, useEffect, useState } from 'react'
 import type { CatalogItem, Changes, DiffMode, ReviewView, Scoped, TaskList, Workspace } from './types'
+import { contentGate } from './content-gate'
+
+// State for a value main re-reads often: set only when its content differs (content-gate.ts).
+function useStateByContent<T>(initial: T): [T, (value: T) => void] {
+  const [value, setValue] = useState(initial)
+  const [differs] = useState(() => contentGate(initial))
+  const set = useCallback((next: T) => { if (differs(next)) setValue(next) }, [differs])
+  return [value, set]
+}
 
 export function useWorkspace(): { ws: Workspace | null; setWs: (w: Workspace) => void } {
   const [ws, setWs] = useState<Workspace | null>(null)
@@ -38,6 +47,8 @@ export function pollWhileShown(load: () => void, ms: number, label: string): () 
 
 // Git changes for the open folder; main pushes ws:changed when git status differs.
 export function useChanges(folder: string | null, mode: DiffMode): { changes: Changes | null; error: string | null } {
+  // Set on every read, also an identical one: an open diff reads its file again when this object changes, and an
+  // edit to a file already listed changes nothing else here.
   const [changes, setChanges] = useState<Changes | null>(null)
   const [error, setError] = useState<string | null>(null)
   const load = useCallback(() => {
@@ -80,14 +91,14 @@ export function useScoped(view: ReviewView | null, live: boolean): { scoped: Sco
 
 // Tasks and skills are re-read when the folder changes (cheap file checks).
 export function useFolderData(folder: string | null): { tasks: TaskList; catalog: CatalogItem[]; reloadCatalog: () => void; reloadTasks: () => void } {
-  const [tasks, setTasks] = useState<TaskList>({ tasks: [], problems: [] })
+  const [tasks, setTasks] = useStateByContent<TaskList>({ tasks: [], problems: [] })
   const [catalog, setCatalog] = useState<CatalogItem[]>([])
   const reloadCatalog = useCallback(() => {
     window.api.catalog.list().then(setCatalog)
   }, [])
   const reloadTasks = useCallback(() => {
     if (folder) window.api.tasks.list().then(setTasks, (e: Error) => setTasks({ tasks: [], problems: [e.message] }))
-  }, [folder])
+  }, [folder, setTasks])
   useEffect(() => {
     reloadTasks()
     reloadCatalog()

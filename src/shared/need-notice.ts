@@ -14,9 +14,11 @@ export const sessionLabel = (s: { id: string; title: string | null; ticket: stri
   s ? s.title || s.ticket || s.id.slice(0, 8) : 'unknown session'
 
 // Where Open goes: a decision's card, or a session tab (files = Changes).
-export type NoticeTarget = { decision: string } | { session: string | null; tab: 'chat' | 'files' }
+// restartSessions: not a place; the button asks to restart the running sessions (main/stale-sessions.ts).
+export type NoticeTarget = { decision: string } | { session: string | null; tab: 'chat' | 'files' } | { restartSessions: true }
 // key: the same thing has the same key, so it is told once.
-export type Notice = { key: string; line: string; session: string; target: NoticeTarget }
+// button: the button's word when it is not "Open". stays: shown until you close it or press its button.
+export type Notice = { key: string; line: string; session: string; target: NoticeTarget; button?: string; stays?: boolean }
 
 export const decisionLine = (d: { action: 'consent' | 'terminal' | null; question: string }): string =>
   `${d.action ? PLAIN.action[d.action] : PLAIN.decision}: ${d.question}`

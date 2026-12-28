@@ -8,7 +8,8 @@ import * as b from '../shared/board'
 import { needFolder } from '../shared/session-folder'
 import { indexChatEvent } from '../shared/memory'
 import { bloated, BLOATED_MINUTES, idleVerdict, runningShells } from './idle'
-import { agyBin, AgyEngine, isAgy } from './agy'
+import { agyBin, AgyEngine, isAgy, type RunCli } from './agy'
+import type { ApprovalDesk } from './approval-desk'
 import type { Row } from './processes'
 import { checkClaudeArgs } from './security-rules'
 import { contextUsed, handoffNote, route, setContext, type RouteAsk, type RouteChoice } from './context'
@@ -17,11 +18,13 @@ import type { Settings } from './settings'
 import type { Store } from './store'
 import { SESSION_VARS, type TerminalManager } from './terminals'
 import type { AttachCommand, SessionHost } from './session-host'
-import { chatLinesOf, endOfLines, findTranscript, readNew, tailChatLines, toChatLines, type ChatLine } from './transcript'
+import { chatLinesOf, endOfLines, findTranscript, loadChatLines, readNew, tailChatLines, toChatLines, type ChatLine } from './transcript'
 import type { TranscriptCopies } from './transcript-copies'
 import { keysToChoose, terminalMenu, type TerminalMenu } from './terminal-menu'
 import { ensureStoreWatch, onStoreChange } from './db-watch'
 import { promptKey, readActivity, readSessionActivity, recordActivity, type SessionActivity } from '../shared/activity'
+import { sessionLabel } from '../shared/need-notice'
+import type { Hosted } from './stale-sessions'
 import { endedActivity, stuckReason, WATCHDOG_EVERY_POLLS } from './watchdog'
 
 // Chats are real Claude Code terminal sessions. Each chat runs the normal `claude` screen in a tmux session named
@@ -45,7 +48,8 @@ const MAX_IMAGE_BYTES = 5 * 1024 * 1024
 // sending: a message is queued or typed but not yet taken in, and no turn runs: the chat says "Sending", not "working".
 export type ChatStatus = { session: string; running: boolean; busy: boolean; sending: boolean; terminal: string | null; menu: TerminalMenu | null }
 export type Handoff = { from: string; to: string; reason: 'auto' | 'manual' }
-type Deps = { settings: () => Settings; files: (cwd: string) => string[]; attachments: string; host: SessionHost; copies: TranscriptCopies }
+// approvals, cli: for Antigravity sessions (agy.ts): their permission prompts, and the start-up brief from the CLI hook.
+type Deps = { settings: () => Settings; files: (cwd: string) => string[] | Promise<string[]>; attachments: string; host: SessionHost; copies: TranscriptCopies; approvals: ApprovalDesk; cli: RunCli }
 
 // Claude Code asks once per folder whether to trust it, and its default answer is "No, exit": typing a message there
 // would answer it and end the session. E.g. "Quick safety check: Is this a project you created or one you trust?".
@@ -105,6 +109,7 @@ type Chat = {
   name: string; owned: boolean; terminal: string; busy: boolean; transcript: string | null; offset: number; menu: TerminalMenu | null
   lastOutput: number; modeReadAt: number; trustReadAt: number; started: number; queue: Queued[]; trustNoted: boolean; slowNoted: boolean
   launchedAt: number | null; turnRunning: boolean; typing: number; undelivered: string | null
+  heldNoted: boolean // the "answer it first" note was shown for the choice now on screen
   stand_in: string | null // the first-line title, shown until Claude's own title arrives
   watcher: FSWatcher | null; readTimer: NodeJS.Timeout | null; settleTimer: NodeJS.Timeout | null; slowTimer: NodeJS.Timeout | null
   activityAt: string | null // updated_at of the last hook status seen for it
@@ -159,7 +164,7 @@ export class ChatManager {
     })
     this.safetyTimer = setInterval(() => this.safetyCheck(), CHAT_SAFETY_POLL_MS)
     this.offStore = onStoreChange(db, () => this.storeChanged())
-    this.agy = new AgyEngine(db, { launch, note: (session, e) => this.note(session, e), status: (session) => this.emitStatus(session), command: () => agyBin() })
+    this.agy = new AgyEngine(db, { launch, note: (session, e) => this.note(session, e), status: (session) => this.emitStatus(session), command: () => agyBin(), approvals: deps.approvals, cli: deps.cli })
     // Typing that was cut off when the app last closed never got submitted: show it as not submitted, so Resend appears.
     this.db.prepare("UPDATE messages SET failed = 'typing was cut off (the app closed)' WHERE via = 'terminal' AND delivered_at IS NOT NULL AND submitted_at IS NULL AND failed IS NULL").run()
   }
@@ -234,6 +239,11 @@ export class ChatManager {
     const { path } = this.transcriptSource(session)
     return byTime(path ? chatLinesOf(path) : [], this.notes(session))
   }
+  // The same, read in turns so a long transcript does not hold the app up (Agents tab, points).
+  async historyInTurns(session: string): Promise<Record<string, unknown>[]> {
+    const { path } = this.transcriptSource(session)
+    return byTime(path ? await loadChatLines(path) : [], this.notes(session))
+  }
 
   // The last n events (SIGNOFF-38-PERF/D1): the window shows the end of a chat and asks for more on Load earlier.
   // Only the transcript's end is read (tailChatLines); notes older than the first line read are left for Load earlier.
@@ -270,6 +280,13 @@ export class ChatManager {
     const c = this.chats.get(session)
     const sending = !!c && (c.queue.length > 0 || c.typing > 0) && !c.turnRunning
     return { session, running: !!c, busy: !!c?.busy, sending, terminal: c?.terminal ?? null, menu: c?.menu ?? null }
+  }
+
+  // Whether the session runs anywhere: in the app, in its tmux session (a Terminal window), or as a live process.
+  runsAnywhere(session: string): boolean {
+    if (this.status(session).running) return true
+    const s = this.db.prepare('SELECT tmux, pid FROM sessions WHERE id = ?').get(session) as { tmux: string | null; pid: number | null } | undefined
+    return (!!s?.tmux && this.deps.host.has(s.tmux)) || (!!s?.pid && alive(s.pid))
   }
 
   // The chat's terminal, started if needed (to show it, or to type into it).
@@ -373,15 +390,18 @@ export class ChatManager {
   }
 
   // Continue in a fresh chat with a handoff note built from the board (IDE/D16 B).
-  handoff(session: string, reason: 'auto' | 'manual'): string {
+  async handoff(session: string, reason: 'auto' | 'manual'): Promise<string> {
     const s = this.db.prepare('SELECT id, title, ticket, branch, cwd, mode, model, context_used, context_window FROM sessions WHERE id = ?').get(session) as
       { id: string; title: string | null; ticket: string | null; branch: string | null; cwd: string; mode: string | null; model: string | null; context_used: number | null; context_window: number | null } | undefined
     if (!s) throw new b.BoardError(`no chat ${session}`)
-    if (this.chats.get(session)?.busy) throw new b.BoardError('wait for the current turn to finish, or stop it first')
+    const idle = (): void => { if (this.chats.get(session)?.busy) throw new b.BoardError('wait for the current turn to finish, or stop it first') }
+    idle()
+    const changed = await this.deps.files(s.cwd) // git, without blocking the app
+    idle() // a turn may have started meanwhile
     const events = this.history(session)
     const prompts = events.filter((e) => e.type === 'prompt').map((e) => String(e.text)).slice(-3)
     const lastReply = [...events].reverse().flatMap((e) => (e.type === 'assistant' ? ((e.message as { content?: { type: string; text?: string }[] }).content ?? []).filter((c) => c.type === 'text').map((c) => c.text ?? '') : [])).find((t) => t.trim()) ?? ''
-    const note = handoffNote(this.db, s, this.deps.files(s.cwd), { prompts, lastReply })
+    const note = handoffNote(this.db, s, changed, { prompts, lastReply })
     const title = (s.title ?? 'Chat').replace(/ \(cont\.( \d+)?\)$/, '') + ' (cont.)'
     const to = this.create(s.cwd, { ticket: s.ticket, branch: s.branch, title, parent: s.id, mode: s.mode, model: s.model })
     const pct = s.context_used && s.context_window ? Math.round((100 * s.context_used) / s.context_window) : null
@@ -534,6 +554,46 @@ export class ChatManager {
     return attached
   }
 
+  // Every session on the host now, for "Restart background sessions" (stale-sessions.ts).
+  // - working: a turn is running (the last hook said so, or the app is typing to it).
+  // - inTerminal: started from a Terminal window through the `claude` wrapper, not by the app.
+  // - id null: a pane no session on the board points at; it can be stopped but not started again from here.
+  hosted(): Hosted[] {
+    const rows = this.db.prepare('SELECT id, title, ticket, tmux FROM sessions WHERE tmux IS NOT NULL AND archived = 0').all() as { id: string; title: string | null; ticket: string | null; tmux: string }[]
+    return this.deps.host.panes().map((p) => {
+      const s = rows.find((r) => r.tmux === p.name)
+      if (!s) return { id: null, name: p.name, title: p.name, working: false, inTerminal: true }
+      const c = this.chats.get(s.id)
+      return { id: s.id, name: p.name, title: sessionLabel(s), working: !!c?.busy || readSessionActivity(this.db, s.id)?.status === 'working', inTerminal: p.name !== s.id }
+    })
+  }
+
+  // Stops every session and the host's server, then starts each again with restart (claude --resume), so they run
+  // under this app. Never called by the app itself: only from the user's click. One failure does not stop the rest.
+  restartHosted(): { restarted: string[]; failed: { session: string; why: string }[] } {
+    const hosted = this.hosted()
+    for (const [s] of [...this.chats]) {
+      try {
+        this.stop(s)
+      } catch (e) {
+        console.error(`could not stop session ${s} before the restart:`, e) // the server is ended next, which ends it too
+      }
+    }
+    this.deps.host.stopServer()
+    const done = { restarted: [] as string[], failed: [] as { session: string; why: string }[] }
+    for (const h of hosted) {
+      try {
+        if (!h.id) throw new b.BoardError('no session on the board points at it')
+        this.restart(h.id)
+        this.emitStatus(h.id)
+        done.restarted.push(h.title)
+      } catch (e) {
+        done.failed.push({ session: h.title, why: (e as Error).message })
+      }
+    }
+    return done
+  }
+
   // Resume from the sidebar (watchdog): a crashed session starts again with --resume; a stuck one is stopped first.
   restart(session: string): void {
     if (isAgy(this.db, session)) throw new b.BoardError('an Antigravity session restarts by sending it a message')
@@ -604,7 +664,7 @@ export class ChatManager {
     const c: Chat = {
       name, owned: !live || live === session, terminal: '', busy: false, menu: null, transcript: saved, offset: saved ? endOfLines(saved) : 0,
       lastOutput: 0, modeReadAt: 0, trustReadAt: 0, started: Date.now(), queue: [], trustNoted: false, slowNoted: false, stand_in: null,
-      launchedAt, turnRunning: false, typing: 0, undelivered: null,
+      launchedAt, turnRunning: false, typing: 0, undelivered: null, heldNoted: false,
       watcher: null, readTimer: null, settleTimer: null, slowTimer: null, activityAt: null, hookMode: null, submits: []
     }
     this.chats.set(session, c)
@@ -658,6 +718,9 @@ export class ChatManager {
       return
     }
     if (!this.quiet(c)) return
+    // A choice on screen (a permission prompt left to the terminal, Claude's question): text typed there, and Enter
+    // above all, would answer it. The message waits in the queue; the screen settling after the answer sends it.
+    if (this.choiceOnScreen(session, c)) return
     for (const m of c.queue.splice(0)) {
       // Multi-line text is pasted (tmux.type), so line breaks do not send early; then Enter (submit).
       this.deps.host.type(c.name, m.text)
@@ -874,6 +937,31 @@ export class ChatManager {
     }
   }
 
+  // Whether Claude Code shows a choice now, for a message about to be typed. The screen is read again only when it
+  // changed (readMode). Said once per choice in the chat, so a held message is not a silent wait.
+  private choiceOnScreen(session: string, c: Chat): boolean {
+    this.readMode(session, c)
+    if (!c.menu) {
+      c.heldNoted = false
+      return false
+    }
+    if (!c.heldNoted) {
+      c.heldNoted = true
+      this.note(session, { type: 'notice', text: 'Claude Code is asking a question in its terminal. Answer it first (its card here, or the Terminal button); your message is sent after that.' })
+    }
+    return true
+  }
+
+  // Just before an Enter: a fresh look, since the choice may have appeared after the text was typed.
+  // The screen cannot be read (the session ended a moment ago): treated as a choice, so no Enter is pressed.
+  private choiceBeforeEnter(c: Chat): boolean {
+    try {
+      return terminalMenu(this.deps.host.screen(c.name)) !== null
+    } catch {
+      return true
+    }
+  }
+
   // Claude Code takes a moment to take in a paste, and an Enter that arrives meanwhile is swallowed (a 40-line
   // comment stayed in the input box). So: wait longer for longer text (size), then press Enter.
   // - Delivered when the UserPromptSubmit hook reports a prompt starting like text after the first Enter, or the
@@ -886,6 +974,8 @@ export class ChatManager {
     setTimeout(() => {
       if (this.chats.get(session) !== c || !this.deps.host.has(c.name)) return done(false)
       const first = tries === 0 ? Date.now() : after
+      // Enter would confirm the highlighted option of a choice (often "Yes"): not pressed; reported as not submitted.
+      if (this.choiceBeforeEnter(c)) return done(false)
       this.deps.host.key(c.name, 'Enter')
       const wait = this.hooksReport(session, c) ? this.deliveryHookMs : SCREEN_CHECK_MS
       const p: PendingSubmit = { key: promptKey(text), after: first, done, timer: setTimeout(() => {

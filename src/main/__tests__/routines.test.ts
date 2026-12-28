@@ -6,7 +6,7 @@ import { join } from 'path'
 import { describe, expect, it } from 'vitest'
 import { askArgs, findClaude } from '../../cli/ask'
 import { frontmatter } from '../catalog'
-import { parseDeepLink } from '../deeplink'
+import { DEEP_LINK_SCHEMES, parseDeepLink } from '../deeplink'
 import { getSettings, saveSettings } from '../settings'
 import { createSkill } from '../skillwriter'
 import { openStore } from '../store'
@@ -41,6 +41,25 @@ describe('your own skills', () => {
     expect(() => saveSettings(db, { defaultMode: 'bypassPermissions' as never })).toThrow('bad default mode bypassPermissions')
   })
 
+  it('the source of your copy is never a git transport helper, and the funes command is a list of words', () => {
+    const db = openStore(join(mkdtempSync(join(tmpdir(), 'src-')), 'board.db'))
+    expect(saveSettings(db, { coreSource: 'https://github.com/harshdigi/signoff-ai' }).coreSource).toBe('https://github.com/harshdigi/signoff-ai')
+    expect(saveSettings(db, { coreSource: '/Users/me/Code/signoff-ai' }).coreSource).toBe('/Users/me/Code/signoff-ai')
+    expect(saveSettings(db, { coreSource: 'git@github.com:harshdigi/signoff-ai.git' }).coreSource).toBe('git@github.com:harshdigi/signoff-ai.git')
+    expect(() => saveSettings(db, { coreSource: 'ext::sh -c "touch /tmp/x"' })).toThrow('the source of your copy must be a git URL or a folder, not a transport helper (name::address)')
+    expect(() => saveSettings(db, { coreSource: ' fd::3' })).toThrow('the source of your copy must be a git URL or a folder, not a transport helper (name::address)')
+    expect(getSettings(db).coreSource).toBe('git@github.com:harshdigi/signoff-ai.git')
+    expect(saveSettings(db, { funesOriginal: ['funes', 'mcp'] }).funesOriginal).toEqual(['funes', 'mcp'])
+    expect(saveSettings(db, { funesOriginal: null }).funesOriginal).toBe(null)
+    expect(() => saveSettings(db, { funesOriginal: 'sh -c x' as never })).toThrow('the funes command must be a list of words')
+    expect(() => saveSettings(db, { funesOriginal: [] })).toThrow('the funes command must be a list of words')
+    // SIGNOFF-60: sharing funes is asked first, and done worktrees stay unless you opt in.
+    expect([getSettings(db).shareFunes, getSettings(db).removeDoneWorktrees]).toEqual(['ask', false])
+    expect([saveSettings(db, { shareFunes: false }).shareFunes, saveSettings(db, { shareFunes: 'ask' }).shareFunes, saveSettings(db, { removeDoneWorktrees: true }).removeDoneWorktrees]).toEqual([false, 'ask', true])
+    expect(() => saveSettings(db, { shareFunes: 'yes' as never })).toThrow('bad share funes yes')
+    expect(() => saveSettings(db, { removeDoneWorktrees: 'yes' as never })).toThrow('bad remove done worktrees yes')
+  })
+
   it('voice input defaults to the Mac language without auto-send; a language must look like one', () => {
     const db = openStore(join(mkdtempSync(join(tmpdir(), 'voice-')), 'board.db'))
     expect(getSettings(db)).toMatchObject({ speechLocale: '', speechAutoSend: false })
@@ -50,7 +69,14 @@ describe('your own skills', () => {
 })
 
 describe('Siri and Shortcuts', () => {
-  it('reads decision-ide:// links and ignores anything else', () => {
+  it('reads signoff:// links, the scheme the app shows', () => {
+    expect(parseDeepLink('signoff://run?skill=standup')).toEqual({ action: 'run', skill: 'standup' })
+    expect(parseDeepLink('signoff://ask?text=what%20changed')).toEqual({ action: 'ask', text: 'what changed' })
+    expect(parseDeepLink('signoff://run?skill=rm%20-rf')).toBeNull()
+    expect(parseDeepLink('signoff-addon://run?skill=standup')).toBeNull()
+    expect(DEEP_LINK_SCHEMES).toEqual(['signoff', 'decision-ide'])
+  })
+  it('still reads decision-ide:// links (Shortcuts made earlier) and ignores anything else', () => {
     expect(parseDeepLink('decision-ide://run?skill=standup')).toEqual({ action: 'run', skill: 'standup' })
     expect(parseDeepLink('decision-ide://run?skill=tools:lint')).toEqual({ action: 'run', skill: 'tools:lint' })
     expect(parseDeepLink('decision-ide://ask?text=what%27s%20the%20update%20on%20ABC-9015')).toEqual({ action: 'ask', text: "what's the update on ABC-9015" })

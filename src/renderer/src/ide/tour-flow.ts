@@ -7,20 +7,20 @@
 export type TourStepId = 'setup' | 'project' | 'session' | 'watch' | 'decision' | 'review' | 'done'
 // targets: data-tour names, in order of preference; 'decision' and 'review' get the sample's id (decision:TOUR/1).
 // missing: said on the card when none of them is on screen.
-// simpleText: the text in the Simple layout, only where a step names a place Simple moved.
+// simpleText: the text in the Simple layout (Show advanced tools off), only where a step names a place it moved.
 export type TourStep = { id: TourStepId; title: string; text: string[]; simpleText?: string[]; targets: string[]; missing: string }
 
 export const FIRST_MESSAGE = 'Explain what this project does, in 5 short points.'
 
 export const TOUR_STEPS: TourStep[] = [
-  { id: 'setup', title: 'Setup', text: ['Check that Claude Code, sign-in, git and tmux are ready.'], targets: [], missing: '' },
+  { id: 'setup', title: 'Setup', text: ['Check that Claude Code, your sign-in, git and the session engine are ready.'], targets: [], missing: '' },
   { id: 'project', title: 'Pick a project', text: ['Open a folder you work in.', 'Or use the sample project. It is a tiny git repo made for this tour.'], targets: ['pick-project'], missing: 'A project is open. Press Next.' },
   { id: 'session', title: 'Start your first session', text: ['We typed a first message for you. Press Send.', 'This starts a real Claude session. It uses one short turn of tokens.'], targets: ['composer', 'new-session'], missing: 'Open a project and trust it to see the message box.' },
-  { id: 'watch', title: 'Watch it work', text: ['Your session is in the list. The dot and the grey line show what it does now.', 'Working, a tool name like Read, Waiting on you, or Done.'], targets: ['active-session', 'new-session'], missing: 'Open Sessions (the first icon on the left) to see this.' },
-  { id: 'decision', title: 'Answer your first question', text: ['Claude asks you here when it needs a choice.', 'This one is a sample. Pick an option to answer it.'], targets: ['decision', 'decisions'], missing: 'Open All decisions to see this.' },
-  { id: 'review', title: 'Review your first change', text: ['Claude shows changes here before they count.', 'This one is a sample. Accept or reject it. Nothing changes in your project.'], targets: ['review', 'decisions'], missing: 'Open All decisions to see this.' },
-  { id: 'done', title: 'You are set', text: ['Everything else (Map, Teams, Story, Ship…) lives in the tabs.', 'Reopen this guide from Help → Walkthrough.'],
-    simpleText: ['Each session row shows how many things wait on you.', 'Each session has Chat, Changes and Questions. Story, Ship and the rest are under More ▸. Search and the other tools are in ⌘K.', 'Reopen this guide from Help → Walkthrough.'],
+  { id: 'watch', title: 'Watch it work', text: ['Your session is in the list. Its chip and the grey line show what it does now.', 'Working, a tool name like Read, Needs you, or Done.'], targets: ['active-session', 'new-session'], missing: 'Open Sessions (the first icon on the left) to see this.' },
+  { id: 'decision', title: 'Answer your first question', text: ['Claude asks you here when it needs a choice.', 'This one is a sample. Pick an option to sign it off.'], targets: ['decision', 'decisions'], missing: 'Open Needs you on the left, then its list button, to see this.' },
+  { id: 'review', title: 'Review your first change', text: ['Claude shows changes here before they count.', 'This one is a sample. Accept or reject it. Nothing changes in your project.'], targets: ['review', 'decisions'], missing: 'Open Needs you on the left, then its list button, to see this.' },
+  { id: 'done', title: 'You are set', text: ['Each session has its tabs: Ship, Story, Monitor and more.', 'Run, Teams, Skills and Tools are under More on the left.', 'The “Claude asks” chip on a session sets how much Claude asks you.', 'Reopen this guide from Help → Walkthrough.'],
+    simpleText: ['Needs you, on the left, lists what waits on you.', 'Each session has Chat, Changes, Questions, Tests and Terminal. Ship, Story and the rest are under More ▸.', 'The “Claude asks” chip on a session sets how much Claude asks you.', 'Search is ⌘K. For Run, Teams, Skills and Tools, turn on “Show advanced tools” in Settings.', 'Reopen this guide from Help → Walkthrough.'],
     targets: [], missing: '' }
 ]
 export const stepText = (step: TourStep, layout: 'simple' | 'pro'): string[] => (layout === 'simple' && step.simpleText) || step.text
