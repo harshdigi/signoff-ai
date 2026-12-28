@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from 'react'
 import type { BoardState } from '../board/types'
 import { errText } from './types'
 import type { Layout } from './simple-layout'
+import { Display } from './EmptyState'
+import { StampMark } from '../board/SignParts'
 import {
   cardPlace, findTarget, FIRST_MESSAGE, firstRun, LAST_STEP, reopen, stepTargets, stepText, TOUR_CLOSED, TOUR_STEPS, tourKey, tourStep,
   type Rect, type TourAction, type TourState
@@ -154,13 +156,16 @@ export function TourOverlay({ tour }: { tour: Tour }): React.JSX.Element | null 
         ? <div className="tour-hole" style={{ top: found.rect.top - 4, left: found.rect.left - 4, width: found.rect.width + 8, height: found.rect.height + 8 }} />
         : <div className="tour-dim" />}
       <div className="tour-card run-card" role="dialog" aria-label={`Walkthrough: ${step.title}`} style={at}>
-        <div className="tour-head"><span className="meta">Step {state.at + 1} of {TOUR_STEPS.length}</span> <b>{step.title}</b></div>
+        {/* One dash per step, the ones reached in marigold; the count says the same in words. */}
+        <div className="tour-steps" role="img" aria-label={`Step ${state.at + 1} of ${TOUR_STEPS.length}`}>{TOUR_STEPS.map((x, i) => <i key={x.id} className={i <= state.at ? 'on' : ''} />)}</div>
+        <div className="tour-head"><h4 className="display"><Display text={step.title} /></h4>{last && <StampMark stamp={{ kind: 'signed', word: 'You are set', who: 'You', at: null }} label="You are set" land />}</div>
         <div aria-live="polite">{tour.text.map((t) => <p key={t}>{t}</p>)}</div>
         {!found && step.missing && <p className="meta">{step.missing}</p>}
         {error && <div className="err">{error}</div>}
         <div className="bar">
-          {!last && <button className="sm" aria-label="Skip tour" onClick={() => press('skip')}>Skip tour</button>}
+          {!last && <button className="sm ghost" aria-label="Skip tour" onClick={() => press('skip')}>Skip tour</button>}
           <span className="grow" />
+          <span className="meta tour-count" aria-hidden="true">{state.at + 1} of {TOUR_STEPS.length}</span>
           <button className="sm" aria-label="Back one step" disabled={state.at === 0} onClick={() => press('back')}>Back</button>
           <button className="sm primary" aria-label={last ? 'Finish the walkthrough' : 'Next step'} onClick={() => press('next')}>{last ? 'Finish' : 'Next'}</button>
         </div>

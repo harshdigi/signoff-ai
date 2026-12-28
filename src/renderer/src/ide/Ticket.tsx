@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import type { BoardState, Subtask, Ticket } from '../board/types'
 import { base, errText } from './types'
+import { ConfirmAct } from '../components/ConfirmAct'
 
 // Ticket pipeline (IDE/D16 C): plan -> decisions -> subtasks -> branch + worktree + chat each -> review -> PR.
 
@@ -51,7 +52,7 @@ export function TicketView({ t, b, openChat }: { t: Ticket; b: BoardState; openC
           <span className="grow" />
           {t.closed_at
             ? <><span className="meta">Closed</span><button className="sm" onClick={() => act(window.api.tickets.reopen(t.key))}>Reopen</button></>
-            : <button className="sm" title="Stops and removes its sessions; branches and worktrees stay. Reopen undoes it." onClick={() => act(window.api.tickets.close(t.key))}>Close ticket</button>}
+            : <ConfirmAct label="Close ticket" title="Stops and removes its sessions; branches and worktrees stay. Reopen undoes it." ask="Stop and remove its sessions?" yes="Close ticket" no="Keep open" className="sm" run={() => act(window.api.tickets.close(t.key))} />}
         </div>
       </div>
       <div className="steps">{STEPS.map((s, i) => <span key={s} className={'step' + (i < step ? ' done' : i === step ? ' on' : '')}>{i + 1}. {s}</span>)}</div>

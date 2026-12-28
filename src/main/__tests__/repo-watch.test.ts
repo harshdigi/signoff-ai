@@ -1,6 +1,6 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'fs'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -33,6 +33,20 @@ describe('repo watch', () => {
     writeFileSync(join(dir, 'b.ts'), '2')
     await wait(900)
     expect(seen).toEqual([dir])
+  })
+
+  it('says which paths changed, so only what they touch is read again', async () => {
+    dir = realpathSync(mkdtempSync(join(tmpdir(), 'rw-')))
+    mkdirSync(join(dir, 'src'))
+    const seen: (string[] | null)[] = []
+    w = new RepoWatch((_root, files) => seen.push(files && [...files].sort()), 300)
+    w.set([dir])
+    await wait(600)
+    seen.length = 0
+    writeFileSync(join(dir, 'src/a.ts'), '1')
+    writeFileSync(join(dir, 'b.ts'), '2')
+    await wait(900)
+    expect(seen).toEqual([['b.ts', 'src/a.ts']])
   })
 
   it('stops watching roots no longer listed', async () => {

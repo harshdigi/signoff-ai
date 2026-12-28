@@ -41,7 +41,7 @@ export type EditorTab =
   | { kind: 'ticket'; id: string }
   | { kind: 'doc'; id: string }
   | { kind: 'diff'; root: string; path: string; view?: ReviewView }  // view: the review list it was opened from
-  | { kind: 'file'; root: string; path: string; line?: number }  // a file opened from Search, read-only
+  | { kind: 'file'; root: string; path: string; line?: number; at?: number }  // a file, read-only; at: a new open of the same line scrolls to it again
 
 export const tabKey = (t: EditorTab): string => (t.kind === 'decisions' || t.kind === 'session' ? t.kind : t.kind === 'diff' || t.kind === 'file' ? `${t.kind}:${t.root}::${t.path}` : `${t.kind}:${t.id}`)
 export const base = (p: string): string => p.split('/').pop() || p

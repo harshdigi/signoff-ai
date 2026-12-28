@@ -1,9 +1,9 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { execFileSync } from 'child_process'
-import { existsSync, readdirSync, readFileSync } from 'fs'
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'fs'
 import { homedir } from 'os'
 import { dirname, join, resolve } from 'path'
+import { BoundedMap } from '../shared/bounded-map'
 
 // Skills from nearby folders: the folders Claude Code would not load at start, passed as --add-dir.
 // Per the Claude Code docs (skills: "monorepos and subdirectories", "additional directories"):
@@ -30,11 +30,15 @@ function provides(dir: string): Set<string> {
 }
 const within = (a: Set<string>, b: Set<string>): boolean => [...a].every((x) => b.has(x))
 
-function repoRoot(dir: string): string | null {
-  try {
-    return execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
-  } catch {
-    return null // not inside a git repo
+// The repo a folder is in: the nearest folder at or above it with a .git (a folder with HEAD, or a worktree's .git
+// file), as its real path, like `git rev-parse --show-toplevel`. No git process: one ran per folder found, and each
+// session start froze the app for half a second (SIGNOFF-60). null: not inside a git repo.
+export function repoRoot(dir: string): string | null {
+  for (let p = resolve(dir); ; p = dirname(p)) {
+    const git = join(p, '.git')
+    const kind = statSync(git, { throwIfNoEntry: false })
+    if (kind?.isFile() || (kind?.isDirectory() && existsSync(join(git, 'HEAD')))) return realpathSync(p)
+    if (p === dirname(p)) return null
   }
 }
 
@@ -68,7 +72,26 @@ export function trustedIn(home: string): (dir: string) => boolean {
   return (dir) => projects[dir]?.hasTrustDialogAccepted === true || projects[repoRoot(dir) ?? '']?.hasTrustDialogAccepted === true
 }
 
-export function skillDirs(cwd: string, home = homedir(), trusted: (dir: string) => boolean = trustedIn(home)): SkillDirs {
+// The answer for a start folder is kept for KEEP_MS, while ~/.claude.json (the trust list) is unchanged, and until a
+// repo changes (forgetSkillDirs): sessions starting one after another and the skills list ask for the same folder.
+const KEEP_MS = 60_000
+const KEEP_FOLDERS = 20
+const kept = new BoundedMap<string, { at: number; trustStamp: number | null; dirs: SkillDirs }>(KEEP_FOLDERS)
+export const forgetSkillDirs = (): void => kept.clear()
+const trustStampOf = (home: string): number | null => statSync(join(home, '.claude.json'), { throwIfNoEntry: false })?.mtimeMs ?? null
+
+export function skillDirs(cwd: string, home = homedir(), trusted?: (dir: string) => boolean): SkillDirs {
+  if (trusted) return findSkillDirs(cwd, home, trusted) // a caller's own trust rule is not kept
+  const key = `${resolve(cwd)}\u0000${resolve(home)}`
+  const trustStamp = trustStampOf(home)
+  const hit = kept.get(key)
+  if (hit && hit.trustStamp === trustStamp && Date.now() - hit.at < KEEP_MS) return hit.dirs
+  const dirs = findSkillDirs(cwd, home, trustedIn(home))
+  kept.set(key, { at: Date.now(), trustStamp, dirs })
+  return dirs
+}
+
+function findSkillDirs(cwd: string, home: string, trusted: (dir: string) => boolean): SkillDirs {
   const start = resolve(cwd)
   const found: string[] = []
   // Parents above what Claude Code loads by itself (above the repo root, or above the start folder outside git), up to home.

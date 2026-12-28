@@ -4,6 +4,7 @@ import { execFile } from 'child_process'
 import { existsSync } from 'fs'
 import { homedir } from 'os'
 import { delimiter, join } from 'path'
+import { shellPathKnown } from './shell-env'
 
 // One-shot headless Claude runs (claude -p): Siri's `signoff ask`, the monitor's setup check and error checks.
 // - Nobody is there to approve anything: permission prompts are off, so only actions that need no approval run.
@@ -26,9 +27,10 @@ export function headlessArgs(prompt: string, o: { system?: string; addDirs?: str
 }
 
 // Runs without blocking the caller (the app's main process must stay responsive while Claude works).
-export function runHeadless(args: string[], o: { cwd: string; env?: NodeJS.ProcessEnv; timeoutMs: number }): Promise<{ code: number; out: string }> {
+export async function runHeadless(args: string[], o: { cwd: string; env?: NodeJS.ProcessEnv; timeoutMs: number }): Promise<{ code: number; out: string }> {
+  await shellPathKnown() // `claude` is found on the login shell's PATH
   const claude = findClaude()
-  if (!claude) return Promise.resolve({ code: 1, out: 'Claude Code is not installed. Open Signoff AI and finish Setup.' })
+  if (!claude) return { code: 1, out: 'Claude Code is not installed. Open Signoff AI and finish Setup.' }
   return new Promise((resolve) => {
     execFile(claude, args, { cwd: o.cwd, env: o.env ?? process.env, timeout: o.timeoutMs, maxBuffer: 20 * 1024 * 1024 }, (err, stdout, stderr) => {
       const code = err ? (typeof (err as { code?: unknown }).code === 'number' ? (err as { code: number }).code : 1) : 0

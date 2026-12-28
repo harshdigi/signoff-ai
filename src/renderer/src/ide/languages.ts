@@ -1,36 +1,56 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
 
-// Monaco language ids by file extension, and for the language named on a Markdown code fence (```ruby).
+// Editor language ids (VS Code's) by file extension, and for the language named on a Markdown code fence (```ruby).
+// Once the editor services run, their registry answers first (every language VS Code ships, and add-ons' languages);
+// this list covers the common ones before that, and fences.
 const BY_EXT: Record<string, string> = {
-  ts: 'typescript', tsx: 'typescript', js: 'javascript', jsx: 'javascript', mjs: 'javascript', cjs: 'javascript',
-  json: 'json', md: 'markdown', css: 'css', scss: 'scss', html: 'html', erb: 'html', rb: 'ruby', rake: 'ruby',
-  py: 'python', go: 'go', rs: 'rust', java: 'java', kt: 'kotlin', swift: 'swift', sql: 'sql', sh: 'shell',
+  ts: 'typescript', tsx: 'typescriptreact', js: 'javascript', jsx: 'javascriptreact', mjs: 'javascript', cjs: 'javascript',
+  json: 'json', md: 'markdown', css: 'css', scss: 'scss', html: 'html', erb: 'ruby', rb: 'ruby', rake: 'ruby',
+  py: 'python', go: 'go', rs: 'rust', java: 'java', swift: 'swift', sql: 'sql', sh: 'shellscript',
   yml: 'yaml', yaml: 'yaml', xml: 'xml', php: 'php', cs: 'csharp', c: 'c', h: 'c', cpp: 'cpp', dockerfile: 'dockerfile'
+}
+
+// The editor services' own registry (editor-services.ts sets it once they run): a path's language, and a language
+// named by its id or alias.
+export type LanguageRegistry = { byPath(path: string): string | null; byName(name: string): string | null }
+let registry: LanguageRegistry | null = null
+export const setLanguageRegistry = (r: LanguageRegistry): void => { registry = r }
+
+// Extensions an add-on's language claims (editor.registerLanguage); checked before the built-in list.
+const FROM_ADDONS = new Map<string, string>()
+export function addExtensionLanguage(ext: string, id: string): () => void {
+  const key = ext.replace(/^\./, '').toLowerCase()
+  FROM_ADDONS.set(key, id)
+  return () => { if (FROM_ADDONS.get(key) === id) FROM_ADDONS.delete(key) }
 }
 
 export function languageOf(path: string): string {
   const name = path.split('/').pop()!.toLowerCase()
+  const fromAddon = FROM_ADDONS.get(name.split('.').pop() || '')
+  if (fromAddon) return fromAddon
+  const known = registry?.byPath(path)
+  if (known && known !== 'plaintext') return known
   if (name === 'gemfile' || name === 'rakefile') return 'ruby'
   if (name === 'dockerfile') return 'dockerfile'
   return BY_EXT[name.split('.').pop() || ''] || 'plaintext'
 }
 
-// A file's language for colouring, or null when Monaco has none for it (the code then stays one colour).
+// A file's language for colouring, or null when the editor has none for it (the code then stays one colour).
 export function languageForPath(path: string): string | null {
   const l = languageOf(path)
   return l === 'plaintext' ? null : l
 }
 
-const KNOWN = new Set(Object.values(BY_EXT))
-const ALIASES: Record<string, string> = { bash: 'shell', zsh: 'shell', console: 'shell' }
+const KNOWN = new Set([...Object.values(BY_EXT), 'diff', 'ini', 'makefile', 'perl', 'powershell', 'lua', 'r', 'dart', 'dotenv', 'bat'])
+const ALIASES: Record<string, string> = { bash: 'shellscript', zsh: 'shellscript', shell: 'shellscript', console: 'shellscript', ts: 'typescript', js: 'javascript', rb: 'ruby', py: 'python', yml: 'yaml' }
 
-// The fence's language as a Monaco id, or null when it names none Monaco colours (the block then stays one colour).
+// The fence's language as an editor id, or null when it names none the editor colours (the block then stays one colour).
 export function fenceLanguage(fence: string): string | null {
   const f = fence.trim().toLowerCase()
   if (ALIASES[f]) return ALIASES[f]
   if (KNOWN.has(f)) return f
-  return BY_EXT[f] ?? null
+  return BY_EXT[f] ?? (f ? registry?.byName(f) ?? null : null)
 }
 
 // react-markdown marks a fenced block's language as class "language-<fence>"; inline code has none.

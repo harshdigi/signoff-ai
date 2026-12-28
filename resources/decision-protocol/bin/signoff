@@ -1,13 +1,8 @@
 #!/bin/sh
 # Signoff AI · written by harshdigi (https://github.com/harshdigi)
 # SPDX-License-Identifier: FSL-1.1-ALv2
-# signoff (old name: decide) inside sessions Signoff AI starts.
-# - The app sets both variables when it spawns claude.
-# - DECISION_IDE_NODE is the app's own binary, run as plain Node.
-: "${DECISION_IDE_CLI:?decide: DECISION_IDE_CLI is not set (start this session from Signoff AI)}"
-: "${DECISION_IDE_NODE:?decide: DECISION_IDE_NODE is not set (start this session from Signoff AI)}"
-# - hook activity <Event>: the status hooks run the small bundle next to the CLI (out/cli/hook-activity.cjs), so they start fast.
-if [ "$1" = hook ] && [ "$2" = activity ]; then
-  ELECTRON_RUN_AS_NODE=1 exec "$DECISION_IDE_NODE" "$(dirname "$DECISION_IDE_CLI")/hook-activity.cjs" "$3"
-fi
-ELECTRON_RUN_AS_NODE=1 exec "$DECISION_IDE_NODE" "$DECISION_IDE_CLI" "$@"
+# signoff (old name: decide) inside Claude sessions.
+# - signoff-cli, beside this file, is a small client: it sends the command to the running Signoff AI over the app's
+#   socket and prints the reply. Nothing here runs the app's binary as Node any more.
+# - App not running: a hook ends quietly (Claude Code asks in the terminal); other commands say so.
+exec "$(dirname "$0")/signoff-cli" "$@"

@@ -1,9 +1,9 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { execFileSync } from 'child_process'
-import { existsSync, mkdtempSync, realpathSync, writeFileSync } from 'fs'
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
-import { join } from 'path'
+import { dirname, join } from 'path'
 import { beforeEach, describe, expect, it } from 'vitest'
 import * as b from '../../shared/board'
 import * as tk from '../../shared/tickets'
@@ -32,7 +32,9 @@ const g = (cwd: string, ...a: string[]): string => execFileSync('git', ['-c', 'u
 
 beforeEach(() => {
   db = openStore(join(mkdtempSync(join(tmpdir(), 'pipe-db-')), 'board.db'))
-  root = realpathSync(mkdtempSync(join(tmpdir(), 'pipe-repo-')))
+  // In its own folder: new worktrees go next to the repo (worktree-place.ts).
+  root = join(realpathSync(mkdtempSync(join(tmpdir(), 'pipe-repo-'))), 'repo')
+  mkdirSync(root)
   g(root, 'init', '-q', '-b', 'main')
   writeFileSync(join(root, 'a.rb'), 'x\n')
   g(root, 'add', '.')
@@ -95,7 +97,7 @@ describe('Pipeline', () => {
     tk.addSubtask(db, 'ABC-7', { title: 'Filter invoices' })
     const s = await p.startSubtask('ABC-7', 1)
     expect([s.branch, s.status, s.session_id]).toEqual(['ABC-7-add-origin-column', 'in_progress', 'chat-2'])
-    expect(s.worktree).toBe(join(root, '.claude/worktrees/ABC-7-add-origin-column'))
+    expect(s.worktree).toBe(join(dirname(root), 'worktrees/repo/ABC-7-add-origin-column'))
     expect(existsSync(join(s.worktree!, 'a.rb'))).toBe(true)
     expect(g(s.worktree!, 'branch', '--show-current')).toBe('ABC-7-add-origin-column')
     // Grouped under the ticket's plan session in the Sessions list.

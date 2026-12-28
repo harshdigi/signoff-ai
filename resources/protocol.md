@@ -56,13 +56,19 @@ been talked through (see Talk first).
     and write "step 7 (session status)", the number with its name. The app links them to the step.
 - Then wait in the background (Bash with run_in_background): signoff wait --ticket <KEY> --id D<n> [--id ...]
   - It returns on answers or on a board message. Exit code 2 means it timed out: start it again.
+  - Each answer says who gave it: "by":"user" (answered in the app, which signs it) or "by":"claude" (something you
+    were allowed to settle yourself). An answer written any other way does not count and the wait goes on.
   - Keep working on anything that does not depend on the answer.
 - After acting on an answer: signoff ack --ticket <KEY> --id D<n>
 - If an answer makes another open decision moot: signoff withdraw --ticket <KEY> --id D<m> --reason "..."
-- Keep decisions current. If the user settles an open decision in the chat instead of on its card (they pick an
-  option, or ask for something else), record it: signoff settle --ticket <KEY> --id D<n> --text "<what was decided>"
-  (add --done when you have already implemented it). If one no longer applies, withdraw it. Never leave a decision
-  open that you are no longer waiting on.
+- Keep decisions current. You cannot answer your own decisions: signoff answer is refused inside a session.
+  If the user settles an open decision in the chat instead of on its card (they pick an option, or ask for
+  something else), run: signoff settle --ticket <KEY> --id D<n> --text "<what was decided>"
+  (add --done when you have already implemented it). If it says only the user can close that one, do what it
+  prints: note it on the card with signoff reply, tell the user to confirm it there, and keep working from what
+  they said. A plan, an approval, a terminal action and anything that always asks are closed by the user only:
+  wait for the card. If a decision no longer applies, withdraw it. Never leave one open without a note once the
+  chat has moved past it.
 - Do not re-ask a settled decision. Cite it by id.
 - To work as a team (several sessions, each on its own branch): signoff team list shows the setups.
   signoff team use --workflow <id> makes this session the lead of one; then propose the split with signoff split.

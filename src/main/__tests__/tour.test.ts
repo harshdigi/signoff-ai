@@ -36,8 +36,8 @@ const tourRows = (d: Store): { sessions: number; decisions: number; reviews: num
 const NONE = { sessions: 0, decisions: 0, reviews: 0, changes: 0, messages: 0 }
 
 describe('sample project', () => {
-  it('is a git repo with one commit by a repo-local identity, made once and reused', () => {
-    const dir = ensureSampleProject(userData)
+  it('is a git repo with one commit by a repo-local identity, made once and reused', async () => {
+    const dir = await ensureSampleProject(userData)
     expect(dir).toBe(join(userData, 'sample-project'))
     expect(readdirSync(dir).sort()).toEqual(['.git', 'README.md', 'todo.js'])
     expect(git(dir, ['rev-list', '--count', 'HEAD'])).toBe('1')
@@ -46,18 +46,29 @@ describe('sample project', () => {
     expect(git(dir, ['status', '--porcelain'])).toBe('')
     const head = git(dir, ['rev-parse', 'HEAD'])
     writeFileSync(join(dir, 'README.md'), 'my own notes\n')
-    expect(ensureSampleProject(userData)).toBe(dir)
+    expect(await ensureSampleProject(userData)).toBe(dir)
     expect(git(dir, ['rev-parse', 'HEAD'])).toBe(head)
     expect(readFileSync(join(dir, 'README.md'), 'utf8')).toBe('my own notes\n')
   })
 
-  it('a try that stopped before the commit is finished on the next call', () => {
+  it('a try that stopped before the commit is finished on the next call', async () => {
     const dir = join(userData, 'sample-project')
     mkdirSync(dir)
     git(dir, ['init', '-q'])
-    ensureSampleProject(userData)
+    await ensureSampleProject(userData)
     expect(git(dir, ['rev-list', '--count', 'HEAD'])).toBe('1')
     expect(git(dir, ['ls-files']).split('\n').sort()).toEqual(['README.md', 'todo.js'])
+  })
+
+  // SIGNOFF-61: git goes through the app's git line, so the window does not wait on it.
+  it('does not block while git runs, and two calls at once make it once', async () => {
+    let ticked = false
+    setImmediate(() => { ticked = true })
+    const both = Promise.all([ensureSampleProject(userData), ensureSampleProject(userData)])
+    expect(existsSync(join(userData, 'sample-project', '.git'))).toBe(false) // nothing ran before this call returned
+    const [a, b] = await both
+    expect([a, b, ticked]).toEqual([join(userData, 'sample-project'), join(userData, 'sample-project'), true])
+    expect(git(a, ['rev-list', '--count', 'HEAD'])).toBe('1')
   })
 })
 

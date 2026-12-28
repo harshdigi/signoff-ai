@@ -1,0 +1,37 @@
+{
+  "look": 1,
+  "name": "Ledger",
+  "author": "Signoff AI",
+  "description": "Cool paper, navy ink, red flags. Tight rows, square corners.",
+  "base": "both",
+  "tokens": {
+    "light": {
+      "desk": "#E6EBF1", "page": "#F3F6FA", "sheet": "#FFFFFF", "raise": "#DAE2EB", "well": "#EDF1F6",
+      "ink": "#14213D", "ink-2": "#2B3A5C", "quiet": "#4D5B75",
+      "edge": "#D2DAE4", "line": "#C9D3DE", "line-strong": "#75839A",
+      "brand": "#C8102E", "brand-hover": "#B50E29", "brand-press": "#9E0C24", "on-brand": "#FFFFFF",
+      "brand-ink": "#B00E28", "brand-tint": "#FCE4E8", "brand-edge": "#9E0C24",
+      "accent": "#1D4E9E", "accent-solid": "#1B3A70", "on-accent": "#FFFFFF", "accent-tint": "#E1EAF7", "sel": "#D2E0F4", "focus": "#1D4E9E",
+      "ok": "#17694A", "ok-solid": "#17694A", "on-ok": "#FFFFFF", "ok-tint": "#DFF2E9",
+      "bad": "#6E5200", "bad-solid": "#6E5200", "on-bad": "#FFFFFF", "bad-tint": "#F6EBD0",
+      "parked": "#74399A", "parked-tint": "#F0E5F8",
+      "mark": "#FFD84D80"
+    },
+    "dark": {
+      "desk": "#0E1522", "page": "#131B2A", "sheet": "#1B2537", "raise": "#263249", "well": "#0E1522",
+      "ink": "#E6ECF5", "ink-2": "#BCC7D9", "quiet": "#98A5BC",
+      "edge": "#222D41", "line": "#2E3A51", "line-strong": "#70809B",
+      "brand": "#FF6B7D", "brand-hover": "#FF8795", "brand-press": "#F0566A", "on-brand": "#2A0308",
+      "brand-ink": "#FF8090", "brand-tint": "#3B1921", "brand-edge": "#FF6B7D",
+      "accent": "#7FB0FF", "accent-solid": "#5B93F0", "on-accent": "#051732", "accent-tint": "#172A4A", "sel": "#20365C", "focus": "#7FB0FF",
+      "ok": "#5DD6A0", "ok-solid": "#3CC389", "on-ok": "#04231A", "ok-tint": "#12302A",
+      "bad": "#F0A04B", "bad-solid": "#F0A04B", "on-bad": "#2A1500", "bad-tint": "#3A2814",
+      "parked": "#D9B3F0", "parked-tint": "#33223F",
+      "mark": "#FF6B7D55"
+    }
+  },
+  "fonts": { "ui": "Avenir Next", "mono": "Menlo" },
+  "density": "compact",
+  "corners": "sharp",
+  "accentStyle": "ribbon"
+}

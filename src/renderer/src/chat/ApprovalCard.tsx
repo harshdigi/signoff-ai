@@ -9,6 +9,7 @@ import { toolSummary } from './transcript'
 import { CodeDiff, CodePre, MdCode } from '../ide/CodeBlock'
 import { languageForPath } from '../ide/languages'
 import { outsidePath } from './approval-scope'
+import { Flag, SignLine } from '../board/SignParts'
 
 type Question = { question: string; header?: string; options: { label: string; description?: string }[]; multiSelect?: boolean }
 // The one question a session may ask with AskUserQuestion (resources/tickets-ask.md). Anything else is a board decision.
@@ -31,15 +32,17 @@ export default function ApprovalCard({ a, toTerminal, who, folder }: { a: Approv
   const outside = outsidePath(input, folder ?? null)
   return (
     <div className="ccard warn">
+      <Flag>Allow?</Flag>
       <div className="ccard-head">{who ? <>Your Claude session <b>{who}</b> asks: allow</> : 'Your Claude session asks: allow'} <b>{a.tool_name}</b>?</div>
       {outside && <div className="outside-note">It wants a path outside the folder open in Signoff AI: <code>{outside}</code>. This is Claude asking, not the app; allow it only if you expect it.</div>}
       <CodePre className="cmd" code={toolSummary(a.tool_name, input) || JSON.stringify(input, null, 2)} language={a.tool_name === 'Bash' ? 'shell' : null} />
       {edit && <CodeDiff className="mini-diff" language={fileLanguage}
         diff={[...String(input.old_string).split('\n').map((l) => '-' + l), ...String(input.new_string).split('\n').map((l) => '+' + l)].join('\n')} />}
       {a.tool_name === 'Write' && typeof input.content === 'string' && <CodePre className="mini-diff" code={(input.content as string).slice(0, 2000)} language={fileLanguage} />}
-      <div className="bar">
+      <SignLine stamp={null} hint="your say goes here" />
+      <div className="bar sign-acts">
         <button className="primary" onClick={() => answer({ allow: true, scope: 'once' })}>Allow</button>
-        <button onClick={() => answer({ allow: true, scope: 'chat' })} title={a.tool_name === 'Bash' ? 'This exact command, for the rest of this chat' : `${a.tool_name}, for the rest of this chat`}>Allow for this chat</button>
+        <button onClick={() => answer({ allow: true, scope: 'chat' })} title={a.tool_name === 'Bash' ? 'This exact command, for the rest of this chat' : a.tool_name === 'WebFetch' ? 'WebFetch on this site, for the rest of this chat' : outside ? `${a.tool_name} on this path only, for the rest of this chat` : `${a.tool_name} in this session's folder, for the rest of this chat`}>Allow for this chat</button>
         <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Reason, or what to do instead" />
         <button onClick={() => answer({ allow: false, message: reason || 'The user denied this.' })}>Deny</button>
         {toTerminal && <button className="link" onClick={() => { void window.api.chat.answerInTerminal(a.id); toTerminal() }}>Answer in terminal</button>}
@@ -67,6 +70,7 @@ function QuestionCard({ a, questions, answer, err }: { a: Approval; questions: Q
   ].filter(Boolean).join(' ') })
   return (
     <div className="ccard warn" data-approval={a.id}>
+      <Flag>Answer</Flag>
       {extra.length > 0 && (
         <div className="outside-note">
           {extra.length === 1 ? 'This question should' : `${extra.length} of these questions should`} be a board decision, with context, evidence and a recommendation. This card is only for the ticket question.
@@ -86,7 +90,8 @@ function QuestionCard({ a, questions, answer, err }: { a: Approval; questions: Q
           <input value={other[q.question] ?? ''} onChange={(e) => setOther({ ...other, [q.question]: e.target.value })} placeholder="Other (type your own answer)" />
         </div>
       ))}
-      <div className="bar">
+      <SignLine stamp={null} hint="your answer goes here" />
+      <div className="bar sign-acts">
         <button className="primary" disabled={!ready} onClick={() => answer({ allow: true, updatedInput: { questions, answers } })}>Send answers</button>
         <button onClick={() => answer({ allow: false, message: 'The user skipped these questions.' })}>Skip</button>
       </div>
@@ -104,6 +109,7 @@ function DraftCard({ a, input, answer, err }: { a: Approval; input: Record<strin
   const others = Object.entries(fields).filter(([, v]) => typeof v !== 'string')
   return (
     <div className="ccard warn draft">
+      <Flag>Send?</Flag>
       <div className="ccard-head">Draft for <b>{a.service}</b> · {action}</div>
       <div className="meta">Nothing is sent until you press Send. Edit anything first.</div>
       {strings.map(([k, v]) => (
@@ -115,7 +121,8 @@ function DraftCard({ a, input, answer, err }: { a: Approval; input: Record<strin
         </label>
       ))}
       {others.length > 0 && <pre className="mini-diff">{JSON.stringify(Object.fromEntries(others), null, 2)}</pre>}
-      <div className="bar">
+      <SignLine stamp={null} />
+      <div className="bar sign-acts">
         <button className="primary" onClick={() => answer({ allow: true, scope: 'once', updatedInput: fields })}>Send</button>
         <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Why not, or what to change" />
         <button onClick={() => answer({ allow: false, message: reason || 'The user chose not to send this.' })}>Don't send</button>
@@ -130,9 +137,11 @@ function PlanCard({ plan, answer, err }: { plan: string; answer: (x: unknown) =>
   const [note, setNote] = useState('')
   return (
     <div className="ccard warn plan">
+      <Flag>Sign here</Flag>
       <div className="ccard-head"><b>Claude's plan</b> · approve it to let Claude start</div>
       <div className="md plan-body"><Markdown remarkPlugins={[remarkGfm]} components={{ code: MdCode }}>{plan}</Markdown></div>
-      <div className="bar">
+      <SignLine stamp={null} />
+      <div className="bar sign-acts">
         <button className="primary" onClick={() => answer({ allow: true, scope: 'once' })}>Approve plan</button>
         <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="What to change in the plan" />
         <button onClick={() => answer({ allow: false, message: note || 'Keep planning: the user did not approve this plan yet.' })}>Keep planning</button>

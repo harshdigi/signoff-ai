@@ -1,12 +1,12 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { execFile } from 'child_process'
-import { promisify } from 'util'
+import { runGit } from './git-run'
 import * as b from '../shared/board'
 import * as tk from '../shared/tickets'
 import type { Settings } from './settings'
 import type { Store } from './store'
-import { addWorktree, baseBranch } from './workspace'
+import { addAppWorktree } from './app-worktrees'
+import { baseBranch } from './workspace'
 
 // The ticket pipeline (IDE/D16 C): ticket -> planning chat -> decisions -> subtasks ->
 // one branch + worktree + chat per subtask -> implement decision by decision -> PR.
@@ -16,8 +16,7 @@ export interface ChatPort {
   send(session: string, text: string): void
 }
 
-const run = promisify(execFile)
-const git = async (cwd: string, args: string[]): Promise<string> => (await run('git', args, { cwd })).stdout.trim()
+const git = async (cwd: string, args: string[]): Promise<string> => (await runGit(cwd, args)).trim()
 
 export function planPrompt(key: string, description: string, hasSkill: boolean): string {
   return [
@@ -71,7 +70,7 @@ export class Pipeline {
     } else base = await baseBranch(root)
     if (!base) throw new b.BoardError('no base branch found (no origin/HEAD, main or master)')
     const branch = tk.branchName(this.settings().branchTemplate, t, s)
-    const worktree = await addWorktree(root, branch, base)
+    const worktree = await addAppWorktree(this.db, root, branch, base)
     // Under the ticket's plan session in the Sessions list, like a team's members under their lead.
     const session = this.chat.create(worktree, { ticket: t.key, branch, title: `${t.key} #${idx} · ${s.title}`, parent: t.plan_session ?? undefined })
     if (t.strategy === 'stacked') this.db.prepare('UPDATE sessions SET base_branch = ? WHERE id = ?').run(base, session)

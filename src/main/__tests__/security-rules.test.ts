@@ -1,7 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { describe, expect, it } from 'vitest'
-import { allowedPermission, checkClaudeArgs, externalAllowed, isAppUrl } from '../security-rules'
+import { allowedPermission, checkClaudeArgs, externalAllowed, isAppUrl, windowClaudeArgs } from '../security-rules'
 
 const page = { rendererDir: '/Applications/Signoff AI.app/Contents/Resources/app.asar/out/renderer' }
 
@@ -34,5 +34,24 @@ describe('security rules', () => {
     expect(() => checkClaudeArgs(['--dangerously-skip-permissions'])).toThrow('refused to start claude with --dangerously-skip-permissions')
     expect(() => checkClaudeArgs(['--allow-dangerously-skip-permissions'])).toThrow('refused to start claude with --allow-dangerously-skip-permissions')
     expect(() => checkClaudeArgs(['--permission-mode', 'bypassPermissions'])).toThrow('refused to start claude in permission mode bypassPermissions')
+  })
+
+  it('the one-word spelling and a second mode flag are checked too', () => {
+    expect(() => checkClaudeArgs(['--permission-mode=plan'])).not.toThrow()
+    expect(() => checkClaudeArgs(['--permission-mode=bypassPermissions'])).toThrow('refused to start claude in permission mode bypassPermissions')
+    expect(() => checkClaudeArgs(['--permission-mode', 'plan', '--permission-mode', 'bypassPermissions'])).toThrow('refused to start claude in permission mode bypassPermissions')
+    expect(() => checkClaudeArgs(['--dangerously-skip-permissions=true'])).toThrow('refused to start claude with --dangerously-skip-permissions=true')
+  })
+
+  it('the window may only say which conversation a claude terminal opens', () => {
+    expect(windowClaudeArgs(undefined)).toEqual([])
+    expect(windowClaudeArgs(['--session-id', '0b9c8a52-7d6e-4f0a-9c1b-2e3d4f5a6b7c'])).toEqual(['--session-id', '0b9c8a52-7d6e-4f0a-9c1b-2e3d4f5a6b7c'])
+    expect(windowClaudeArgs(['--resume', 'abc123'])).toEqual(['--resume', 'abc123'])
+    expect(() => windowClaudeArgs(['--settings', '{"permissions":{"defaultMode":"bypassPermissions"}}'])).toThrow('refused claude argument --settings: the window may only pass --session-id or --resume with an id')
+    expect(() => windowClaudeArgs(['--mcp-config', '{"mcpServers":{}}'])).toThrow('refused claude argument --mcp-config: the window may only pass --session-id or --resume with an id')
+    expect(() => windowClaudeArgs(['--session-id', 'x', '-p'])).toThrow('refused claude argument -p: the window may only pass --session-id or --resume with an id')
+    expect(() => windowClaudeArgs(['--session-id', '--settings'])).toThrow('refused --session-id --settings: not a conversation id')
+    expect(() => windowClaudeArgs(['--session-id'])).toThrow('refused --session-id : not a conversation id')
+    expect(() => windowClaudeArgs('--session-id x')).toThrow('claude arguments must be a list of words')
   })
 })

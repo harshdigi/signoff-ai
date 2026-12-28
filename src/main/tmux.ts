@@ -92,4 +92,23 @@ export class Tmux implements SessionHost {
   stop(name: string): void {
     if (this.has(name)) this.run(['kill-session', '-t', `=${name}`])
   }
+
+  serverStartedAt(): number | null {
+    try {
+      const seconds = Number(this.run(['display-message', '-p', '#{start_time}']).trim())
+      if (!Number.isFinite(seconds) || seconds <= 0) throw new Error('tmux did not say when its server started')
+      return seconds * 1000
+    } catch (e) {
+      if ((e as { status?: number }).status === 1) return null // no server
+      throw e
+    }
+  }
+
+  stopServer(): void {
+    try {
+      this.run(['kill-server'])
+    } catch (e) {
+      if ((e as { status?: number }).status !== 1) throw e // 1: no server runs
+    }
+  }
 }

@@ -16,9 +16,15 @@ import { appendEvents, earlierCount, EMPTY_CHAT, KEEP_EVENTS, loadedEvents, type
 import { NEW_CHAT_DRAFT, swapDraft, type ChatDraft } from './chat-drafts'
 import { useVoice } from './use-voice'
 import { MicButton } from './MicButton'
-import { useAutonomyLine } from './use-autonomy-line'
+import JustTalkToggle from './JustTalkToggle'
+import { Redacted } from './Redacted'
 import { MdCode } from '../ide/CodeBlock'
 import { Chev, Icon } from '../ide/icons'
+import { EmptyState } from '../ide/EmptyState'
+import { Flag } from '../board/SignParts'
+import { decisionStamp, reviewStamp } from '../board/sign-off'
+import { useLingering } from '../board/use-lingering'
+import { elapsed, runningNow, workingSince } from './working'
 
 // The right-hand chat (IDE/D9). Everything waiting on the user for this chat sits above the input:
 // permission prompts, Claude's questions, decisions, reviews and actions.
@@ -53,7 +59,8 @@ type MenuItem = { key: string; label: string; desc: string; source: string; inse
 // One Claude message. Markdown parsing is the costly part of a long chat, so a message re-renders only when its own
 // text (or the link setup) changes, not on every change elsewhere in the window.
 const MessageText = memo(function MessageText({ text, md }: { text: string; md: Components }): React.JSX.Element {
-  return <div className="bubble claude md"><Markdown remarkPlugins={[remarkGfm]} components={md}>{text}</Markdown></div>
+  // The small spark marks Claude's side; the text itself stays plain. A run of messages shows the mark once (ide.css).
+  return <div className="msg-claude"><span className="claude-mark" aria-hidden="true"><Icon name="spark" /></span><div className="bubble claude md"><Markdown remarkPlugins={[remarkGfm]} components={md}>{text}</Markdown></div></div>
 })
 
 export type ChatHandle = { prefill: (text: string) => void; send: (text: string) => void }
@@ -143,7 +150,6 @@ const ChatPanel = forwardRef<ChatHandle, Props>(function ChatPanel({ board, refr
     if (!session) return setNextEngine(e)
     void window.api.chat.setEngine(session, e).then(refresh, (x: unknown) => setErr(errText(x)))
   }
-  const autoLine = useAutonomyLine(session)
   // Picked session that runs in a terminal the app cannot reach: messages are queued on the board, not typed.
   const queued = !!current && !shared(current)
   const sent = board.messages.filter((m) => m.session === session)
@@ -354,8 +360,12 @@ const ChatPanel = forwardRef<ChatHandle, Props>(function ChatPanel({ board, refr
 
   const approvals = board.approvals.filter((a) => a.session_id === session)
   const informed = board.decisions.filter((d) => d.session === session && d.level === 'inform' && d.status !== 'open').slice(-5).reverse()
-  const decisions = board.decisions.filter((d) => d.session === session && d.status === 'open' && !d.later_at) // set aside: in Decisions → Later
-  const reviews = board.reviews.filter((r) => r.session === session && r.status === 'open')
+  const openDecisions = board.decisions.filter((d) => d.session === session && d.status === 'open' && !d.later_at) // set aside: in Decisions → Later
+  const openReviews = board.reviews.filter((r) => r.session === session && r.status === 'open')
+  // A card signed here stays a moment, stamped, before it leaves the dock (board/sign-off.ts LINGER_MS).
+  const justLeft = useLingering([...openDecisions.map((d) => d.id), ...openReviews.map((r) => r.id)])
+  const decisions = board.decisions.filter((d) => d.session === session && (openDecisions.includes(d) || (justLeft.includes(d.id) && !!decisionStamp(d))))
+  const reviews = board.reviews.filter((r) => r.session === session && (openReviews.includes(r) || (justLeft.includes(r.id) && !!reviewStamp(r))))
   // A menu in the terminal means Claude is waiting for you, not working.
   const termMenu = status?.menu ?? null
   const busy = !!status?.busy && !termMenu
@@ -378,6 +388,12 @@ const ChatPanel = forwardRef<ChatHandle, Props>(function ChatPanel({ board, refr
     window.api.chat.choose(session, termMenu.question, i).catch((e: unknown) => setErr(errText(e))).finally(() => setChoosing(false))
   }
   const todos = useMemo(() => latestTodos(events as never[]), [events])
+  // The turn's newest tool step, in the steps row's words: what the working strip names when the hooks say nothing.
+  const lastStep = useMemo(() => {
+    const row = [...shown].reverse().find((r): r is StepsRow => r.kind === 'steps' && r.live)
+    const step = row?.steps[row.steps.length - 1]
+    return step ? `${step.name} ${toolSummary(step.name, step.input)}`.trim() : null
+  }, [shown])
 
   const waiting = useMemo(() => (queued ? null : waitingInTerminal(events as never[])), [events, queued])
 
@@ -402,9 +418,10 @@ const ChatPanel = forwardRef<ChatHandle, Props>(function ChatPanel({ board, refr
         )}
         {!session && (
           <div className="chat-empty">
-            <h3>Ask Claude</h3>
-            <p>Claude works in <code>{folder ?? 'no folder'}</code>. Its decisions, reviews and permission prompts show up here for you to answer.</p>
-            <p className="meta">Type <code>/</code> for your skills and commands.</p>
+            <EmptyState art="start" title="Start something worth signing." mark="worth signing.">
+              {agentName} works in <code>{folder ?? 'no folder'}</code>. Its questions, changes and permission prompts show up here for you to sign off.
+              <span className="meta">Type <code>/</code> for your skills and commands.</span>
+            </EmptyState>
           </div>
         )}
         {queued && (
@@ -435,8 +452,8 @@ const ChatPanel = forwardRef<ChatHandle, Props>(function ChatPanel({ board, refr
           : <div key={i} className="err">{r.text}</div>
         )}
         {live && <MessageText text={live} md={md} />}
-        {sending && <div className="thinking">Sending your message…</div>}
-        {working && !live && approvals.length === 0 && <div className="thinking">Claude is working…</div>}
+        {sending && <div className="working-strip quiet" role="status"><Icon name="send" /><b>Sending your message…</b></div>}
+        {working && !live && approvals.length === 0 && <WorkingStrip agent={agentName} running={runningNow(current?.activity, lastStep)} since={workingSince(current?.activity)} />}
       </div>
       {informed.length > 0 && (
         <details className="informed">
@@ -452,6 +469,7 @@ const ChatPanel = forwardRef<ChatHandle, Props>(function ChatPanel({ board, refr
       )}
       {termMenu && (
         <div className="ccard warn in-terminal">
+          <Flag>In the terminal</Flag>
           <div className="ccard-head"><b>Claude is waiting for you in the terminal</b></div>
           {waiting && <div className="meta">{waiting.kind === 'plan' ? waiting.text.slice(0, 400) : waiting.text}</div>}
           {termMenu.detail.length > 0 && <pre className="cmd">{termMenu.detail.join('\n')}</pre>}
@@ -464,6 +482,7 @@ const ChatPanel = forwardRef<ChatHandle, Props>(function ChatPanel({ board, refr
       )}
       {waiting && !termMenu && (
         <div className="ccard warn in-terminal">
+          <Flag>In the terminal</Flag>
           <div className="ccard-head"><b>{waiting.kind === 'plan' ? "Claude's plan is waiting for you in the terminal" : 'Claude is asking you in the terminal'}</b></div>
           <div className="meta">{waiting.kind === 'plan' ? waiting.text.slice(0, 400) : waiting.text}</div>
           <div className="bar"><button className="primary" onClick={showChatTerminal}>Answer in terminal</button></div>
@@ -472,7 +491,7 @@ const ChatPanel = forwardRef<ChatHandle, Props>(function ChatPanel({ board, refr
       {(approvals.length > 0 || decisions.length > 0 || reviews.length > 0) && (
         <div className="chat-waiting">
           <button className="waiting-title" onClick={toggleWaiting} title={waitingFolded ? 'Show what is waiting' : 'Fold this away; the count stays'}>
-            <Chev open={!waitingFolded} /> Waiting on you ({approvals.length + decisions.length + reviews.length})
+            <Chev open={!waitingFolded} /> Waiting on you ({approvals.length + openDecisions.length + openReviews.length})
           </button>
           {!waitingFolded && <>
             {approvals.map((a) => <ApprovalCard key={a.id} a={a} toTerminal={showChatTerminal} who={current?.title ?? null} folder={folder} />)}
@@ -507,12 +526,13 @@ const ChatPanel = forwardRef<ChatHandle, Props>(function ChatPanel({ board, refr
             ))}
           </div>
         )}
+        {/* One box: the text, then one row of controls (agent, mode, model, effort, Just talk) and the buttons; the ring shows when the text has the keyboard. */}
+        <div className="composer-box">
         <textarea ref={box} value={input} disabled={!queued && (!trusted || !folder)} onChange={(e) => { setInput(e.target.value); setMenuIndex(0) }} onKeyDown={onKey}
           onKeyUp={(e) => { if (e.key === ' ' || e.key === 'Alt') voice.release() }}
           onPaste={(e) => { if (e.clipboardData.files.length) { e.preventDefault(); addFiles(e.clipboardData.files) } }}
           onDragOver={(e) => e.preventDefault()} onDrop={(e) => { if (e.dataTransfer.files.length) { e.preventDefault(); addFiles(e.dataTransfer.files) } }}
           placeholder={queued ? (term ? 'Type to this session (sent to its terminal)' : 'Message this session (queued until it checks the board)') : !folder ? 'Open a folder to start' : !trusted ? 'Trust this folder to chat' : busy ? `${agentName} is working. You can queue a message. Esc stops.` : `Ask ${agentName} · / commands and skills · @ files · drop or paste files · ⇧Tab mode`} />
-        {autoLine && <div className="autonomy-line" title="Change it from the settings icon on the session tab bar">{autoLine}</div>}
         <div className="composer-bar">
           {/* What is set now: the mode from Claude Code's footer, the model of its latest reply, the effort last chosen here. */}
           {!queued && <select className="engine-pick" value={engine} title="The agent this session runs on. A session keeps its agent once its conversation starts."
@@ -520,7 +540,7 @@ const ChatPanel = forwardRef<ChatHandle, Props>(function ChatPanel({ board, refr
             <option value="claude">Claude</option>
             <option value="antigravity">Antigravity</option>
           </select>}
-          {!queued && <><select className="mode-pick" value={current?.mode || 'default'} disabled={!session} title="Mode (⇧Tab cycles it)"
+          {!queued && <><select className="mode-pick" value={current?.mode || 'default'} disabled={!session} title="Claude Code permission mode (⇧Tab cycles it)"
             onChange={(e) => session && void window.api.chat.setMode(session, e.target.value).catch((x: unknown) => setErr(errText(x)))}>
             {MODES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
           </select>
@@ -532,12 +552,14 @@ const ChatPanel = forwardRef<ChatHandle, Props>(function ChatPanel({ board, refr
             {!current?.effort && <option value="">Default effort</option>}
             {EFFORTS.map((x) => <option key={x} value={x}>{x[0].toUpperCase() + x.slice(1)} effort</option>)}
           </select></>}</>}
+          {!queued && <JustTalkToggle session={session} />}
           <span className="grow" />
           {working && <button onClick={() => session && window.api.chat.interrupt(session)}>Stop</button>}
           {!queued && <button className="attach" disabled={!trusted || !folder} title="Attach files (or drop or paste them in the box)" onClick={() => picker.current?.click()}><Icon name="clip" /></button>}
           <input ref={picker} type="file" multiple hidden onChange={(e) => { if (e.target.files) addFiles(e.target.files); e.target.value = '' }} />
           <MicButton voice={voice} disabled={!queued && (!trusted || !folder)} />
-          <button className="primary" disabled={(!input.trim() && !images.length && !attached.length && voice.state === 'off') || (!queued && !trusted)} onClick={() => { if (!voice.stopAndSend()) void send(input) }}>{queued && !term ? 'Queue' : 'Send'}</button>
+          <button className="primary send" disabled={(!input.trim() && !images.length && !attached.length && voice.state === 'off') || (!queued && !trusted)} onClick={() => { if (!voice.stopAndSend()) void send(input) }}><Icon name="send" />{queued && !term ? 'Queue' : 'Send'}</button>
+        </div>
         </div>
         {routing && (
           <div className="route-ask">
@@ -570,17 +592,38 @@ function ContextMeter({ used, window: win, busy, handoff }: { used: number; wind
   )
 }
 
+// The blue strip while Claude works: what runs now, and for how long. Its clock ticks here, not in the chat.
+// since null (the hooks gave no start): it counts from when the strip appeared.
+function WorkingStrip({ agent, running, since }: { agent: string; running: string | null; since: number | null }): React.JSX.Element {
+  const [shownAt] = useState(() => Date.now())
+  const [now, setNow] = useState(shownAt)
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(t)
+  }, [])
+  return (
+    <div className="working-strip" role="status" aria-label={`${agent} is working${running ? `: ${running}` : ''}`}>
+      <Icon name="more" /><b>Working</b>
+      <span className="working-now">{running ?? `${agent} is working…`}</span>
+      <span className="working-time" aria-hidden="true">{elapsed(since ?? shownAt, now)}</span>
+    </div>
+  )
+}
+
 // A turn's tool calls as one line: how many of each, and while it runs, the one it is on. Expand to see each.
 function Steps({ r, live }: { r: StepsRow; live: boolean }): React.JSX.Element {
   const [open, setOpen] = useState(false)
   const last = r.steps[r.steps.length - 1]
   const now = last ? `${last.name} ${toolSummary(last.name, last.input)}` : ''
+  const failed = r.steps.some((s) => s.isError)
   return (
-    <div className={'steps' + (live ? ' live' : '')}>
-      <button className="steps-head" onClick={() => setOpen(!open)} title={open ? 'Hide the steps' : 'Show every step: commands, files read and edited, notes'}>
-        <Chev open={open} />
+    <div className={'steps' + (live ? ' live' : '') + (open ? ' open' : '')}>
+      <button className="steps-head" aria-expanded={open} onClick={() => setOpen(!open)} title={open ? 'Hide the steps' : 'Show every step: commands, files read and edited, notes'}>
+        {/* Done: a tick (a warning mark if a step failed). Running: the blue dots. Always with the words beside it. */}
+        <span className={'steps-mark' + (live ? ' live' : failed ? ' failed' : '')} aria-hidden="true"><Icon name={live ? 'more' : failed ? 'alert' : 'check'} /></span>
         <span className="steps-sum">{stepsSummary(r.steps)}</span>
         {live && <span className="steps-now">{now}</span>}
+        <Chev open={open} />
       </button>
       {open && (
         <div className="steps-body">
@@ -595,8 +638,8 @@ function ToolLine({ t }: { t: ToolRow }): React.JSX.Element {
   const state = t.result === undefined ? 'running' : t.isError ? 'failed' : 'done'
   return (
     <details className={'tool ' + state}>
-      <summary><span className="tool-name">{t.name}</span> <span className="tool-arg">{toolSummary(t.name, t.input)}</span></summary>
-      {t.result !== undefined && <pre>{t.result.slice(0, 4000)}{t.result.length > 4000 ? '\n…' : ''}</pre>}
+      <summary><span className="tool-name">{t.name}</span> <span className="tool-arg"><Redacted text={toolSummary(t.name, t.input)} /></span></summary>
+      {t.result !== undefined && <pre><Redacted text={t.result.slice(0, 4000)} />{t.result.length > 4000 ? '\n…' : ''}</pre>}
     </details>
   )
 }

@@ -10,6 +10,7 @@ export interface Decision {
   product_note: string | null; product_at: string | null; later_at: string | null
   status: 'open' | 'answered' | 'applied' | 'withdrawn'; answer: string | null; answered_by: string | null; answered_at: string | null
   withdrawn_reason: string | null; withdrawn_by: string | null; withdrawn_at: string | null; created_at: string; thread_count: number
+  seq?: number // its place among decisions made at the same time (shared/board-delta.ts)
   level: 'ask' | 'inform' | 'auto'
 }
 // diff: null for closed reviews (fetched when opened: board:reviewDiff), so the board stays small; lines: its size.
@@ -17,6 +18,7 @@ export interface Change { id: string; file: string; diff: string | null; lines: 
 export interface Review {
   id: string; ticket: string; session: string | null; title: string; summary: string | null
   status: 'open' | 'accepted' | 'changes_requested' | 'replaced' | 'dismissed'; note: string | null; created_at: string; submitted_at: string | null; changes: Change[]
+  seq?: number
   sensitive: { area: string; why: string[] }[]                                                            // SIGNOFF-44-REVIEW: empty = not sensitive
   checks: { text: string; kind: 'area' | 'assumption'; state: 'open' | 'ticked' | 'answered'; reply: string | null }[]
   impact: { files: { file: string; via: string[] }[]; more: number; note: string; related?: { files: { file: string; via: string[] }[]; more: number } } | null // SIGNOFF-46-GRAPH; related: SIGNOFF-51
@@ -54,7 +56,7 @@ export interface Approval {
   status: 'pending' | 'allowed' | 'denied'; created_at: string
   outward: boolean; service: string
 }
-export interface Message { id: string; session: string; text: string; by: string; created_at: string; delivered_at: string | null; via: string | null; decision_id: string | null; submitted_at: string | null; failed: string | null }
+export interface Message { seq?: number; id: string; session: string; text: string; by: string; created_at: string; delivered_at: string | null; via: string | null; decision_id: string | null; submitted_at: string | null; failed: string | null }
 export interface Subtask {
   ticket: string; idx: number; title: string; decisions: string[]; jira_key: string | null; branch: string | null
   worktree: string | null; session_id: string | null; status: 'planned' | 'in_progress' | 'review' | 'done'

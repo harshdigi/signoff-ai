@@ -5,13 +5,14 @@ import * as b from '../shared/board'
 import { autonomyBrief, DECIDE_BRIEF, DISCUSS_BRIEF, getAutonomy, getDiscuss, LOCKED, MODES, PHASES, setAutonomy, setDiscuss } from '../shared/autonomy'
 import { getSettings } from './settings'
 import { getGodMode, GOD_MODE_BRIEF, GOD_MODE_OFF, setGodMode } from '../shared/project-map'
-import { changeStamp, decisionThread, readBoard } from './board-state'
+import { BoardSync, changeStamp, decisionThread, readBoard } from './board-state'
 import type { Store } from './store'
 import { defineCheck } from './checks'
 import { onBack, onScreen } from './visibility'
 import { sendTo } from './window-send'
 import { mapVersion } from './product-store'
 import { ensureStoreWatch, onStoreChange } from './db-watch'
+import type { Signer } from './signer'
 
 // The board is pushed at most this often; and checked this often in case the store watch missed a change.
 export const BOARD_PUSH_GAP_MS = 2000
@@ -20,7 +21,9 @@ export const BOARD_SAFETY_POLL_MS = 15_000
 // What the window may do to the board. Every write goes through the shared board operations (same rules as decide).
 // `by` is always 'board' or 'you': the window cannot act as a session.
 // wake: makes sure a session can receive a board message now (ChatManager.wake): started if it is not running.
-export function registerBoardIpc(db: Store, window: () => BrowserWindow | null, wake: (session: string) => string): () => void {
+// signer: an answer or a submitted review from the window is signed in the same transaction that saves it (signer.ts),
+// so nothing else that writes the store can pass for you.
+export function registerBoardIpc(db: Store, window: () => BrowserWindow | null, wake: (session: string) => string, signer: Signer): () => void {
   // After your answer is saved, its session is woken so the message reaches it. If waking fails (tmux gone, say),
   // the answer stays saved and the message waiting; the card shows "Not delivered yet" with Send now.
   const tryWake = (session: string | null): void => {
@@ -32,10 +35,18 @@ export function registerBoardIpc(db: Store, window: () => BrowserWindow | null, 
     }
   }
   ipcMain.handle('board:state', () => readBoard(db))
+  // What changed since the window last asked, and the older settled items in pages (board-state.ts BoardSync).
+  const sync = new BoardSync(db)
+  ipcMain.handle('board:sync', (_e, fresh: boolean) => sync.sync(fresh === true))
+  ipcMain.handle('board:history', () => sync.history())
   ipcMain.handle('board:thread', (_e, id: string) => decisionThread(db, id))
   ipcMain.handle('board:reviewDiff', (_e, review: string, change: string) =>
     (db.prepare('SELECT diff FROM review_changes WHERE review_id = ? AND change_id = ?').get(review, change) as { diff: string } | undefined)?.diff ?? '')
-  ipcMain.handle('board:answer', (_e, id: string, text: string) => tryWake(b.answerFromBoard(db, id, text)))
+  ipcMain.handle('board:answer', (_e, id: string, text: string) => tryWake(db.transaction(() => {
+    const session = b.answerFromBoard(db, id, text)
+    signer.sign(db, 'decision', id, 'window')
+    return session
+  })()))
   // Delivery: send waiting messages now (starting the session if needed), or put a stuck one back in the queue.
   ipcMain.handle('board:deliver', (_e, session: string) => wake(session))
   ipcMain.handle('board:resend', (_e, message: string) => wake(b.resendMessage(db, message)))
@@ -78,7 +89,11 @@ export function registerBoardIpc(db: Store, window: () => BrowserWindow | null, 
   ipcMain.handle('board:verdict', (_e, rid: string, cid: string, verdict: b.Verdict, comment?: string) => tryWake(b.setVerdict(db, rid, cid, verdict, comment)))
   ipcMain.handle('board:dismissReview', (_e, rid: string) => tryWake(b.dismissReview(db, rid)))
   ipcMain.handle('board:submit', (_e, rid: string, acceptRest: boolean, note?: string) => {
-    const status = b.submitReview(db, rid, { acceptRest, note })
+    const status = db.transaction(() => {
+      const outcome = b.submitReview(db, rid, { acceptRest, note })
+      signer.sign(db, 'review', rid, 'window')
+      return outcome
+    })()
     tryWake((db.prepare('SELECT session_id FROM reviews WHERE id = ?').get(rid) as { session_id: string | null }).session_id)
     return status
   })

@@ -81,7 +81,7 @@ describe('board items that need you', () => {
     expect(mac).toEqual([])
     postDecision(db, { ticket: 'KA-1', number: 'D2', session: 's1', question: 'Merge it?', action: 'consent' })
     const rid = addReview(db, { ticket: 'KA-1', session: 's1', title: 'Login fix', patch: PATCH, sensitive: [], checks: [], impact: null }).id
-    const a = requestApproval(db, 's1', 'Bash', { command: 'ls' })
+    const a = requestApproval(db, 's1', 'Bash', { command: 'ls' }, undefined, () => true)
     n.check()
     n.check() // nothing new
     expect(mac).toEqual([
@@ -95,7 +95,7 @@ describe('board items that need you', () => {
     const { db, n, mac } = setup()
     postDecision(db, { ticket: 'KA-1', number: 'D1', session: 's1', question: 'Quick one?' })
     answer(db, 'KA-1/D1', 'yes', 'you')
-    const a = requestApproval(db, 's1', 'Bash', { command: 'ls' })
+    const a = requestApproval(db, 's1', 'Bash', { command: 'ls' }, undefined, () => true)
     answerApproval(db, a.id, { allow: true, scope: 'once' })
     n.check()
     expect(mac).toEqual([])

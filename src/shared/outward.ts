@@ -14,7 +14,8 @@ export function isOutward(tool: string, input: Record<string, unknown> = {}): bo
     return !READ.test(verb) && !READ.test(action) && WRITE.test(action)
   }
   if (tool === 'Bash' && typeof input.command === 'string')
-    return /\b(git\s+push|gh\s+(pr|issue)\s+(create|merge|comment|close|edit)|gh\s+release\s+create)\b/.test(input.command)
+    // git's own options may sit before the verb: git -C ../repo push, git -c k=v push.
+    return /\b(git(?:\s+-[Cc]\s+\S+)*\s+push|gh\s+(pr|issue)\s+(create|merge|comment|close|edit)|gh\s+release\s+create)\b/.test(input.command)
   return false
 }
 

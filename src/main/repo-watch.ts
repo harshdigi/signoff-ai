@@ -6,16 +6,20 @@ import { watch, type FSWatcher } from 'fs'
 // not on a timer.
 // - changes settle for SETTLE_MS first, so a save or checkout of many files is one run;
 // - git's own churn (objects, logs, lock files) and node_modules are ignored;
-// - a watch that fails is dropped with a log line; the 60 s re-read still covers its repo.
+// - a watch that fails is dropped with a log line; the 60 s re-read still covers its repo;
+// - the change comes with the paths that changed (from the root), or null when there were over MAX_FILES_TOLD.
 const SETTLE_MS = 500
+const MAX_FILES_TOLD = 200
 const IGNORED = /(^|\/)(node_modules|\.git\/objects|\.git\/logs)(\/|$)|\.lock$/
 export const ignored = (file: string): boolean => IGNORED.test(file)
 
 export class RepoWatch {
   private watchers = new Map<string, FSWatcher>()
   private timers = new Map<string, NodeJS.Timeout>()
+  private changed = new Map<string, Set<string>>()
 
-  constructor(private onChange: (root: string) => void, private settleMs = SETTLE_MS) {}
+  // skip: which changed paths to leave out (the add-ons folder passes its own: it ignores all of .git).
+  constructor(private onChange: (root: string, files: string[] | null) => void, private settleMs = SETTLE_MS, private skip: (file: string) => boolean = ignored) {}
 
   // Watches exactly these roots: new ones start, ones no longer listed stop.
   set(roots: Iterable<string>): void {
@@ -35,11 +39,15 @@ export class RepoWatch {
   private add(root: string): void {
     try {
       const w = watch(root, { recursive: true }, (_event, file) => {
-        if (file && ignored(String(file))) return
+        if (file && this.skip(String(file))) return
+        const files = this.changed.get(root) ?? new Set<string>()
+        this.changed.set(root, files.add(file ? String(file) : ''))
         clearTimeout(this.timers.get(root))
         this.timers.set(root, setTimeout(() => {
           this.timers.delete(root)
-          this.onChange(root)
+          this.changed.delete(root)
+          // No path given for one of them, or too many: the caller is told it cannot know which.
+          this.onChange(root, files.has('') || files.size > MAX_FILES_TOLD ? null : [...files])
         }, this.settleMs))
       })
       w.on('error', (e) => {
@@ -57,5 +65,6 @@ export class RepoWatch {
     this.watchers.delete(root)
     clearTimeout(this.timers.get(root))
     this.timers.delete(root)
+    this.changed.delete(root)
   }
 }

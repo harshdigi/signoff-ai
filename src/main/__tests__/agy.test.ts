@@ -1,5 +1,8 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { randomBytes } from 'crypto'
+import { ApprovalDesk } from '../approval-desk'
+import { Signer } from '../signer'
 import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
@@ -71,7 +74,10 @@ let socket: string
 let n = 0
 const env = { PATH: process.env.PATH, HOME: process.env.HOME }
 let settings: Settings
+let desk: ApprovalDesk
+let deskLog: string[]
 beforeEach(() => {
+  deskLog = []
   dir = mkdtempSync(join(tmpdir(), 'tagy-'))
   writeFileSync(join(dir, 'agy'), FAKE)
   chmodSync(join(dir, 'agy'), 0o755)
@@ -87,8 +93,11 @@ beforeEach(() => {
   const tmux = new Tmux(join(__dirname, '../../../resources/tmux.conf'), socket)
   // The brief comes from the CLI hook; with no CLI here it falls back to the protocol file in the launch args.
   writeFileSync(join(dir, 'session-prompt.md'), 'PROTOCOL TEXT')
-  chat = new ChatManager(db, () => ({ args: ['--append-system-prompt-file', join(dir, 'session-prompt.md')], env: { DECISION_IDE_DB: 'x', DECISION_IDE_NODE: '/nonexistent', DECISION_IDE_CLI: '/nonexistent' }, decide: join(dir, 'bin', 'decide') }),
-    { settings: () => settings, files: () => [], attachments: join(dir, 'att'), host: tmux, copies: new TranscriptCopies(join(dir, 'copies'), () => settings.keepTranscriptCopies) }, terms)
+  chat = new ChatManager(db, () => ({ args: ['--append-system-prompt-file', join(dir, 'session-prompt.md')], env: { DECISION_IDE_DB: 'x' }, decide: join(dir, 'bin', 'decide') }),
+    {
+      settings: () => settings, files: () => [], attachments: join(dir, 'att'), host: tmux, copies: new TranscriptCopies(join(dir, 'copies'), () => settings.keepTranscriptCopies),
+      approvals: (desk = new ApprovalDesk(db, new Signer(randomBytes(32)), (line) => deskLog.push(line))), cli: () => Promise.reject(new Error('no CLI in this test'))
+    }, terms)
 })
 afterEach(() => {
   chat.stopAll()
@@ -145,7 +154,13 @@ describe('Antigravity sessions', () => {
     await until(() => pendingApprovals(db).length === 1)
     const a = pendingApprovals(db)[0]
     expect([a.session_id, a.tool_name, JSON.parse(a.input).command]).toEqual([id, 'Bash', 'echo hi'])
+    // SIGNOFF-61: an answer written straight to the store (not by the app) is not an answer. The card waits again.
     answerApproval(db, a.id, { allow: true, scope: 'chat' })
+    await until(() => deskLog.length === 1)
+    expect(deskLog).toEqual([`ignored an answer to permission prompt ${a.id} (Bash) that was not made in the app`])
+    expect([pendingApprovals(db).map((p) => p.id), logged().some((m) => m.permission)]).toEqual([[a.id], false])
+    // Your answer in the app is signed, and goes back.
+    desk.answer(a.id, { allow: true, scope: 'chat' })
     await until(() => said(id).includes('(turn end)'))
     expect(logged().find((m) => m.permission)).toEqual({ permission: 'always' })
     expect(said(id)).toEqual(['> please run it', '[tool Bash]', '[result hi]', 'echo: please run it', '(turn end)'])

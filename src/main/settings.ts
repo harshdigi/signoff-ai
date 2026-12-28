@@ -4,6 +4,9 @@ import { SAFE_MODES } from './security-rules'
 import type { Store } from './store'
 import { ASK, normalize, type Autonomy } from '../shared/autonomy'
 import { badPattern, SUGGESTED, type Rules } from '../shared/sensitive'
+import { PUBLIC_REPO } from '../shared/core-copy'
+import { DEFAULT_LOOK_ID, LOOK_ID } from '../shared/look'
+import { COPY_DAYS } from '../shared/copy-retention'
 
 // App settings the user changes in the Settings dialog. Stored as one JSON row in `settings`.
 // Every field has a stated default, used until the user saves a value.
@@ -37,7 +40,18 @@ export type Settings = {
   layout: Layout                     // default simple: few tabs and plain words; pro: every tab and control
   showNeedNotices: boolean           // default true: a notice (in the app, or macOS when elsewhere) when something needs you
   keepTranscriptCopies: boolean      // default true: Signoff keeps a gzip copy of each conversation (transcript-copies.ts)
+  transcriptCopyDays: number | null  // default null, until the first start records 90, or 0 (forever) when copies already exist (copy-retention.ts): a copy is deleted when its conversation has not changed for this many days
+  shareFunes: ShareFunes             // default 'ask': the app asks once before it shares one funes for all sessions; true: shared; false: one per session (funes-hub.ts shouldAskToShare)
+  removeDoneWorktrees: boolean       // default false: worktrees whose pull request is done stay until you remove them; true: the app removes them when nothing would be lost (done-worktrees.ts)
+  customizeSession: string | null    // default null: no Customize Signoff session yet; else its id (customize-session.ts)
+  coreSource: string                 // default the public repo: where your private copy of the app is cloned from (core-copy.ts); a git URL or a local folder
+  coreBaseRef: string                // default empty: the copy starts at this app's build commit; else a branch or commit in coreSource to start (and replay) from
+  look: string                       // default builtin:sign-here (the house look): the look in use, builtin:<name> or user:<name> (looks.ts); set by looks:use only
+  confirmBeforeSignOff: boolean      // default false: a click on a question's option answers it; true: the click selects it and Approve answers (SIGNOFF-61, board/sign-off.ts)
 }
+
+// 'ask': not answered yet. The app never changes the funes entry in ~/.claude.json before you say so.
+export type ShareFunes = boolean | 'ask'
 
 // Simple hides most tabs and side views behind More ▸ and ⌘K; Pro is the full layout.
 export const LAYOUTS = ['simple', 'pro'] as const
@@ -46,7 +60,7 @@ export type Layout = (typeof LAYOUTS)[number]
 // A skill on the top bar. key = catalog kind:name; label = what the button says (e.g. "Start my day").
 export type Pin = { key: string; label: string }
 
-export const DEFAULTS: Settings = { profile: 'developer', preferences: '', autoHandoff: true, handoffAt: 75, branching: 'main', branchTemplate: '{KEY}-{slug}', flowDocs: '', nearbySkills: true, pins: [], onOpen: null, askTicket: true, docsOffered: [], defaultMode: 'default', tidyDecisions: true, speechLocale: '', speechAutoSend: false, autonomy: ASK, discuss: false, idleSuspendMinutes: 20, funesOriginal: null, defaultEngine: 'claude', sensitiveRules: { default: SUGGESTED, folders: {} }, betaGodMode: false, keepSessionsOnQuit: false, tourDone: false, tourStep: 0, layout: 'simple', showNeedNotices: true, keepTranscriptCopies: true }
+export const DEFAULTS: Settings = { profile: 'developer', preferences: '', autoHandoff: true, handoffAt: 75, branching: 'main', branchTemplate: '{KEY}-{slug}', flowDocs: '', nearbySkills: true, pins: [], onOpen: null, askTicket: true, docsOffered: [], defaultMode: 'default', tidyDecisions: true, speechLocale: '', speechAutoSend: false, autonomy: ASK, discuss: false, idleSuspendMinutes: 20, funesOriginal: null, defaultEngine: 'claude', sensitiveRules: { default: SUGGESTED, folders: {} }, betaGodMode: false, keepSessionsOnQuit: false, tourDone: false, tourStep: 0, layout: 'simple', showNeedNotices: true, keepTranscriptCopies: true, transcriptCopyDays: null, shareFunes: 'ask', removeDoneWorktrees: false, customizeSession: null, coreSource: PUBLIC_REPO, coreBaseRef: '', look: DEFAULT_LOOK_ID, confirmBeforeSignOff: false }
 const KEY = 'app'
 
 export function getSettings(db: Store): Settings {
@@ -73,7 +87,17 @@ export function saveSettings(db: Store, patch: Partial<Settings>): Settings {
   if (patch.tourDone !== undefined && typeof patch.tourDone !== 'boolean') throw new Error(`bad walkthrough done ${String(patch.tourDone)}`)
   if (patch.tourStep !== undefined && !(Number.isInteger(patch.tourStep) && patch.tourStep >= 0 && patch.tourStep <= 6)) throw new Error(`bad walkthrough step ${String(patch.tourStep)}`)
   if (patch.showNeedNotices !== undefined && typeof patch.showNeedNotices !== 'boolean') throw new Error(`bad show notices ${String(patch.showNeedNotices)}`)
+  if (patch.shareFunes !== undefined && typeof patch.shareFunes !== 'boolean' && patch.shareFunes !== 'ask') throw new Error(`bad share funes ${String(patch.shareFunes)}`)
+  if (patch.removeDoneWorktrees !== undefined && typeof patch.removeDoneWorktrees !== 'boolean') throw new Error(`bad remove done worktrees ${String(patch.removeDoneWorktrees)}`)
   if (patch.keepTranscriptCopies !== undefined && typeof patch.keepTranscriptCopies !== 'boolean') throw new Error(`bad keep conversation copies ${String(patch.keepTranscriptCopies)}`)
+  if (patch.transcriptCopyDays !== undefined && !(typeof patch.transcriptCopyDays === 'number' && COPY_DAYS.includes(patch.transcriptCopyDays))) throw new Error(`conversation copies are kept ${COPY_DAYS.filter((d) => d).join(', ')} days or forever (0), not ${String(patch.transcriptCopyDays)}`)
+  if (patch.coreSource !== undefined && (typeof patch.coreSource !== 'string' || !patch.coreSource.trim() || patch.coreSource.startsWith('-'))) throw new Error('the source of your copy must be a git URL or a folder')
+  // git's "<helper>::<address>" form (ext::, fd::) makes git run a program as the transport: never a source.
+  if (patch.coreSource !== undefined && /^[A-Za-z0-9+.-]+::/.test(patch.coreSource.trim())) throw new Error('the source of your copy must be a git URL or a folder, not a transport helper (name::address)')
+  if (patch.funesOriginal !== undefined && patch.funesOriginal !== null && !(Array.isArray(patch.funesOriginal) && patch.funesOriginal.length > 0 && patch.funesOriginal.every((w) => typeof w === 'string' && w.length > 0))) throw new Error('the funes command must be a list of words')
+  if (patch.coreBaseRef !== undefined && (typeof patch.coreBaseRef !== 'string' || !/^([^\s-][^\s]*)?$/.test(patch.coreBaseRef))) throw new Error('the base of your copy must be one branch name or commit, or empty')
+  if (patch.look !== undefined && !(typeof patch.look === 'string' && LOOK_ID.test(patch.look))) throw new Error(`bad look ${String(patch.look).slice(0, 80)}`)
+  if (patch.confirmBeforeSignOff !== undefined && typeof patch.confirmBeforeSignOff !== 'boolean') throw new Error(`bad confirm before sign-off ${String(patch.confirmBeforeSignOff)}`)
   if (patch.layout !== undefined && !(LAYOUTS as readonly string[]).includes(patch.layout)) throw new Error(`bad layout ${String(patch.layout)}`)
   if (patch.speechLocale !== undefined && !/^([a-z]{2,3}([-_][A-Za-z0-9]{2,8})*)?$/.test(patch.speechLocale)) throw new Error(`bad voice input language ${patch.speechLocale}`)
   if (patch.defaultMode !== undefined && !(SAFE_MODES as readonly string[]).includes(patch.defaultMode)) throw new Error(`bad default mode ${patch.defaultMode}`)

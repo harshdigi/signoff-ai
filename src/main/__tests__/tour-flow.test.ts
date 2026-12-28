@@ -88,7 +88,7 @@ describe('both layouts', () => {
   // pick-project: the welcome screen; decision:/review: the sample cards in All decisions (open in both layouts).
   const ide = join(__dirname, '../../renderer/src')
   const PRO: Record<string, string> = {
-    'pick-project': 'App.tsx', composer: 'chat/ChatPanel.tsx', 'new-session': 'ide/Sidebar.tsx', 'active-session': 'ide/Sidebar.tsx',
+    'pick-project': 'App.tsx', composer: 'chat/ChatPanel.tsx', 'new-session': 'App.tsx', 'active-session': 'ide/Sidebar.tsx',
     decisions: 'board/Views.tsx', 'decision:': 'board/Cards.tsx', 'review:': 'board/Cards.tsx'
   }
   const SIMPLE: Record<string, string> = { ...PRO, changes: 'ide/SimpleTabs.tsx', questions: 'ide/SimpleTabs.tsx' }

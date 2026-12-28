@@ -1,5 +1,6 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { AWS_KEY_ID, GITHUB_TOKEN } from './redact'
 
 // Sensitive changes (SIGNOFF-44-REVIEW): a proposal that touches one of these areas is never accepted by Claude on
 // its own (D2). (The checks list it once came with was removed at the user's request.)
@@ -7,7 +8,8 @@
 // - A rule matches a changed file by path glob, or an added line by a word pattern (a regular expression).
 // - Claude may add reasons with --sensitive; it can never remove an area a rule matched.
 
-export const AREAS = ['auth', 'money', 'kyc', 'card', 'migration', 'merchant', 'secrets'] as const
+// The six areas the app ships, then ids from before the neutral set (SIGNOFF-60): rules saved earlier still carry them.
+export const AREAS = ['auth', 'money', 'personal', 'migration', 'api', 'secrets', 'kyc', 'card', 'merchant'] as const
 export type Area = (typeof AREAS)[number]
 export type Rule = { area: Area; paths: string[]; words: string[] }
 export type Rules = { default: Rule[]; folders: Record<string, Rule[]> }
@@ -15,27 +17,27 @@ export type Hit = { area: Area | 'claude'; why: string[] }
 export type Check = { text: string; kind: 'area' | 'assumption'; state: 'open' | 'ticked' | 'answered'; reply: string | null }
 
 export const AREA_NAMES: Record<Area, string> = {
-  auth: 'Auth and access', money: 'Money movement', kyc: 'KYC data', card: 'Card data',
-  migration: 'Database migration', merchant: 'Merchant-facing contract', secrets: 'Secrets'
+  auth: 'Sign-in and access', money: 'Payments and money', personal: 'Personal data',
+  migration: 'Database changes', api: 'Public API', secrets: 'Secrets',
+  kyc: 'Identity checks (older rule)', card: 'Card data (older rule)', merchant: 'Public API (older rule)'
 }
 
-// A name anywhere in the path: a file (payouts.rb) or a folder (payouts/create.rb).
+// A name anywhere in the path: a file (refunds.rb) or a folder (refunds/create.rb).
 const named = (...words: string[]): string[] => words.flatMap((w) => [`**/*${w}*`, `**/*${w}*/**`])
 
-// The suggested set. Word patterns use word boundaries so "card" in "dashboard card" or "Cards.tsx" does not match.
+// The suggested set: generic areas any project can have, nothing from one line of business.
+// Word patterns use word boundaries, so "refund" does not match "refunded_at_label".
 export const SUGGESTED: Rule[] = [
   { area: 'auth', paths: ['**/auth/**', ...named('authenticat', 'authoriz', 'permission', 'rbac', 'login', 'password')],
     words: ['\\bauthenticate\\b', '\\bauthorize\\b', '\\bjwt\\b', '\\bbcrypt\\b', 'skip_before_action'] },
-  { area: 'money', paths: named('payout', 'refund', 'ledger', 'settlement', 'remittance', 'payin'),
-    words: ['\\bfx_rate\\b', '\\bexchange_rate\\b', '\\bledger\\b', '\\bdebit\\b', '\\bcredit_amount\\b'] },
-  { area: 'kyc', paths: named('kyc', 'aadhaar', 'passport', 'rfi'),
-    words: ['\\baadhaar\\b', '\\bpan_number\\b', '\\bpassport_number\\b', '\\bkyc_document'] },
-  { area: 'card', paths: [...named('card_issu'), '**/cards/**'],
-    words: ['\\bcvv\\b', '\\bcard_number\\b', '\\bpan\\b'] },
+  { area: 'money', paths: named('payment', 'billing', 'invoice', 'refund'),
+    words: ['\\brefund\\b', '\\bledger\\b', '\\bexchange_rate\\b', '\\bamount_cents\\b', '\\bcvv\\b', '\\bcard_number\\b'] },
+  { area: 'personal', paths: ['**/pii/**', '**/gdpr/**', ...named('personal_data', 'passport', 'identity_doc')],
+    words: ['\\bssn\\b', '\\bdate_of_birth\\b', '\\bpassport_number\\b', '\\bnational_id\\b'] },
   { area: 'migration', paths: ['db/migrate/**', '**/migrations/**', '**/migrate-*.sql', '**/schema.sql', 'db/schema.rb', 'db/structure.sql'], words: [] },
-  { area: 'merchant', paths: ['**/controllers/api/**', '**/api/v[0-9]*/**', ...named('webhook'), '**/sdk*/**', '**/checkout/**', '**/serializers/api/**', '**/openapi*'], words: [] },
+  { area: 'api', paths: ['**/controllers/api/**', '**/api/v[0-9]*/**', ...named('webhook'), '**/sdk*/**', '**/serializers/api/**', '**/openapi*'], words: [] },
   { area: 'secrets', paths: ['**/.env*', '**/credentials*', ...named('secret'), '**/*.pem', '**/*.key'],
-    words: ['(api[_-]?key|secret|password|token)\\s*[:=]\\s*[\'"][^\'"]{8,}', '\\bghp_[A-Za-z0-9]{20,}', '\\bxox[bp]-', '\\bAKIA[0-9A-Z]{16}\\b', 'postgres(ql)?://[^\\s:]+:[^\\s@]+@'] }
+    words: ['(api[_-]?key|secret|password|token)\\s*[:=]\\s*[\'"][^\'"]{8,}', GITHUB_TOKEN, '\\bxox[bp]-', AWS_KEY_ID,'postgres(ql)?://[^\\s:]+:[^\\s@]+@'] }
 ]
 
 // Glob to RegExp: ** any depth, * within one path part, ? one character. Matched against the repo-relative path,

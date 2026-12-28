@@ -1,0 +1,9 @@
+{
+  "id": "hello",
+  "name": "Hello",
+  "version": "1.0.0",
+  "api": 1,
+  "entry": "main.js",
+  "permissions": [],
+  "description": "The example add-on: a command, a side view and a file icon for Ruby files."
+}

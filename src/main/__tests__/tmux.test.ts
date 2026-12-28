@@ -42,6 +42,18 @@ describe('Tmux', () => {
     expect(tmux.has('s1')).toBe(false)
   })
 
+  it('says when its server started, and ends the server with every session on it', () => {
+    expect(tmux.serverStartedAt()).toBe(null) // no server yet
+    tmux.stopServer() // nothing runs: nothing to do
+    const before = Math.floor(Date.now() / 1000) * 1000
+    tmux.start('s1', { cwd: '/tmp', command: ['sleep', '30'], env: {}, unset: [], cols: 80, rows: 20 })
+    tmux.start('s2', { cwd: '/tmp', command: ['sleep', '30'], env: {}, unset: [], cols: 80, rows: 20 })
+    const started = tmux.serverStartedAt()!
+    expect([started >= before, started <= Date.now()]).toEqual([true, true])
+    tmux.stopServer()
+    expect([tmux.panes(), tmux.serverStartedAt()]).toEqual([[], null])
+  })
+
   it('attaching uses the same socket and config', () => {
     expect(tmux.attach('s1')).toEqual({ command: 'tmux', args: ['-L', socket, '-f', join(__dirname, '../../../resources/tmux.conf'), 'attach', '-t', '=s1'] })
   })

@@ -42,8 +42,8 @@ describe('worktree-aware review', () => {
       ['abc-1', false, 'main', ['modified a.rb', 'added b.rb', 'untracked c.rb']]
     ])
     const branch = r.groups[1]
-    expect(setFileDiff(branch, branch.files[1])).toMatchObject({ original: '', modified: 'committed on branch\n' })
-    expect(setFileDiff(branch, branch.files[0])).toMatchObject({ original: 'one\n', modified: 'edited\n' })
+    expect(await setFileDiff(branch, branch.files[1])).toMatchObject({ original: '', modified: 'committed on branch\n' })
+    expect(await setFileDiff(branch, branch.files[0])).toMatchObject({ original: 'one\n', modified: 'edited\n' })
 
     const unc = (await review(root, 'uncommitted')).groups[1]
     expect([unc.base, unc.files.map((f) => f.path)]).toEqual([null, ['a.rb', 'c.rb']])

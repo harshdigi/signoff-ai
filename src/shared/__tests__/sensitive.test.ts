@@ -1,7 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { describe, expect, it } from 'vitest'
-import { addedLines, badPattern, globRe, match, rulesFor, SUGGESTED, unlabelled, type Rules } from '../sensitive'
+import { addedLines, AREA_NAMES, badPattern, globRe, match, rulesFor, SUGGESTED, unlabelled, type Rules } from '../sensitive'
 
 // SIGNOFF-44-REVIEW: what makes a proposal sensitive, and the labels on its summary points.
 describe('sensitive rules', () => {
@@ -13,14 +13,34 @@ describe('sensitive rules', () => {
 
   it('the suggested set matches each area by path or by an added line, and leaves plain code alone', () => {
     const areas = (files: string[], added: string[] = []): string[] => match(SUGGESTED, files, added).map((h) => h.area)
-    expect(areas(['app/services/payouts/create.rb'])).toEqual(['money'])
-    expect(areas(['app/models/customer_kyc.rb'])).toEqual(['kyc'])
+    expect(areas(['app/services/payments/create.rb'])).toEqual(['money'])
+    expect(areas(['app/models/pii/customer.rb'])).toEqual(['personal'])
+    expect(areas(['app/x.rb'], ['user.date_of_birth = params[:dob]'])).toEqual(['personal'])
+    expect(areas(['lib/auth/session.ts'])).toEqual(['auth'])
     expect(areas(['db/migrate/20261104_add.rb'])).toEqual(['migration'])
     expect(areas(['src/main/store/migrate-28.sql'])).toEqual(['migration'])
-    expect(areas(['app/controllers/api/v1/orders_controller.rb'])).toEqual(['merchant'])
+    expect(areas(['app/controllers/api/v1/orders_controller.rb'])).toEqual(['api'])
     expect(areas(['app/x.rb'], ['  token = "abcd1234efgh"'])).toEqual(['secrets'])
-    expect(areas(['app/x.rb'], ['card.cvv = params[:cvv]'])).toEqual(['card'])
+    expect(areas(['app/x.rb'], ['card.cvv = params[:cvv]'])).toEqual(['money'])
     expect(areas(['src/renderer/src/board/Cards.tsx', 'src/main/chat.ts'], ['<div className="card">dashboard card</div>'])).toEqual([])
+  })
+
+  // SIGNOFF-60: the shipped set is for any project, not one line of business.
+  it('the suggested set is six generic areas with plain names', () => {
+    expect(SUGGESTED.map((r) => r.area)).toEqual(['auth', 'money', 'personal', 'migration', 'api', 'secrets'])
+    expect(SUGGESTED.map((r) => AREA_NAMES[r.area])).toEqual(['Sign-in and access', 'Payments and money', 'Personal data', 'Database changes', 'Public API', 'Secrets'])
+  })
+  it('the suggested set names nothing from a payments company', () => {
+    const shipped = JSON.stringify(SUGGESTED).toLowerCase()
+    for (const word of ['payout', 'remittance', 'settlement', 'payin', 'aadhaar', 'kyc', 'rfi', 'card_issu', 'merchant', 'fx_rate', 'pan_number', '\\\\bpan\\\\b', 'checkout']) expect(shipped, word).not.toContain(word)
+    const areas = (files: string[], added: string[] = []): string[] => match(SUGGESTED, files, added).map((h) => h.area)
+    expect(areas(['app/services/payouts/create.rb', 'app/models/customer_kyc.rb', 'src/components/cards/Tile.tsx'], ['map.pan(dx, dy)'])).toEqual([])
+  })
+  it('rules saved before the neutral set keep their areas', () => {
+    const saved: Rules = { default: [{ area: 'kyc', paths: ['**/kyc/**'], words: [] }, { area: 'card', paths: [], words: [] }, { area: 'merchant', paths: [], words: [] }], folders: {} }
+    expect(badPattern(saved)).toBeNull()
+    expect(match(saved.default, ['app/kyc/doc.rb'], [])).toEqual([{ area: 'kyc', why: ['app/kyc/doc.rb'] }])
+    expect(saved.default.map((r) => AREA_NAMES[r.area])).toEqual(['Identity checks (older rule)', 'Card data (older rule)', 'Public API (older rule)'])
   })
 
   it('says why: the files and lines that matched, at most five', () => {

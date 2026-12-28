@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react'
 
 // Siri & Shortcuts: Siri runs a Shortcut by its name ("Hey Siri, standup points"). Two kinds of Shortcut:
-// a spoken answer (signoff ask, no window) and "open the app and run a skill" (a decision-ide:// link).
+// a spoken answer (signoff ask, no window) and "open the app and run a skill" (a signoff:// link).
 type Info = { ask: string; runUrl: string; askUrl: string }
 
 function Copy({ text }: { text: string }): React.JSX.Element {
@@ -30,7 +30,7 @@ export default function ShortcutsHelp({ close, pinned }: { close: () => void; pi
         {!info ? <p className="meta">Loading…</p> : (
           <>
             <h4>1. Ask by voice, hear the answer</h4>
-            <p className="meta">For "give me points for today's standup" or "what's the update on ABC-9015". Runs Claude in your open project with your skills and tools; nothing is edited and nothing waits for approval.</p>
+            <p className="meta">For "give me points for today's standup" or "what changed since yesterday". Runs Claude in your open project with your skills and tools; nothing is edited and nothing waits for approval.</p>
             <ol>
               <li>Shortcuts → New Shortcut. Its name is what you say to Siri, e.g. <b>Standup points</b>.</li>
               <li>Add <b>Run Shell Script</b> (Shell: zsh). Paste one of these:</li>
@@ -43,7 +43,7 @@ export default function ShortcutsHelp({ close, pinned }: { close: () => void; pi
               <li>Add <b>Speak Text</b> with the Shell Script Result (or <b>Show Result</b> to see it).</li>
               <li>Say "Hey Siri, Standup points".</li>
             </ol>
-            <p className="meta">"Find my meeting" needs Claude to read your calendar: turn on the Google Calendar or Microsoft 365 connector on claude.ai (Integrations), and allow its read tool once in Claude Code.</p>
+            <p className="meta">"Find my meeting" needs Claude to read your calendar: turn on the Google Calendar or Microsoft 365 connector on claude.ai (Connectors), and allow its read tool once in Claude Code.</p>
 
             <h4>2. Open the app and run a skill</h4>
             <p className="meta">Add <b>Open URLs</b> to a Shortcut with:</p>
