@@ -175,9 +175,9 @@ export default function Settings({ close, changed, start, catalog, addons, custo
     ),
     sessionHost: () => (
       <>
+        <label className="inline"><input type="radio" name="session-host" checked={s.sessionHost === 'own'} onChange={() => saver.put('sessionHost', { sessionHost: 'own' })} /> Signoff&apos;s own host</label>
         <label className="inline"><input type="radio" name="session-host" checked={s.sessionHost === 'tmux'} onChange={() => saver.put('sessionHost', { sessionHost: 'tmux' })} /> tmux</label>
-        <label className="inline"><input type="radio" name="session-host" checked={s.sessionHost === 'own'} onChange={() => saver.put('sessionHost', { sessionHost: 'own' })} /> Signoff&apos;s own host (beta)</label>
-        <div className="meta">For new sessions; running ones stay where they are. The own host is faster, needs nothing installed, and a session opened in Terminal scrolls and copies as usual there. If you start claude in your own terminal, open a new terminal window after changing this.</div>
+        <div className="meta">For new sessions; running ones stay where they are. The own host is faster, needs nothing installed, and a session opened in Terminal scrolls and copies as usual there. Pick tmux if a session gives you trouble; it has to be installed. If you start claude in your own terminal, open a new terminal window after changing this.</div>
       </>
     ),
     account: () => <AccountSettings sendCounts={s.sendDailyCounts} setSendCounts={(on) => saver.put('account', { sendDailyCounts: on })} />,

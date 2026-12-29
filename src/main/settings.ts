@@ -37,7 +37,7 @@ export type Settings = {
   idleSuspendMinutes: number         // default 20: an app session idle this long is suspended to free memory; 0 = never (SIGNOFF-42-IDLE/D1)
   betaGodMode: boolean               // default false: God mode beta (project map) is off; on, each session can still switch it off (SIGNOFF-51)
   keepSessionsOnQuit: boolean        // default false: quitting stops the app's sessions; true: they keep running and are attached again at the next start
-  sessionHost: HostKind              // default tmux: where new sessions run; own: Signoff's own host (own-host.ts). Running ones stay where they are (SIGNOFF-70)
+  sessionHost: HostKind              // default own: where new sessions run: Signoff's own host (own-host.ts), or tmux. Running ones stay where they are (SIGNOFF-70)
   tourDone: boolean                  // default false: the walkthrough opens once on start; true after it is finished or skipped
   tourStep: number                   // default 0: the last walkthrough step shown (0 = Setup … 6 = Done)
   layout: Layout                     // default simple: few tabs and plain words; pro: every tab and control
@@ -75,7 +75,7 @@ export type Layout = (typeof LAYOUTS)[number]
 // A skill on the top bar. key = catalog kind:name; label = what the button says (e.g. "Start my day").
 export type Pin = { key: string; label: string }
 
-export const DEFAULTS: Settings = { sessionHost: 'tmux', sendDailyCounts: true, profile: 'developer', preferences: '', autoHandoff: true, handoffAt: 75, branching: 'main', branchTemplate: '{KEY}-{slug}', flowDocs: '', nearbySkills: true, pins: [], onOpen: null, askTicket: true, docsOffered: [], defaultMode: 'default', tidyDecisions: true, speechLocale: '', speechAutoSend: false, autonomy: ASK, discuss: false, idleSuspendMinutes: 20, funesOriginal: null, defaultEngine: 'claude', sensitiveRules: { default: SUGGESTED, folders: {} }, betaGodMode: false, keepSessionsOnQuit: false, tourDone: false, tourStep: 0, layout: 'simple', showNeedNotices: true, keepTranscriptCopies: true, transcriptCopyDays: null, shareFunes: 'ask', removeDoneWorktrees: false, customizeSession: null, coreSource: PUBLIC_REPO, coreBaseRef: '', look: DEFAULT_LOOK_ID, confirmBeforeSignOff: false, fileIcons: 'seti', fileTypes: DEFAULT_FILE_TYPES, languageServersOff: [], languageServerChoice: {}, recordClaudeUsage: true }
+export const DEFAULTS: Settings = { sessionHost: 'own', sendDailyCounts: true, profile: 'developer', preferences: '', autoHandoff: true, handoffAt: 75, branching: 'main', branchTemplate: '{KEY}-{slug}', flowDocs: '', nearbySkills: true, pins: [], onOpen: null, askTicket: true, docsOffered: [], defaultMode: 'default', tidyDecisions: true, speechLocale: '', speechAutoSend: false, autonomy: ASK, discuss: false, idleSuspendMinutes: 20, funesOriginal: null, defaultEngine: 'claude', sensitiveRules: { default: SUGGESTED, folders: {} }, betaGodMode: false, keepSessionsOnQuit: false, tourDone: false, tourStep: 0, layout: 'simple', showNeedNotices: true, keepTranscriptCopies: true, transcriptCopyDays: null, shareFunes: 'ask', removeDoneWorktrees: false, customizeSession: null, coreSource: PUBLIC_REPO, coreBaseRef: '', look: DEFAULT_LOOK_ID, confirmBeforeSignOff: false, fileIcons: 'seti', fileTypes: DEFAULT_FILE_TYPES, languageServersOff: [], languageServerChoice: {}, recordClaudeUsage: true }
 const KEY = 'app'
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 
