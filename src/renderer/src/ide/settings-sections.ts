@@ -29,6 +29,7 @@ export const ROWS = [
   { id: 'notifications', section: 'general', title: 'Notifications', fields: ['showNeedNotices'], find: 'notices alerts needs you' },
   { id: 'voice', section: 'general', title: 'Voice typing', fields: ['speechLocale', 'speechAutoSend'], find: 'voice input microphone dictation language speech' },
   { id: 'quit', section: 'general', title: 'When you quit', fields: ['keepSessionsOnQuit'], find: 'on quit keep sessions running' },
+  { id: 'sessionHost', section: 'general', title: 'Where sessions run', fields: ['sessionHost'], find: 'tmux session host engine terminal fast speed background' },
   { id: 'health', section: 'general', title: 'App health', fields: [], find: 'cpu memory sessions running slow background' },
   // Opens the Languages page. languageServersOff and languageServerChoice are saved by main (languages:setNever, languages:pick).
   { id: 'languages', section: 'general', title: 'Languages', fields: ['fileTypes', 'languageServersOff', 'languageServerChoice'], find: 'language servers smarter help go to definition hover error marks file types endings extensions lsp ruby typescript python' },

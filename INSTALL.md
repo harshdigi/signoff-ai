@@ -43,7 +43,7 @@ On first start a short Setup screen checks four things. Each has a button:
    the terminal panel).
 2. **Sign in**: Claude Code's own sign-in opens in your browser. The app never sees your login.
 3. **git**: on a Mac this installs the macOS Command Line Tools if git is missing.
-4. **tmux**: chats run in tmux, so a chat can also be opened in Terminal. Installs it with Homebrew; if you have no
+4. **tmux** (not needed when Settings → Where sessions run is set to Signoff's own host): chats run in tmux, so a chat can also be opened in Terminal. Installs it with Homebrew; if you have no
    Homebrew, it installs Homebrew first (it asks for your Mac password in the terminal panel).
 
 Then click **Open Folder…** and pick a project. The app asks once whether you trust that folder

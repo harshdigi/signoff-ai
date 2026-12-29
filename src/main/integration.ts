@@ -12,7 +12,8 @@ import { SOCKET } from './tmux'
 //   app closed the hooks do nothing and the session runs as plain Claude Code.
 // - Replaces the prototype board's hooks (decision-board/hooks/*.sh), if present. Other hooks are not touched.
 // - No permission hook: in your own terminal it would hold Claude Code's prompt until you answered in the app.
-// - Wraps `claude` in your shell (~/.zshrc or ~/.bashrc) so it runs in the app's tmux: one session, usable from both.
+// - Wraps `claude` in your shell (~/.zshrc or ~/.bashrc) so it runs in the app's tmux, or on its own session host when
+//   Settings says so: one session, usable from both.
 // - Undo removes what was added and puts back what was removed.
 
 type Hook = { type: string; command?: string; timeout?: number; statusMessage?: string }
@@ -21,7 +22,9 @@ type Settings = { hooks?: Record<string, Entry[]> } & Record<string, unknown>
 type Removed = { event: string; hook: Hook }
 type State = { launcher: string; removed: Removed[]; backup: string; at: string; shellFile?: string | null }
 // client: the signoff command of this app (paths.ts cliClient), a small client of the running app.
-export type App = { client: string; resources: string; db: string; shell: string }
+// host: Signoff's own session host, when new sessions run there; null: tmux.
+export type OwnHostAt = { program: string; dir: string }
+export type App = { client: string; resources: string; db: string; shell: string; host: OwnHostAt | null }
 export type Plan = {
   on: boolean; settingsPath: string; launcher: string; before: string; after: string; removed: string[]; added: string[]; prototypeBoard: string | null
   shellFile: string | null; shellBlock: string
@@ -44,7 +47,9 @@ const START = '# >>> Decision IDE: claude runs in a shared tmux session (Setting
 const END = '# <<< Decision IDE <<<'
 // zsh or bash; other shells get no wrapper (their sessions still register, but are not shared).
 const shellFile = (home: string, shell: string): string | null => (shell.endsWith('zsh') ? join(home, '.zshrc') : shell.endsWith('bash') ? join(home, '.bashrc') : null)
-export const shellBlock = (conf: string): string => [
+const withoutSessionVars = `env ${SESSION_VARS.map((v) => `-u ${v}`).join(' ')}`
+export const shellBlock = (conf: string, host: OwnHostAt | null): string => (host ? ownHostBlock(host) : tmuxBlock(conf))
+const tmuxBlock = (conf: string): string => [
   START,
   'claude() {',
   '  # Plain claude when not at a terminal, in print mode, already shared, or without tmux or the app.',
@@ -52,7 +57,25 @@ export const shellBlock = (conf: string): string => [
   '    command claude "$@"; return',
   '  fi',
   '  local name="claude-$(date +%Y%m%d-%H%M%S)-$$"',
-  `  tmux -L ${SOCKET} -f ${q(conf)} new-session -s "$name" -c "$PWD" -e DECISION_IDE_TMUX="$name" -- env ${SESSION_VARS.map((v) => `-u ${v}`).join(' ')} claude "$@"`,
+  `  tmux -L ${SOCKET} -f ${q(conf)} new-session -s "$name" -c "$PWD" -e DECISION_IDE_TMUX="$name" -- ${withoutSessionVars} claude "$@"`,
+  '}',
+  END
+].join('\n')
+// The session starts in the background and this window attaches to it, so closing the window leaves it running.
+// - Fallback: it cannot start there: the host says why, the wrapper says so too, and claude runs unshared.
+const ownHostBlock = (host: OwnHostAt): string => [
+  START,
+  'claude() {',
+  '  # Plain claude when not at a terminal, in print mode, already shared, or without the app.',
+  `  if [[ ! -t 0 || ! -t 1 || -n "$DECISION_IDE_TMUX" || " $* " == *" -p "* || " $* " == *" --print "* || ! -x ${q(host.program)} ]]; then`,
+  '    command claude "$@"; return',
+  '  fi',
+  '  local name="claude-$(date +%Y%m%d-%H%M%S)-$$" size="$(stty size)"',
+  `  if ${q(host.program)} start ${q(host.dir)} "$name" "\${size#* }" "\${size% *}" "$PWD" -- ${withoutSessionVars} DECISION_IDE_TMUX="$name" claude "$@" >/dev/null; then`,
+  `    ${q(host.program)} attach ${q(host.dir)} "$name"; return`,
+  '  fi',
+  '  echo "Signoff AI could not share this session (the reason is above). claude runs on its own." >&2',
+  '  command claude "$@"',
   '}',
   END
 ].join('\n')
@@ -87,7 +110,7 @@ function apply(s: Settings, launcher: string, home: string): { next: Settings; r
   return { next: { ...s, hooks }, removed, board }
 }
 
-export function integrationPlan(home: string, stateFile: string, app: Pick<App, 'resources' | 'shell'>): Plan {
+export function integrationPlan(home: string, stateFile: string, app: Pick<App, 'resources' | 'shell' | 'host'>): Plan {
   const p = paths(home)
   const before = readSettings(p.settings)
   const { next, removed, board } = apply(before, p.launcher, home)
@@ -95,7 +118,7 @@ export function integrationPlan(home: string, stateFile: string, app: Pick<App, 
   return {
     on: !!readState(stateFile), settingsPath: p.settings, launcher: p.launcher, before: show(before), after: show(next),
     removed: removed.map((r) => `${r.event}: ${r.hook.command}`), added, prototypeBoard: board && existsSync(board) ? board : null,
-    shellFile: shellFile(home, app.shell), shellBlock: shellBlock(join(app.resources, 'tmux.conf'))
+    shellFile: shellFile(home, app.shell), shellBlock: shellBlock(join(app.resources, 'tmux.conf'), app.host)
   }
 }
 
@@ -125,7 +148,7 @@ export function enableIntegration(home: string, stateFile: string, app: App): Pl
   writeFileSync(p.settings, show(next))
   // The wrapper: replaces an earlier copy of the block, never anything else in the file.
   const rc = shellFile(home, app.shell)
-  if (rc) writeFileSync(rc, withoutBlock(existsSync(rc) ? readFileSync(rc, 'utf8') : '').replace(/\n*$/, '\n\n') + shellBlock(join(app.resources, 'tmux.conf')) + '\n')
+  if (rc) writeFileSync(rc, withoutBlock(existsSync(rc) ? readFileSync(rc, 'utf8') : '').replace(/\n*$/, '\n\n') + shellBlock(join(app.resources, 'tmux.conf'), app.host) + '\n')
   // Removed hooks from an earlier enable are kept, so Undo still restores them.
   const prev = readState(stateFile)
   writeFileSync(stateFile, JSON.stringify({ launcher: p.launcher, removed: [...(prev?.removed ?? []), ...removed], backup, at: new Date().toISOString(), shellFile: rc } satisfies State, null, 2))
@@ -142,13 +165,17 @@ export function repairIntegration(home: string, stateFile: string, app: App): bo
   const text = readFileSync(p.launcher, 'utf8')
   // Also when the signoff launcher (added after the rename) is still missing.
   const aliasMissing = !existsSync(p.alias)
-  if (!text.includes(MARKER) || (text.includes(`exec ${q(app.client)} `) && !aliasMissing)) return false
+  // The wrapper in your shell file is there but is another one than this app writes now (Settings → Where sessions run).
+  const rc = shellFile(home, app.shell)
+  const shell = rc && existsSync(rc) ? readFileSync(rc, 'utf8') : ''
+  const wrapperChanged = shell.includes(START) && !shell.includes(shellBlock(join(app.resources, 'tmux.conf'), app.host))
+  if (!text.includes(MARKER) || (text.includes(`exec ${q(app.client)} `) && !aliasMissing && !wrapperChanged)) return false
   enableIntegration(home, stateFile, app)
   return true
 }
 
 // Takes out our hooks wherever they are now, puts the removed ones back (each as its own entry), deletes the launcher.
-export function disableIntegration(home: string, stateFile: string, app: Pick<App, 'resources' | 'shell'>): Plan {
+export function disableIntegration(home: string, stateFile: string, app: Pick<App, 'resources' | 'shell' | 'host'>): Plan {
   const p = paths(home)
   const state = readState(stateFile)
   if (!state) throw new Error('terminal integration is not on')
