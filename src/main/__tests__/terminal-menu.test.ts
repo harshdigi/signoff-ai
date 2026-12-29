@@ -1,7 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { describe, expect, it } from 'vitest'
-import { keysToChoose, terminalMenu } from '../terminal-menu'
+import { keysToChoose, sameMenu, terminalMenu, type TerminalMenu } from '../terminal-menu'
 
 const RULE = '─'.repeat(60)
 
@@ -50,6 +50,11 @@ describe("Claude Code's terminal menus", () => {
     const footer = '  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt'
     expect(terminalMenu(['Done.', RULE, '❯ ', RULE, footer])).toBeNull()
     expect(terminalMenu(['Done.', RULE, '❯ fix the login bug', '  and add a test', RULE, footer])).toBeNull()
+  })
+
+  it('the same question stays the same while its countdown ticks or the cursor moves, not when the command differs', () => {
+    const asked = (left: string, command: string, selected = 0): TerminalMenu => ({ question: 'Do you want to proceed?', options: ['Yes', 'No'], selected, detail: [command, `⚠ Claude Code will automatically block this request in ${left}, to avoid holding up an unattended session`] })
+    expect([sameMenu(asked('1:53', 'rm a'), asked('0:09', 'rm a', 1)), sameMenu(asked('1:53', 'rm a'), asked('1:53', 'rm b'))]).toEqual([true, false])
   })
 
   it('moves from the highlighted option to the chosen one, then confirms', () => {

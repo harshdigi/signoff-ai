@@ -1,6 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import type { DayCounts } from '../shared/access-view'
+import type { Usage } from '../shared/feedback'
 import type { Store } from './store'
 import { TOUR_SESSION } from './tour'
 
@@ -23,3 +24,7 @@ export function dailyCounts(db: Store, now = Date.now()): DayCounts[] {
     reviews: count(signed, 'review', d)
   }))
 }
+
+// How much someone has used the app, to know when to ask for feedback (shared/feedback.ts). Stays on this Mac.
+export const usageSoFar = (db: Store): Usage =>
+  db.prepare("SELECT count(*) AS answers, count(DISTINCT substr(signed_at, 1, 10)) AS days FROM signatures WHERE kind IN ('decision', 'review') AND origin = 'window'").get() as Usage

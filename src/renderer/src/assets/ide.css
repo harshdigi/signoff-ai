@@ -30,7 +30,7 @@ select, input { font: inherit; color: var(--ink); background: var(--panel); bord
 
 /* toolbar */
 /* One line, fixed height: nothing in it wraps (long names are cut with …). 72 px on the left: the window buttons,
-   except in full screen, where macOS hides them. */
+   except in full screen, where macOS hides them, and on systems that keep them in their own title bar. */
 .toolbar { display: flex; align-items: center; gap: 10px; height: 38px; padding: 0 10px 0 72px; background: var(--bar); border-bottom: 1px solid var(--edge); -webkit-app-region: drag; white-space: nowrap; overflow: visible; }
 .toolbar.full { padding-left: 12px; }
 .toolbar button, .toolbar .dropdown { -webkit-app-region: no-drag; }
@@ -287,6 +287,9 @@ button.secret-mask:hover:not(:disabled) { background: var(--line); color: var(--
 .ccard { position: relative; background: var(--panel); border: 1px solid var(--line); border-top: 3px solid var(--brand); border-radius: var(--r-3); padding: 10px 14px 12px; margin: 0 0 10px 9px; box-shadow: var(--shadow-2); }
 .ccard > .flag { margin: 0 0 6px -24px; }
 .ccard-head { margin-bottom: 6px; }
+.ccard.in-terminal > summary { display: flex; align-items: center; }
+.ccard.in-terminal > summary .flag { order: -1; margin: 0 16px 0 -24px; }
+.ccard.in-terminal[open] > summary { margin-bottom: 8px; }
 .term-q { font-weight: 600; margin: 4px 0 6px; }
 .term-options { display: flex; flex-direction: column; align-items: stretch; gap: 4px; }
 .term-options button { text-align: left; white-space: normal; }

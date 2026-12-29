@@ -16,7 +16,8 @@ const KEY_BYTES = 32
 export const KEY_FILE = 'signing-key'
 
 // How the key file is encrypted. The app passes Electron's safeStorage; tests pass their own.
-export type Vault = { available(): boolean; encrypt(text: string): Buffer; decrypt(data: Buffer): string }
+// missing: why there is none, in words for the user.
+export type Vault = { missing?: string; available(): boolean; encrypt(text: string): Buffer; decrypt(data: Buffer): string }
 // kept: the key will be the same at the next start. Not kept: answers signed in this run stop counting after a restart.
 export type LoadedKey = { key: Buffer; created: boolean; kept: boolean; problem: string | null }
 
@@ -26,7 +27,7 @@ export type LoadedKey = { key: Buffer; created: boolean; kept: boolean; problem:
 //   so a Keychain prompt you dismissed once does not throw the real key away. `problem` says which.
 export function loadKey(file: string, vault: Vault): LoadedKey {
   const forThisRun = (problem: string): LoadedKey => ({ key: randomBytes(KEY_BYTES), created: false, kept: false, problem })
-  if (!vault.available()) return forThisRun('the system keychain is not available')
+  if (!vault.available()) return forThisRun(vault.missing ?? 'the system keychain is not available')
   if (existsSync(file)) {
     try {
       const key = Buffer.from(vault.decrypt(readFileSync(file)), 'base64')

@@ -1,5 +1,6 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { keys } from '../ide/platform'
 import { useEffect, useRef, useState } from 'react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -297,9 +298,9 @@ export function DecisionCard({ d, b, refresh, onRun, startOpen }: { d: Decision;
               <span className="grow" />
               {plain && !d.options.length && <button className="primary" onClick={() => setPanel(panel === 'other' ? null : 'other')}><Icon name="pen" />Answer…</button>}
               {plain && d.options.length > 0 && (approve
-                ? <button className="primary" title={`Sign off: ${approve}`} onClick={() => answerOption(approve)}><Icon name="pen" />Approve {optionLetter(names.indexOf(approve))}<kbd>⌘⏎</kbd></button>
+                ? <button className="primary" title={`Sign off: ${approve}`} onClick={() => answerOption(approve)}><Icon name="pen" />Approve {optionLetter(names.indexOf(approve))}<kbd>{keys('⌘⏎')}</kbd></button>
                 : confirm && <button className="primary" disabled title="Pick an option first"><Icon name="pen" />Approve</button>)}
-              {d.action === 'consent' && <button className="primary" onClick={() => void answer(words.yes)}><Icon name="pen" />{words.yes}<kbd>⌘⏎</kbd></button>}
+              {d.action === 'consent' && <button className="primary" onClick={() => void answer(words.yes)}><Icon name="pen" />{words.yes}<kbd>{keys('⌘⏎')}</kbd></button>}
               {d.action === 'terminal' && onRun && <button className="primary" onClick={() => onRun(d)}>Run in its terminal</button>}
               {team && <button className="primary" onClick={() => run(async () => { await window.api.workflows.adopt(d.id); window.dispatchEvent(new Event('workflows-changed')) })}>Create and use</button>}
               {split && <button className="primary" disabled={!splitPick.keep.length || splitPick.starting} onClick={() => void splitPick.start(d.id, run)}>{splitPick.starting ? 'Starting…' : `Start ${splitPick.keep.length} session${splitPick.keep.length === 1 ? '' : 's'}`}</button>}

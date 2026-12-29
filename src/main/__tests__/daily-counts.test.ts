@@ -6,7 +6,7 @@ import { join } from 'path'
 import { expect, it } from 'vitest'
 import { touchSession } from '../../shared/board'
 import { writeSignature, type Origin, type ProofKind } from '../../shared/proof'
-import { dailyCounts } from '../daily-counts'
+import { dailyCounts, usageSoFar } from '../daily-counts'
 import { openStore } from '../store'
 import { TOUR_SESSION } from '../tour'
 
@@ -18,4 +18,6 @@ it('today and yesterday: sessions started, cards and reviews you answered yourse
   const signed = (kind: ProofKind, ref: string, origin: Origin): void => writeSignature(db, kind, ref, { mac: 'x', origin, signed_at: '2027-01-02T08:00:00+05:30' })
   signed('decision', 'd1', 'window'); signed('decision', 'd2', 'grandfathered'); signed('review', 'r1', 'window'); signed('approval', 'p1', 'window')
   expect(dailyCounts(db, now)).toEqual([{ day: '2027-01-01', sessions: 1, cards: 0, reviews: 0 }, { day: '2027-01-02', sessions: 1, cards: 1, reviews: 1 }])
+  // Your own answers only: not Claude's, not from before signing, not permission prompts.
+  expect(usageSoFar(db)).toEqual({ answers: 2, days: 1 })
 })

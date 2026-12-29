@@ -41,7 +41,7 @@ export type Settings = {
   tourStep: number                   // default 0: the last walkthrough step shown (0 = Setup … 6 = Done)
   layout: Layout                     // default simple: few tabs and plain words; pro: every tab and control
   sendDailyCounts: boolean           // default true: the three daily totals go with an access check (daily-counts.ts); only in a build that has sign-in
-  showNeedNotices: boolean           // default true: a notice (in the app, or macOS when elsewhere) when something needs you
+  showNeedNotices: boolean           // default true: a notice (in the app, or macOS when elsewhere) when something needs you, or an update is out (update-notifier.ts)
   keepTranscriptCopies: boolean      // default true: Signoff keeps a gzip copy of each conversation (transcript-copies.ts)
   transcriptCopyDays: number | null  // default null, until the first start records 90, or 0 (forever) when copies already exist (copy-retention.ts): a copy is deleted when its conversation has not changed for this many days
   shareFunes: ShareFunes             // default 'ask': the app asks once before it shares one funes for all sessions; true: shared; false: one per session (funes-hub.ts shouldAskToShare)

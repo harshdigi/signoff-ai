@@ -1,6 +1,6 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { readPerson, readPolicy } from '../shared/access'
+import { readPerson, readPolicy, together } from '../shared/access'
 import type { DayCounts } from '../shared/access-view'
 import { FEEDBACK_A_DAY, feedbackProblem, type Feedback } from '../shared/feedback'
 import { SignInEnded, type CheckIn, type SignedIn } from './access-keeper'
@@ -64,12 +64,13 @@ export const checkInWith = (c: ServiceConfig, version: string, counts: () => Day
   // Written first, so a new user's account is there to be read. It was made when they joined: Firebase keeps that
   // time itself, and nobody can change it.
   const seen = await call(f, `${root}:commit`, json({ writes: checkInWrites(c, who, version) }, token), 'Access check')
-  if (seen.status !== 200) throw new Error(`Access check: ${reason(seen.body)}`)
+  // Fallback: when this is refused it is only logged. The switches are read all the same, so a lock always arrives.
+  if (seen.status !== 200) console.warn(`last seen not saved: ${reason(seen.body)}`)
   const [policy, person, account] = await Promise.all([read('policy/current'), read(`people/${encodeURIComponent(who.email)}`), read(`accounts/${who.uid}`)])
   await sendCounts(c, who, token, counts(), f)
   if (!policy.fields) throw new Error('Access check: there is no policy/current record')
   if (Number.isNaN(policy.date)) throw new Error('Access check: the server did not say what time it is')
-  return { answer: { policy: readPolicy(policy.fields), person: readPerson(person.fields, account.created), at: policy.date }, refreshToken }
+  return { answer: { policy: readPolicy(policy.fields), person: together(readPerson(person.fields, account.created), readPerson(account.fields, account.created)), at: policy.date }, refreshToken }
 }
 
 // "Request access" while the app is invite-only: requests/<account>, a list the owner reads in the console.

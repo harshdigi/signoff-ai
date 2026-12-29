@@ -20,7 +20,7 @@ import { SESSION_VARS, type TerminalManager } from './terminals'
 import type { AttachCommand, SessionHost } from './session-host'
 import { chatLinesOf, endOfLines, findTranscript, loadChatLines, readNew, tailChatLines, toChatLines, type ChatLine } from './transcript'
 import type { TranscriptCopies } from './transcript-copies'
-import { keysToChoose, terminalMenu, type TerminalMenu } from './terminal-menu'
+import { keysToChoose, sameMenu, terminalMenu, type TerminalMenu } from './terminal-menu'
 import { ensureStoreWatch, onStoreChange } from './db-watch'
 import { promptKey, readActivity, readSessionActivity, recordActivity, type SessionActivity } from '../shared/activity'
 import { sessionLabel } from '../shared/need-notice'
@@ -868,7 +868,12 @@ export class ChatManager {
       c.settleTimer = null
       if (this.chats.get(session) !== c) return
       const wait = c.lastOutput + READY_QUIET_MS - Date.now()
-      if (wait > 0) c.settleTimer = setTimeout(fire, wait)
+      if (wait > 0) {
+        // A choice on the card: read again although the screen is busy. Once it is answered, the approved command's
+        // spinner can keep the screen moving for minutes, and the card would stay all that time.
+        if (c.menu) this.readMode(session, c)
+        c.settleTimer = setTimeout(fire, wait)
+      }
       else this.onSettled(session, c)
     }
     c.settleTimer = setTimeout(fire, READY_QUIET_MS)
@@ -1070,15 +1075,23 @@ export class ChatManager {
   }
 
   // Answer the menu Claude Code shows in the terminal, as if the arrow keys and Enter were pressed there.
-  // question: the one the user saw; if the terminal now shows another menu (or none), nothing is pressed.
-  choose(session: string, question: string, option: number): void {
+  // seen: the menu the user clicked on; if the terminal now shows another one (or none), nothing is pressed and the card
+  // is brought up to date.
+  choose(session: string, seen: TerminalMenu, option: number): void {
     if (isAgy(this.db, session)) throw new b.BoardError('Antigravity asks through approval cards, not a terminal menu')
     const c = this.chats.get(session)
     if (!c) throw new b.BoardError('this session is not running')
     const menu = terminalMenu(this.deps.host.screen(c.name))
-    if (!menu || menu.question !== question) throw new b.BoardError('the terminal no longer shows that question; open the terminal to see what it asks now')
+    if (!menu || !sameMenu(menu, seen)) {
+      c.menu = menu
+      this.emitStatus(session)
+      throw new b.BoardError(menu ? 'Claude now asks something else. Nothing was answered; the card shows the new question.' : 'That question is already closed: it was answered or it timed out. Nothing was pressed.')
+    }
     for (const key of keysToChoose(menu, option)) this.deps.host.key(c.name, key)
-    c.modeReadAt = 0 // the keys redraw the screen; once it settles it is read again, so the card goes away
+    // The card goes away at once. The keys redraw the screen, so it is read again and comes back if they did not land.
+    c.menu = null
+    c.modeReadAt = 0
+    this.emitStatus(session)
   }
 
   private onLine(session: string, c: Chat, line: ChatLine): void {

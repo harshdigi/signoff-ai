@@ -17,11 +17,15 @@ service cloud.firestore {
     // What the app writes about its own user. Never deleted by them: its creation time is the day they joined.
     match /accounts/{uid} {
       allow get: if mine(uid);
-      allow create, update: if mine(uid)
-        && request.resource.data.keys().hasOnly(['email', 'version', 'lastSeen'])
-        && request.resource.data.email == myEmail()
-        && request.resource.data.version is string && request.resource.data.version.size() <= 20
-        && request.resource.data.lastSeen == request.time;
+      // Fields the owner adds here in the console (free, blocked, paidUntil) stay: the app may change its own three only,
+      // so nobody can give themselves access, and an added field never stops the app from checking in.
+      allow create: if mine(uid) && request.resource.data.keys().hasOnly(['email', 'version', 'lastSeen']) && seen();
+      allow update: if mine(uid) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['email', 'version', 'lastSeen']) && seen();
+      function seen() {
+        return request.resource.data.email == myEmail()
+          && request.resource.data.version is string && request.resource.data.version.size() <= 20
+          && request.resource.data.lastSeen == request.time;
+      }
 
       // Three totals a day.
       match /days/{day} {

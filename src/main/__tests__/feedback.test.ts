@@ -3,7 +3,7 @@
 import { readFileSync } from 'fs'
 import { join } from 'path'
 import { describe, expect, it } from 'vitest'
-import { ASK_AFTER, askAt, askNow, FEEDBACK_KINDS, feedbackProblem, type Feedback } from '../../shared/feedback'
+import { ASK_AGAIN, askNow, ENOUGH_USE, FEEDBACK_KINDS, feedbackProblem, quietUntil, type Feedback } from '../../shared/feedback'
 import { NO_ACCESS_SERVICE } from '../access-desk'
 import { FEEDBACK_FIELDS, sendFeedback } from '../access-service'
 
@@ -57,8 +57,8 @@ describe('sending feedback', () => {
   })
 })
 
-it('a review is asked for after a week, then 60 days after Not now, then half a year after one', () => {
+it('asks after real use: 20 answers on 3 days; quiet for 60 days after Not now and half a year after sending', () => {
   const now = 1_800_000_000_000
-  for (const what of ['firstUse', 'notNow', 'reviewed'] as const) expect([askNow(askAt(what, now), now + ASK_AFTER[what] - 1), askNow(askAt(what, now), now + ASK_AFTER[what])], what).toEqual([false, true])
-  expect([askNow(null, now), askNow('broken', now)]).toEqual([false, false])
+  expect([[20, 3], [19, 3], [500, 2], [0, 0]].map(([answers, days]) => askNow({ answers, days }, null, now))).toEqual([true, false, false, false])
+  for (const why of ['notNow', 'sent'] as const) expect([askNow(ENOUGH_USE, quietUntil(why, now), now + ASK_AGAIN[why] - 1), askNow(ENOUGH_USE, quietUntil(why, now), now + ASK_AGAIN[why])], why).toEqual([false, true])
 })

@@ -117,6 +117,7 @@ export class CoreManager {
 
   // Starts a build now, or once more after the running one.
   requestBuild(): void {
+    if (process.platform !== 'darwin') return this.d.log('your own copy of the app can be built on a Mac only; nothing was built')
     if (this.builder.busy) {
       this.again = true
       return

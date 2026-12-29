@@ -148,6 +148,13 @@ describe('what goes over the network', () => {
     expect(writes.map((w) => [w.update.name.split('/documents/')[1], w.update.fields])).toEqual([['accounts/42/days/2027-01-01', { sessions: { integerValue: '3' }, cards: { integerValue: '2' }, reviews: { integerValue: '1' } }]])
     await expect(checkInWith(C, '1', () => [day], server(replies([403, { error: { message: 'no' } }])).f)(WHO)).resolves.toMatchObject({ answer: { policy: { mode: 'open' } } })
   })
+  it('a block written on the account record arrives, even when saving last seen is refused', async () => {
+    const { f } = server({ 'v1/token': [[200, { id_token: 'id', refresh_token: 'r1' }]], ':commit': [[403, { error: { message: 'Missing or insufficient permissions.' } }]],
+      'policy/current': [[200, { fields: { mode: { stringValue: 'open' } } }]], 'people/': [[404, {}]], 'accounts/42': [[200, { fields: { email: { stringValue: 'mona@shop.test' }, blocked: { booleanValue: true } }, createTime: '2026-12-30T10:00:00Z' }]] })
+    const k = keeper({ checkIn: checkInWith(C, '1', () => [], f), now: () => Date.parse('2027-01-01T00:00:00Z') })
+    await k.signedIn(WHO)
+    expect(k.standing()).toMatchObject({ state: 'blocked', problem: null })
+  })
   it('a revoked sign-in ends it; a server error does not', async () => {
     const said = (status: number, message: string): Promise<unknown> => checkInWith(C, '1', () => [], server({ 'v1/token': [[status, { error: { message } }]] }).f)(WHO)
     await expect(said(400, 'USER_DISABLED')).rejects.toBeInstanceOf(SignInEnded)
@@ -156,6 +163,7 @@ describe('what goes over the network', () => {
   })
   it('the database rules let the app write exactly the fields it sends', () => {
     const rules = readFileSync(join(__dirname, '../../../firebase/firestore.rules'), 'utf8')
+    expect(rules).toContain(`affectedKeys().hasOnly([${ACCOUNT_FIELDS.map((f) => `'${f}'`).join(', ')}])`)
     for (const fields of [ACCOUNT_FIELDS, COUNT_FIELDS]) expect(rules).toContain(`hasOnly([${fields.map((f) => `'${f}'`).join(', ')}])`)
     expect(rules.match(/allow [^:]*(write|delete|list)/g)).toBeNull()
   })

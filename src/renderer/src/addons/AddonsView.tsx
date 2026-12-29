@@ -29,13 +29,13 @@ export default function AddonsView({ state, core, reload, customize }: { state: 
   // Developer tools off (main/developer-mode.ts): nothing to list or customize; say where the switch is.
   if (state?.off) return (
     <div className="side-body bg">
-      <SideHead title="ADD-ONS" hint="Your own add-ons: only on this Mac, never shipped to anyone" actions={[{ icon: 'refresh', title: 'Read again now', onClick: reload }]} />
+      <SideHead title="ADD-ONS" hint="Your own add-ons: only on this computer, never shipped to anyone" actions={[{ icon: 'refresh', title: 'Read again now', onClick: reload }]} />
       <div className="bg-hint">{state.off}</div>
     </div>
   )
   return (
     <div className="side-body bg">
-      <SideHead title="ADD-ONS" hint="Your own add-ons: only on this Mac, never shipped to anyone" actions={[{ icon: 'refresh', title: 'Read again now', onClick: reload }]} />
+      <SideHead title="ADD-ONS" hint="Your own add-ons: only on this computer, never shipped to anyone" actions={[{ icon: 'refresh', title: 'Read again now', onClick: reload }]} />
       {err && <div className="err">{err}</div>}
       <div className="bg-group">
         <div className="bg-hint">Ask Claude for a change in plain words; it builds it as an add-on.</div>
@@ -61,7 +61,7 @@ export default function AddonsView({ state, core, reload, customize }: { state: 
                     <input type="checkbox" checked={a.status === 'ready'} disabled={busy === a.id} onChange={(e) => act(a.id, window.api.addons.setEnabled(a.id, e.target.checked))} />
                   </label>
                 )}
-                {(a.status === 'needs-approval' || !!a.addsPrograms?.length) && <button className="row-act" disabled={busy === a.id} title="Opens a macOS dialog that shows what it asks for" onClick={() => act(a.id, window.api.addons.review(a.id))}>Review…</button>}
+                {(a.status === 'needs-approval' || !!a.addsPrograms?.length) && <button className="row-act" disabled={busy === a.id} title="Opens a system dialog that shows what it asks for" onClick={() => act(a.id, window.api.addons.review(a.id))}>Review…</button>}
                 {a.status === 'built-in' && <ConfirmAct label="Remove" title="Deletes this add-on's folder from your add-ons folder. Nothing else is touched." ask="Remove it?" yes="Remove" no="Keep" className="row-act" disabled={busy === a.id} run={() => act(a.id, window.api.addons.removeBuiltIn(a.id))} />}
                 {a.canUndo && a.status !== 'built-in' && <button className="row-act" disabled={busy === a.id} title="Go back to the previous snapshot" onClick={() => act(a.id, window.api.addons.undo(a.id))}>Undo</button>}
               </div>
@@ -73,7 +73,7 @@ export default function AddonsView({ state, core, reload, customize }: { state: 
           {core && (core.exists || core.staged || core.needsCustomize || core.blocked) && (
             <div className="bg-group">
               <div className="side-group">Your build of the app</div>
-              <div className="bg-hint">Changes Customize Signoff made to the app itself, built on this Mac only.</div>
+              <div className="bg-hint">Changes Customize Signoff made to the app itself, built on this computer only.</div>
               {core.blocked && <div className="bg-hint err">{core.blocked}</div>}
               {core.needsCustomize && <div className="bg-hint err">Needs Customize Signoff: {core.needsCustomize}</div>}
               {core.building && (

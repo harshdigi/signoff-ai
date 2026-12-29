@@ -7,6 +7,7 @@ import { join } from 'path'
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 import { runGit } from '../git-run'
 import { holdIpcUntilShellPath, READS_BEFORE_PATH } from '../ipc-shell-path'
+import { userShell } from '../user-shell'
 import { loadShellPath, shellPathKnown, withShellPath } from '../shell-env'
 
 // SIGNOFF-60: the login shell's PATH is read while the window opens; only what starts a program waits for it.
@@ -54,7 +55,7 @@ describe('the login shell PATH', () => {
     const known = loadShellPath(then, env, shell.read)
     shell.answer(new Error('spawnSync /bin/zsh ETIMEDOUT'), '')
     await known
-    expect([env.PATH, shell.shell(), then.mock.calls.length]).toEqual(['/usr/bin:/bin', '/bin/zsh', 1])
+    expect([env.PATH, shell.shell(), then.mock.calls.length]).toEqual(['/usr/bin:/bin', userShell({}), 1])
     expect(said).toHaveBeenCalledWith('could not read PATH from the login shell:', 'spawnSync /bin/zsh ETIMEDOUT')
   })
 

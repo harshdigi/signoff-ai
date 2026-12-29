@@ -1,5 +1,8 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { SANDBOX_OFF, sandboxOff } from './linux-sandbox'
+import { noKeyStore, passwordStoreFor } from './key-store'
+import { userShell } from './user-shell'
 import { app, BrowserWindow, dialog, ipcMain, Notification, safeStorage } from 'electron'
 
 import { writeSync } from 'fs'
@@ -71,7 +74,7 @@ import { onStoreChange } from './db-watch'
 import { registerJobsIpc } from './ipc-jobs'
 import { registerGateIpc } from './ipc-gate'
 import { addToHelp, addWalkthroughToHelp, registerTourIpc } from './ipc-tour'
-import { dailyCounts } from './daily-counts'
+import { dailyCounts, usageSoFar } from './daily-counts'
 import { openAccessDesk, registerAccessIpc } from './ipc-access'
 import { addLayoutToView } from './layout-menu'
 import { clearTour } from './tour'
@@ -104,6 +107,7 @@ import { addonFolders } from './addon-manifest'
 import { hasCopy } from './core-copy'
 import { guardUnsaved } from './ipc-unsaved'
 import { registerUpdateCheck } from './update-check'
+import { UpdateNotifier } from './update-notifier'
 import { copyKeepDays, settleCopyRetention } from './copy-retention'
 import { copyDaysLabel } from '../shared/copy-retention'
 import { KEY_FILE, NOT_COUNTED, startSigner, whoOrOpenAgain } from './signer'
@@ -210,7 +214,11 @@ app.on('open-url', (e, url) => {
   mainWindow?.show()
 })
 
+const passwordStore = passwordStoreFor(process.platform, process.env.XDG_CURRENT_DESKTOP)
+if (passwordStore && !app.commandLine.hasSwitch('password-store')) app.commandLine.appendSwitch('password-store', passwordStore)
+
 app.whenReady().then(() => {
+  if (sandboxOff(process.platform, app.isPackaged, (name) => app.commandLine.hasSwitch(name)) && dialog.showMessageBoxSync({ type: 'warning', ...SANDBOX_OFF, defaultId: 0, cancelId: 0 }) !== 1) return app.exit(0)
   // Set app user model id for windows
   electronApp.setAppUserModelId('io.github.harshdigi.signoffai') // Windows taskbar identity; same as the bundle id
 
@@ -254,7 +262,7 @@ app.whenReady().then(() => {
   createWindow()
   // Your answers are signed by the app (signer.ts); the key file is encrypted through the macOS Keychain.
   // A key that cannot be read is said in a dialog once the window shows (below): answers then count for this run only.
-  const keychain = { available: () => safeStorage.isEncryptionAvailable(), encrypt: (t: string) => safeStorage.encryptString(t), decrypt: (d: Buffer) => safeStorage.decryptString(d) }
+  const keychain = { missing: noKeyStore(process.platform), available: () => safeStorage.isEncryptionAvailable(), encrypt: (t: string) => safeStorage.encryptString(t), decrypt: (d: Buffer) => safeStorage.decryptString(d) }
   const { signer, problem: signerProblem } = startSigner(store, join(userData, KEY_FILE), keychain, storeWas, (line) => console.log(line))
   const approvals = new ApprovalDesk(store, signer, (line) => console.log(line))
   // The signoff command (cli-server.ts): Claude sessions and hooks reach the app over a socket in the data folder.
@@ -316,7 +324,7 @@ app.whenReady().then(() => {
   if (app.isPackaged) {
     try {
       const f = appFiles()
-      if (repairIntegration(homedir(), join(app.getPath('userData'), 'terminal-integration.json'), { client: cliClient(f.resources), resources: f.resources, db: dbPath, shell: process.env.SHELL || '/bin/zsh' }))
+      if (repairIntegration(homedir(), join(app.getPath('userData'), 'terminal-integration.json'), { client: cliClient(f.resources), resources: f.resources, db: dbPath, shell: userShell() }))
         console.log('terminal integration now points at this app')
     } catch (e) {
       console.error('could not update terminal integration for this app:', e) // Settings → Terminal integration can redo it
@@ -334,9 +342,11 @@ app.whenReady().then(() => {
   const firstKeep = settleCopyRetention(store, copies.size() > 0)
   if (firstKeep !== null) console.log(`conversation copies are kept ${copyDaysLabel(firstKeep).toLowerCase()} (Settings → Saved conversations changes it)`)
   // Sign-in, locks and update notices (SIGNOFF-68); a build without the account service allows everything.
-  const access = openAccessDesk(userData, keychain, () => (getSettings(store).sendDailyCounts ? dailyCounts(store) : []), () => sendTo(mainWindow, 'access:changed', null))
+  const access = openAccessDesk(userData, keychain, () => (getSettings(store).sendDailyCounts ? dailyCounts(store) : []), () => usageSoFar(store), () => {
+    sendTo(mainWindow, 'access:changed', null)
+    updateNotifier.check()
+  })
   registerAccessIpc(access)
-  app.on('before-quit', access.start())
   const chat = new ChatManager(store, (cwd) => ({ ...claude(cwd), decide: join(files.resources, 'decision-protocol/bin/decide') }), {
     settings: () => getSettings(store),
     mayStart: access.need,
@@ -352,9 +362,9 @@ app.whenReady().then(() => {
   // (click opens the item). The Dock badge counts open items.
   // Kept until clicked, closed or NOTIFICATION_KEEP_MS old: a notification collected meanwhile loses its click.
   const shown = new Set<Notification>()
-  const notifyNeed = (n: Notice): void => {
+  const notifyMac = (title: string, body: string, opened: () => void): void => {
     if (!Notification.isSupported()) return
-    const note = new Notification({ title: n.session, body: n.line })
+    const note = new Notification({ title, body })
     shown.add(note)
     const forget = setTimeout(() => shown.delete(note), NOTIFICATION_KEEP_MS)
     note.on('click', () => {
@@ -363,13 +373,18 @@ app.whenReady().then(() => {
       if (!mainWindow) return
       mainWindow.show()
       mainWindow.focus()
-      sendTo(mainWindow, 'notice:open', n.target)
+      opened()
     })
     note.on('close', () => { clearTimeout(forget); shown.delete(note) })
     note.show()
   }
+  const notifyNeed = (n: Notice): void => notifyMac(n.session, n.line, () => sendTo(mainWindow, 'notice:open', n.target))
+  const windowFocused = (): boolean => !!mainWindow && !mainWindow.isDestroyed() && mainWindow.isFocused()
+  // A new version or a last day to update. A click shows the window, where the line with Get the update is.
+  const updateNotifier = new UpdateNotifier(store, { view: access.view, focused: windowFocused, enabled: () => getSettings(store).showNeedNotices, notify: (title, body) => notifyMac(title, body, () => {}) })
+  app.on('before-quit', access.start()) // checks from here on, so updateNotifier is there for the first answer
   activityNotifier = new ActivityNotifier(store, {
-    focused: () => !!mainWindow && !mainWindow.isDestroyed() && mainWindow.isFocused(),
+    focused: windowFocused,
     enabled: () => getSettings(store).showNeedNotices,
     show: (n) => sendTo(mainWindow, 'notice:show', n),
     notify: notifyNeed,
@@ -686,7 +701,7 @@ app.whenReady().then(() => {
 
   // The window was created right after the store opened (above); it shows only after this start-up code has run.
   // A failed switch is logged and shown; sessions then keep their own funes, and Settings → Claude's toolbox can retry.
-  if (signerProblem) mainWindow?.once('ready-to-show', () => dialog.showErrorBox('Your answers cannot be kept signed', `Signoff AI signs each answer you give, so nothing else can answer for you. It could not use its signing key: ${signerProblem}.\n\nAnswers you give now count until you quit. Cards answered before read as not answered to a session that is still waiting on them. If macOS asked for access to "Signoff AI Safe Storage", allow it and reopen the app.`))
+  if (signerProblem) mainWindow?.once('ready-to-show', () => dialog.showErrorBox('Your answers cannot be kept signed', `Signoff AI signs each answer you give, so nothing else can answer for you. It could not use its signing key: ${signerProblem}.\n\nAnswers you give now count until you quit. Cards answered before read as not answered to a session that is still waiting on them. ${process.platform === 'darwin' ? 'If macOS asked for access to "Signoff AI Safe Storage", allow it and reopen the app.' : 'Your sign-in is not kept either: nothing is written unencrypted, so you sign in again at each start.'}`))
   mainWindow?.once('ready-to-show', () => void askFunesOnce().catch((e: unknown) => {
     console.error('sharing funes failed; each session keeps its own:', e)
     dialog.showErrorBox('funes was not shared', `Each session keeps its own funes. You can try again in Settings, under Claude's toolbox.\n\n${(e as Error).message}`)

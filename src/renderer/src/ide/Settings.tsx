@@ -1,5 +1,6 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { keys, onMac } from './platform'
 import { AccountSettings } from './Access'
 import { FeedbackSettings } from './Feedback'
 import { useAccess } from './use-access'
@@ -131,7 +132,7 @@ export default function Settings({ close, changed, start, catalog, addons, custo
   const saver = useSaver(setS, changed)
   const dev = useDeveloperMode()
   const developer = dev.on
-  const show = { developer }
+  const show = { developer, mac: onMac() }
   const sections = sectionsFor(show)
   const [picked, setSection] = useState<SectionId>(start?.section ?? (start?.page === 'extensions' ? 'advanced' : 'general'))
   const section = sections.some((x) => x.id === picked) ? picked : 'general'
@@ -234,7 +235,7 @@ export default function Settings({ close, changed, start, catalog, addons, custo
     signOff: () => (
       <>
         <label className="inline"><input type="checkbox" checked={s.confirmBeforeSignOff} onChange={(e) => saver.put('signOff', { confirmBeforeSignOff: e.target.checked })} /> Pick an option first, then press Approve</label>
-        <div className="meta">Off: a click on an option answers the question at once. On: a click selects it (Claude&apos;s suggestion starts selected) and Approve, or ⌘⏎, signs it off. ↑ ↓ move between options either way.</div>
+        <div className="meta">Off: a click on an option answers the question at once. On: a click selects it (Claude&apos;s suggestion starts selected) and Approve, or {keys('⌘⏎')}, signs it off. ↑ ↓ move between options either way.</div>
       </>
     ),
     costRecording: () => (
@@ -323,10 +324,11 @@ export default function Settings({ close, changed, start, catalog, addons, custo
       <>
         <div className="meta">Ask Claude to change this app for you: icons, views, shortcuts, themes. Changes are add-ons on this computer only.</div>
         <button onClick={() => leave(customize)}>Open Customize Signoff</button>
-        <label className="inline">Source of your copy of the app: <input value={s.coreSource} onChange={(e) => saver.putSoon('customize', { coreSource: e.target.value })} />
+        {!onMac() && <div className="meta">Building your own copy of the app works on a Mac only. Add-ons work here.</div>}
+        {onMac() && <><label className="inline">Source of your copy of the app: <input value={s.coreSource} onChange={(e) => saver.putSoon('customize', { coreSource: e.target.value })} />
           <button onClick={() => window.api.workspace.pickDir().then((d) => d && saver.put('customize', { coreSource: d }))}>Choose…</button></label>
         <label className="inline">Core base ref: <input value={s.coreBaseRef} onChange={(e) => saver.putSoon('customize', { coreBaseRef: e.target.value.trim() })} placeholder="Empty: the commit this app was built from" /></label>
-        <div className="meta">When an add-on cannot do a change, Customize Signoff changes a private copy of the app instead, cloned from here once (a git URL or a folder). Nothing in it is ever pushed. Core base ref: a branch or commit in that source to start from and follow instead, for example when this app was built from uncommitted work you have since committed on a branch.</div>
+        <div className="meta">When an add-on cannot do a change, Customize Signoff changes a private copy of the app instead, cloned from here once (a git URL or a folder). Nothing in it is ever pushed. Core base ref: a branch or commit in that source to start from and follow instead, for example when this app was built from uncommitted work you have since committed on a branch.</div></>}
       </>
     ),
     extensions: () => (
@@ -706,7 +708,7 @@ function CodeGraph({ showTerminal }: { showTerminal: (id: string, title: string)
     <>
       <div className="meta">Maps which code calls and imports which, so reviews list what else a change touches and sessions can ask instead of searching. Code only and local: nothing leaves this computer, and no file in your repo is changed.</div>
       {!st ? <div className="meta">{err ?? 'Checking…'}</div> : !st.installed ? (
-        <div className="bar"><span className="meta">Not installed.</span><button className="sm" onClick={() => open(window.api.graph.install())}>Install…</button><span className="meta">Runs in a terminal you can watch: Homebrew&apos;s uv, then Graphify.</span></div>
+        <div className="bar"><span className="meta">Not installed.</span><button className="sm" onClick={() => open(window.api.graph.install())}>Install…</button><span className="meta">Runs in a terminal you can watch: {onMac() ? <>Homebrew&apos;s uv, then Graphify</> : 'uv installs Graphify, so install uv first'}.</span></div>
       ) : !st.repo ? (
         <div className="meta">Installed. Open a git repo to build its graph.</div>
       ) : (

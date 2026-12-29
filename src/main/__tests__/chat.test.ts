@@ -81,7 +81,7 @@ process.stdin.on('data', (d) => {
     for (const k of s.match(/\\x1b\\[[AB]|\\r/g) ?? []) {
       if (k === '\\x1b[B') sel = Math.min(2, sel + 1)
       else if (k === '\\x1b[A') sel = Math.max(0, sel - 1)
-      else { menuOn = false; fs.appendFileSync(process.env.FAKE_LOG, JSON.stringify({ chose: sel }) + '\\n'); finish('chose ' + sel); return }
+      else { menuOn = false; fs.appendFileSync(process.env.FAKE_LOG, JSON.stringify({ chose: sel }) + '\\n'); spinThen(() => finish('chose ' + sel)); return }
     }
     drawMenu(); return
   }
@@ -103,6 +103,12 @@ process.stdin.on('data', (d) => {
   if (process.env.FAKE_MENU === '1') { menuOn = true; sel = 0; drawMenu(); return }
   finish(text)
 })
+// FAKE_SPIN_MS: the approved command runs this long, with Claude Code's spinner redrawing all the time.
+function spinThen(then) {
+  const until = Date.now() + Number(process.env.FAKE_SPIN_MS || 0)
+  const tick = () => { if (Date.now() >= until) return then(); process.stdout.write('\\x1b[2J\\x1b[HRunning ' + Date.now()); setTimeout(tick, 100) }
+  tick()
+}
 function finish(text) {
   // FAKE_TITLE: Claude Code names the chat after its first answer (an ai-title line).
   if (process.env.FAKE_TITLE) line({ type: 'ai-title', aiTitle: process.env.FAKE_TITLE })
@@ -112,7 +118,7 @@ function finish(text) {
 }
 function drawMenu() {
   const opts = ['Yes', "Yes, and don't ask again", 'No, and tell Claude what to do differently (esc)']
-  process.stdout.write('\\x1b[2J\\x1b[H Bash command\\r\\n   rm -rf tmp\\r\\n\\r\\n Do you want to proceed?\\r\\n' + opts.map((o, i) => (i === sel ? ' \\u276f ' : '   ') + (i + 1) + '. ' + o).join('\\r\\n') + '\\r\\n')
+  process.stdout.write('\\x1b[2J\\x1b[H Bash command\\r\\n   ' + (process.env.FAKE_MENU_COMMAND_FILE ? fs.readFileSync(process.env.FAKE_MENU_COMMAND_FILE, 'utf8') : 'rm -rf tmp') + '\\r\\n\\r\\n Do you want to proceed?\\r\\n' + opts.map((o, i) => (i === sel ? ' \\u276f ' : '   ') + (i + 1) + '. ' + o).join('\\r\\n') + '\\r\\n')
 }
 `
 
@@ -304,10 +310,44 @@ describe('terminal chats', () => {
       question: 'Do you want to proceed?', detail: ['Bash command', 'rm -rf tmp'],
       options: ['Yes', "Yes, and don't ask again", 'No, and tell Claude what to do differently (esc)'], selected: 0
     })
-    expect(() => chat.choose(id, 'Another question?', 1)).toThrow('the terminal no longer shows that question')
-    chat.choose(id, 'Do you want to proceed?', 1)
+    const seen = chat.status(id).menu!
+    chat.choose(id, seen, 1)
+    expect(chat.status(id).menu).toBeNull() // the card goes at once
     await until(() => readFileSync(log, 'utf8').includes('{"chose":1}'))
     await until(() => chat.status(id).menu === null && !chat.status(id).busy)
+    expect(() => chat.choose(id, seen, 1)).toThrow('already closed')
+  })
+
+  it('the choice goes away once it is answered, also while the approved command keeps the screen busy', async () => {
+    process.env.FAKE_MENU = '1'
+    process.env.FAKE_SPIN_MS = '6000'
+    onTestFinished(() => { delete process.env.FAKE_MENU; delete process.env.FAKE_SPIN_MS })
+    const id = chat.create('/tmp')
+    hookRuns(id)
+    chat.send(id, 'clean up')
+    await until(() => chat.status(id).menu !== null)
+    tmux.key(id, 'Enter') // answered in the terminal itself, so the app is not told
+    await until(() => chat.status(id).menu === null, 3000)
+    expect(tmux.screen(id).join('\n')).toContain('Running') // still at it
+  }, 20_000)
+
+  it('a click never answers the same question about another command', async () => {
+    const command = join(dir, 'menu-command')
+    writeFileSync(command, 'rm -rf tmp')
+    process.env.FAKE_MENU = '1'
+    process.env.FAKE_MENU_COMMAND_FILE = command
+    onTestFinished(() => { delete process.env.FAKE_MENU; delete process.env.FAKE_MENU_COMMAND_FILE })
+    const id = chat.create('/tmp')
+    hookRuns(id)
+    chat.send(id, 'clean up')
+    await until(() => chat.status(id).menu !== null)
+    const seen = chat.status(id).menu!
+    writeFileSync(command, 'rm -rf src')
+    tmux.key(id, 'Down') // redraws: the screen now asks about src
+    await until(() => tmux.screen(id).join('\n').includes('rm -rf src'))
+    expect(() => chat.choose(id, seen, 0)).toThrow('Claude now asks something else')
+    expect(readFileSync(log, 'utf8')).not.toContain('"chose"')
+    expect(chat.status(id).menu?.detail).toContain('rm -rf src') // the card shows what it asks now
   })
 
   it('a message sent while Claude Code shows a choice is held: nothing is typed and no Enter answers the choice', async () => {
@@ -325,7 +365,7 @@ describe('terminal chats', () => {
     expect(readFileSync(log, 'utf8')).not.toContain('"chose"')
     expect(chat.history(id).filter((e) => e.type === 'notice').map((e) => e.text)).toEqual(['Claude Code is asking a question in its terminal. Answer it first (its card here, or the Terminal button); your message is sent after that.'])
     // Answered by the user: the held message goes in after it.
-    chat.choose(id, 'Do you want to proceed?', 2)
+    chat.choose(id, chat.status(id).menu!, 2)
     await until(() => readFileSync(log, 'utf8').includes('{"chose":2}'))
     await until(() => enters() === 2)
     await until(() => chat.history(id).some((e) => e.type === 'prompt' && e.text === 'no, stop'))

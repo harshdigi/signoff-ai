@@ -14,12 +14,13 @@ files:
   - '!{tsconfig.json,tsconfig.node.json,tsconfig.web.json}'
   - '!*.tsbuildinfo'
   - '!scripts/**'
+  - '!out/linux-native/**'
   # better-sqlite3: only the prebuilt binaries for this platform are needed at run time, not its C sources.
-  - '!node_modules/better-sqlite3/{deps,src}/**'
-  - '!node_modules/better-sqlite3/prebuilds/{linux*,linuxmusl*,win32*}.node'
+  - '!node_modules/better-sqlite3/{deps,src,build}/**'
+  - '!node_modules/better-sqlite3/prebuilds/!(${platform}-*).node'
   # node-pty: use its prebuilt binary for each architecture, not the local arm64-only build.
   - '!node_modules/node-pty/build/**'
-  - '!node_modules/node-pty/prebuilds/win32*/**'
+  - '!node_modules/node-pty/prebuilds/!(${platform}-*)/**'
 # Run as ordinary files: by Claude Code (the plugin and its signoff client), by the app's utility process (out/cli),
 # or loaded by it (SQLite).
 asarUnpack:
@@ -78,15 +79,25 @@ mac:
     - zip
 dmg:
   artifactName: ${name}-${version}.${ext}
+# Linux: build with npm run build:linux on Linux. Two packages, for Intel, then ARM: both at once
+# trip over each other's files in electron-builder 26.15.
 linux:
+  executableName: signoff-ai
   target:
     - AppImage
-    - snap
     - deb
-  maintainer: electronjs.org
-  category: Utility
+  syncDesktopName: true # the window and its .desktop entry share one name, so the dock shows the right icon
+  maintainer: harshdigi <harshdigi@users.noreply.github.com>
+  category: Development
+deb:
+  # electron-builder's list, two libraries it leaves out (a clean Ubuntu has no libasound), and what sessions need.
+  depends: [libgtk-3-0, libnotify4, libnss3, libxss1, libxtst6, xdg-utils, libatspi2.0-0, libuuid1, libsecret-1-0, 'libasound2t64 | libasound2', libgbm1, tmux, git]
+# The newer AppImage runtime: needs no FUSE library on the user's system, and does not switch the sandbox off by default
+# (src/main/linux-sandbox.ts asks where it still does).
+toolsets:
+  appimage: 1.0.3
 appImage:
-  artifactName: ${name}-${version}.${ext}
+  artifactName: ${name}-${version}-${arch}.${ext}
 # Links for Shortcuts and Siri: signoff://run?skill=… and signoff://ask?text=… (decision-ide:// still works)
 protocols:
   - name: Signoff AI

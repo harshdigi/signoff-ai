@@ -1,5 +1,6 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { keys } from './platform'
 import { useEffect, useRef, useState } from 'react'
 import type { BoardState } from '../board/types'
 import { errText } from './types'
@@ -119,7 +120,7 @@ export function useTour(d: Deps): Tour {
     if (live === 'review' && review && review.status !== 'open') press('next')
   }, [live, d.folder, d.chatId, d.board, ids]) // eslint-disable-line react-hooks/exhaustive-deps -- d.prefill changes every render
 
-  return { state, atSetup: live === 'setup', press, targets: stepTargets(step, ids), text: stepText(step, d.layout), error }
+  return { state, atSetup: live === 'setup', press, targets: stepTargets(step, ids), text: stepText(step, d.layout).map(keys), error }
 }
 
 // The spotlight: everything dimmed but the target, and a short card. No target on screen: the card sits centred

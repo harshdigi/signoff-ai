@@ -1,5 +1,6 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { onMac } from '../ide/platform'
 import { Children, forwardRef, memo, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
 import Markdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -290,7 +291,7 @@ const ChatPanel = forwardRef<ChatHandle, Props>(function ChatPanel({ board, refr
       setErr(errText(e))
     }
   }
-  // Voice input: hold 🎤 (slide up to lock) or hold ⌥Space. Words are added to the box live.
+  // Voice input: hold 🎤 (slide up to lock) or hold ⌥Space. Words are added to the box live. macOS only.
   // Send or Enter while it listens stops the mic first, so the last words are sent too.
   const voice = useVoice({ text: () => input, setText: setInput, send: (t) => void send(t), error: setErr })
   const sendTo = async (choice: Choice): Promise<void> => {
@@ -375,7 +376,7 @@ const ChatPanel = forwardRef<ChatHandle, Props>(function ChatPanel({ board, refr
     }
   }
   const onKey = (e: React.KeyboardEvent): void => {
-    if (e.key === ' ' && e.altKey) {
+    if (e.key === ' ' && e.altKey && onMac()) {
       e.preventDefault()
       if (!e.repeat) voice.press()
       return
@@ -429,7 +430,7 @@ const ChatPanel = forwardRef<ChatHandle, Props>(function ChatPanel({ board, refr
   const choose = (i: number): void => {
     if (!session || !termMenu) return
     setChoosing(true)
-    window.api.chat.choose(session, termMenu.question, i).catch((e: unknown) => setErr(errText(e))).finally(() => setChoosing(false))
+    window.api.chat.choose(session, termMenu, i).catch((e: unknown) => setErr(errText(e))).finally(() => setChoosing(false))
   }
   const todos = useMemo(() => latestTodos(events as never[]), [events])
   // The turn's newest tool step, in the steps row's words: what the working strip names when the hooks say nothing.
@@ -514,9 +515,8 @@ const ChatPanel = forwardRef<ChatHandle, Props>(function ChatPanel({ board, refr
         </details>
       )}
       {termMenu && (
-        <div className="ccard warn in-terminal">
-          <Flag>In the terminal</Flag>
-          <div className="ccard-head"><b>Claude is waiting for you in the terminal</b></div>
+        <details className="ccard warn in-terminal fold" open>
+          <summary title="Click to fold or open"><Flag>In the terminal</Flag><b>Claude is waiting for you in the terminal</b></summary>
           {waiting && <div className="meta">{waiting.kind === 'plan' ? waiting.text.slice(0, 400) : waiting.text}</div>}
           {termMenu.detail.length > 0 && <pre className="cmd">{termMenu.detail.join('\n')}</pre>}
           <div className="term-q">{termMenu.question}</div>
@@ -524,15 +524,14 @@ const ChatPanel = forwardRef<ChatHandle, Props>(function ChatPanel({ board, refr
             {termMenu.options.map((o, i) => <button key={i} disabled={choosing} className={i === termMenu.selected ? 'primary' : ''} onClick={() => choose(i)}>{o}</button>)}
           </div>
           <div className="bar"><button className="link" onClick={showChatTerminal}>Answer in terminal instead</button></div>
-        </div>
+        </details>
       )}
       {waiting && !termMenu && (
-        <div className="ccard warn in-terminal">
-          <Flag>In the terminal</Flag>
-          <div className="ccard-head"><b>{waiting.kind === 'plan' ? "Claude's plan is waiting for you in the terminal" : 'Claude is asking you in the terminal'}</b></div>
+        <details className="ccard warn in-terminal fold" open>
+          <summary title="Click to fold or open"><Flag>In the terminal</Flag><b>{waiting.kind === 'plan' ? "Claude's plan is waiting for you in the terminal" : 'Claude is asking you in the terminal'}</b></summary>
           <div className="meta">{waiting.kind === 'plan' ? waiting.text.slice(0, 400) : waiting.text}</div>
           <div className="bar"><button className="primary" onClick={showChatTerminal}>Answer in terminal</button></div>
-        </div>
+        </details>
       )}
       {(approvals.length > 0 || decisions.length > 0 || reviews.length > 0) && (
         <div className="chat-waiting">
@@ -604,7 +603,7 @@ const ChatPanel = forwardRef<ChatHandle, Props>(function ChatPanel({ board, refr
           {working && <button onClick={() => session && window.api.chat.interrupt(session)}>Stop</button>}
           {!queued && <button className="attach" disabled={!trusted || !folder} title="Attach files (or drop or paste them in the box)" onClick={() => picker.current?.click()}><Icon name="clip" /></button>}
           <input ref={picker} type="file" multiple hidden onChange={(e) => { if (e.target.files) addFiles(e.target.files); e.target.value = '' }} />
-          <MicButton voice={voice} disabled={!queued && (!trusted || !folder)} />
+          {onMac() && <MicButton voice={voice} disabled={!queued && (!trusted || !folder)} />}
           <button className="primary send" disabled={(!input.trim() && !images.length && !attached.length && voice.state === 'off') || (!queued && !trusted)} onClick={() => { if (!voice.stopAndSend()) void send(input) }}><Icon name="send" />{queued && !term ? 'Queue' : 'Send'}</button>
         </div>
         </div>

@@ -75,7 +75,7 @@ describe('allowing a program', () => {
     expect(await h.review('srv', confirm)).toEqual({ approved: true })
     const q = asked[0]
     expect([q.message, q.yes, q.no, q.checkbox]).toEqual(['Allow the add-on "srv"?', 'Allow', 'Not now', null])
-    expect(q.detail).toContain('• Run typescript-language-server on this Mac for typescript files. It runs as you, like any program you start.')
+    expect(q.detail).toContain('• Run typescript-language-server on this computer for typescript files. It runs as you, like any program you start.')
     expect(q.detail).not.toContain(program)
     expect(q.details).toContain(`Program ts: ${program} --stdio\n   for typescript files, file hash (SHA-256) ${sha256File(program)}`)
     expect(q.details).toContain('Permissions: process.spawn')
@@ -208,7 +208,7 @@ describe('allowing a program', () => {
 
     it('a language server that is installed', () => {
       const q = approvalQuestion({ ...m, permissions: ['process.spawn'], languageServers: [ts] }, 'first', [found], HASH)
-      expect(q.detail).toBe('Adds a view.\n\nWhat it can do:\n• Add commands, icons and a side panel inside the app. It cannot see your sessions, files or the network.\n• Run typescript-language-server on this Mac for typescript files. It runs as you, like any program you start.')
+      expect(q.detail).toBe('Adds a view.\n\nWhat it can do:\n• Add commands, icons and a side panel inside the app. It cannot see your sessions, files or the network.\n• Run typescript-language-server on this computer for typescript files. It runs as you, like any program you start.')
       expect(q.checkbox).toBeNull()
       expect(q.details).toContain(`Program ts: /opt/bin/typescript-language-server --stdio\n   for typescript files, file hash (SHA-256) ${'c'.repeat(64)}`)
       expect(q.details).toContain('A program it names runs outside the frame, with your account\'s full access. Allow it only if you know it.')
@@ -229,7 +229,7 @@ describe('allowing a program', () => {
         '• Add commands, icons and a side panel inside the app. It cannot reach the network.',
         '• See session titles, the paths of files you open, and what your decision cards say.',
         '• Read files in the folder you have open.',
-        '• Run typescript-language-server and gopls on this Mac for typescript, go files. It runs as you, like any program you start.'
+        '• Run typescript-language-server and gopls on this computer for typescript, go files. It runs as you, like any program you start.'
       ])
     })
   })

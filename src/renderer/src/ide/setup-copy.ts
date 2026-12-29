@@ -7,7 +7,7 @@ export type SetupNote = { why: string; steps: string[] }
 const WHY = 'tmux is a small free tool that keeps each chat running, so the app and a Terminal window can share it. Chats cannot start without it.'
 
 export function tmuxNote(platform: string | undefined, brew: boolean): SetupNote {
-  if (platform !== 'darwin') return { why: WHY, steps: ['How to install opens the tmux install guide.', 'Install it, then press Check again.'] }
+  if (platform !== 'darwin') return { why: WHY, steps: ['Install it with your system\'s own installer. Ubuntu or Debian: sudo apt install tmux. Fedora: sudo dnf install tmux. Arch: sudo pacman -S tmux.', 'Then press Check again. How to install opens the guide for other systems.'] }
   if (brew) return { why: WHY, steps: ['Install runs one command in the terminal below: brew install tmux', 'This step ticks by itself when it finishes.'] }
   return { why: WHY, steps: [
     'Install first sets up Homebrew, the usual way to install tools on a Mac. It runs in the terminal below.',

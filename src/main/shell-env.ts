@@ -1,5 +1,6 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { userShell } from './user-shell'
 import { execFile } from 'child_process'
 
 // Apps started from the Dock get a bare PATH, so `claude`, git and project tools would not be found.
@@ -19,7 +20,7 @@ export const shellPathKnown = (): Promise<void> => known
 export function loadShellPath(then: () => void = () => {}, env: NodeJS.ProcessEnv = process.env, read: ReadPath = fromLoginShell): Promise<void> {
   known = new Promise<void>((resolve) => {
     if (process.platform === 'win32') return resolve()
-    read(env.SHELL || '/bin/zsh', (e, out) => {
+    read(userShell(env), (e, out) => {
       const path = e ? null : out.split('__PATH__').pop()
       if (e) console.error('could not read PATH from the login shell:', e.message)
       if (path) env.PATH = path

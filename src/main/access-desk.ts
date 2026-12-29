@@ -1,7 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { refusal, type AccessPage, type AccessView, type DayCounts } from '../shared/access-view'
-import type { Feedback } from '../shared/feedback'
+import type { Feedback, Usage } from '../shared/feedback'
 import { CHECK_EVERY_MS, type AccessKeeper, type SignedIn } from './access-keeper'
 import type { SignInWait } from './browser-sign-in'
 
@@ -33,6 +33,7 @@ export type DeskParts = {
   openUrl: (url: string) => void
   openUpdate: () => void
   counts: () => DayCounts[]
+  usage: () => Usage
   changed: () => void
 }
 
@@ -49,7 +50,7 @@ export function accessDesk(p: DeskParts): AccessDesk {
       const known = 'policy' in s ? s : null
       return {
         on: true, state: s.state, email: 'email' in s ? s.email : null, message: known?.policy.message ?? '', price: known?.policy.price ?? '', notice: known?.notice ?? null,
-        releaseNotes: known?.policy.releaseNotes ?? '', canPay: !!known?.policy.payUrl, canContribute: !!known?.policy.contributeUrl, requested, counts: p.counts(),
+        releaseNotes: known?.policy.releaseNotes ?? '', canPay: !!known?.policy.payUrl, canContribute: !!known?.policy.contributeUrl, requested, counts: p.counts(), usage: p.usage(),
         checkedAt: known?.checkedAt ?? null, problem: 'problem' in s ? s.problem : null, signingIn: !!waiting, signInProblem
       }
     },

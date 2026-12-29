@@ -1,5 +1,6 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { keys } from './platform'
 import { useEffect, useMemo, useState } from 'react'
 import { errText } from './types'
 import { localSearch, MIN_QUERY, type DocHit, type SearchHit, type SearchModel } from './map-search'
@@ -60,7 +61,7 @@ export default function MapSearch({ model, repo, inputRef, asking, go, ask, onEr
   }
   return (
     <span className="map-search">
-      <input ref={inputRef} type="search" placeholder="Search the map (⌘K)" aria-label="Search the map" value={query}
+      <input ref={inputRef} type="search" placeholder={keys('Search the map (⌘K)')} aria-label="Search the map" value={query}
         onChange={(e) => { setQuery(e.target.value); setAt(0); setOpen(true) }} onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 150)} onKeyDown={key} />
       {open && rows > 0 && (
         <div className="map-search-drop" role="listbox">

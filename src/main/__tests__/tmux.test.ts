@@ -36,7 +36,9 @@ describe('Tmux', () => {
     // The terminal echoes input and cat prints it again, so check what arrived rather than the exact line breaks.
     const shown = tmux.screen('s1')
     expect(shown[0]).toBe('A=set LEAK=none')
-    expect(shown.filter((l) => l === 'héllo "q" $HOME')).toHaveLength(2)
+    // GNU cat -v (Linux) spells the é out in bytes.
+    const printed = process.platform === 'darwin' ? 'héllo "q" $HOME' : 'hM-CM-)llo "q" $HOME'
+    expect(shown.filter((l) => l === 'héllo "q" $HOME' || l === printed)).toHaveLength(2)
     expect(shown.join('\n')).toContain('^[[Zone')
     tmux.stop('s1')
     expect(tmux.has('s1')).toBe(false)
