@@ -47,6 +47,11 @@ describe('TerminalManager', () => {
     expect(terminalEnv(base, { DECISION_IDE_DB: '/d' })).toEqual({ PATH: '/bin', HOME: '/h', CLAUDE_CONFIG_DIR: '/c', CLAUDE_CODE_USE_BEDROCK: '1', TERM: 'xterm-256color', DECISION_IDE_DB: '/d' })
   })
 
+  it('does not pass on what the terminal app it was opened from says about itself', () => {
+    const base = { PATH: '/bin', TERM: 'screen', TERM_PROGRAM: 'Apple_Terminal', TERM_PROGRAM_VERSION: '470.2', TERM_SESSION_ID: 'x', ITERM_SESSION_ID: 'y', TMUX: '/tmp/t,1,0', LANG: 'en_IN.UTF-8' }
+    expect(terminalEnv(base)).toEqual({ PATH: '/bin', LANG: 'en_IN.UTF-8', TERM: 'xterm-256color' })
+  })
+
   it('keeps the session a terminal belongs to, so the window can group it after a reload', () => {
     const t = new TerminalManager()
     const a = t.spawn({ command: '/bin/sh', args: ['-c', 'sleep 5'], session: 's1' })

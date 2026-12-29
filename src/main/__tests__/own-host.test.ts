@@ -49,6 +49,20 @@ describe('OwnHost', () => {
     expect([h.has('s1'), h.panes()]).toEqual([false, []])
   })
 
+  it('a session does not think it runs in the terminal app Signoff was opened from', async () => {
+    const h = newHost()
+    const before = process.env.TERM_PROGRAM
+    process.env.TERM_PROGRAM = 'Apple_Terminal'
+    try {
+      h.start('s1', sh('echo "PROGRAM=${TERM_PROGRAM:-none}"; exec cat'))
+    } finally {
+      if (before === undefined) delete process.env.TERM_PROGRAM
+      else process.env.TERM_PROGRAM = before
+    }
+    await until(() => shows(h, 's1', 'PROGRAM='))
+    expect(h.screen('s1')[0]).toBe('PROGRAM=none')
+  })
+
   it('pastes many lines as one paste when the program asked for that, and an end mark inside cannot cut it short', async () => {
     const h = newHost()
     h.start('p', sh('stty raw -echo; printf "\\033[?2004hready"; exec cat -v'))

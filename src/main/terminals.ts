@@ -95,7 +95,15 @@ export const SESSION_VARS = [
   'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_CODE_CHILD_SESSION', 'CLAUDE_CODE_SESSION_ATTENDED',
   'CLAUDE_CODE_MESSAGING_SOCKET', 'CLAUDE_CODE_MESSAGING_TOKEN', 'CLAUDE_CODE_EXECPATH', 'CLAUDE_PID', 'CLAUDE_EFFORT', 'AI_AGENT'
 ]
-const INHERITED = new Set(SESSION_VARS)
+// What another terminal app says about itself to the programs in it. The app has these when it was opened from there.
+// - Our terminals are not that app: a claude told it runs in Apple's Terminal asks macOS for permission to control it.
+const OTHER_TERMINAL_VARS = [
+  'TERM_PROGRAM', 'TERM_PROGRAM_VERSION', 'TERM_SESSION_ID', 'TERMINAL_EMULATOR', 'LC_TERMINAL', 'LC_TERMINAL_VERSION',
+  'ITERM_SESSION_ID', 'ITERM_PROFILE', 'KITTY_WINDOW_ID', 'KITTY_PID', 'WEZTERM_PANE', 'ALACRITTY_LOG', 'ZED_TERM',
+  'KONSOLE_VERSION', 'VTE_VERSION', 'GNOME_TERMINAL_SERVICE', 'GNOME_TERMINAL_SCREEN', 'TILIX_ID', 'XTERM_VERSION',
+  'TMUX', 'TMUX_PANE', 'STY'
+]
+const INHERITED = new Set([...SESSION_VARS, ...OTHER_TERMINAL_VARS])
 
 export const terminalEnv = (base: NodeJS.ProcessEnv, extra: Record<string, string> = {}): Record<string, string> => ({
   ...Object.fromEntries(Object.entries(base).filter((e): e is [string, string] => e[1] !== undefined && !INHERITED.has(e[0]))),
