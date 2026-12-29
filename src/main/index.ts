@@ -70,7 +70,7 @@ import type { Notice } from '../shared/need-notice'
 import { onStoreChange } from './db-watch'
 import { registerJobsIpc } from './ipc-jobs'
 import { registerGateIpc } from './ipc-gate'
-import { addWalkthroughToHelp, registerTourIpc } from './ipc-tour'
+import { addToHelp, addWalkthroughToHelp, registerTourIpc } from './ipc-tour'
 import { dailyCounts } from './daily-counts'
 import { openAccessDesk, registerAccessIpc } from './ipc-access'
 import { addLayoutToView } from './layout-menu'
@@ -692,6 +692,7 @@ app.whenReady().then(() => {
     dialog.showErrorBox('funes was not shared', `Each session keeps its own funes. You can try again in Settings, under Claude's toolbox.\n\n${(e as Error).message}`)
   }))
   addWalkthroughToHelp(() => sendTo(mainWindow, 'tour:open'))
+  if (access.view().on) addToHelp({ label: 'Send Feedback…', click: () => sendTo(mainWindow, 'feedback:open', null) })
   registerUpdateCheck() // Check for Updates…: the releases page opens in the browser; nothing is fetched by the app
   addLayoutToView(getSettings(store).layout === 'pro', (pro) => sendTo(mainWindow, 'layout:changed', saveSettings(store, { layout: pro ? 'pro' : 'simple' }).layout))
 

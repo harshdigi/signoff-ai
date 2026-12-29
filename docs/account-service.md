@@ -52,6 +52,14 @@ The document's name is the email address in small letters.
 | `blocked` | true or false | Never let in |
 | `paidUntil` | date | Paid up to that moment |
 
+## Feedback and reviews: `feedback`
+
+Each suggestion, problem and review is one document: `kind`, `text`, `stars` (1 to 5 for a review), `quote` (they allow you
+to show it publicly, without their email), `email`, `version` and `at`. Filter by `kind`, and sort by `at`. One person can
+send ten a day.
+
+After changing the rules file, put it online again: `npx firebase-tools deploy --only firestore --project <project-id>`.
+
 ## Recipes
 
 - **Closed group first:** give each person `free` = true, then set `mode` to `allowlist`. Requests appear in `requests`.

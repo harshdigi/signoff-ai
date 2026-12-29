@@ -1,6 +1,8 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { AccountSettings } from './Access'
+import { FeedbackSettings } from './Feedback'
+import { useAccess } from './use-access'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { PLAIN } from '../../../shared/plain-words'
 import { CustomizeAsks } from '../chat/AutonomyEditor'
@@ -119,6 +121,7 @@ type Props = {
 
 export default function Settings({ close, changed, start, catalog, addons, customize, openShortcuts, openView, openSession, showTerminal, setWs }: Props): React.JSX.Element {
   const [s, setS] = useState<S | null>(null)
+  const access = useAccess()
   const [autoCat, setAutoCat] = useState<Catalog | null>(null) // the autonomy checklist, for the default
   const [loadErr, setLoadErr] = useState<string | null>(null)
   useEffect(() => {
@@ -170,6 +173,7 @@ export default function Settings({ close, changed, start, catalog, addons, custo
       </>
     ),
     account: () => <AccountSettings sendCounts={s.sendDailyCounts} setSendCounts={(on) => saver.put('account', { sendDailyCounts: on })} />,
+    feedback: () => <FeedbackSettings view={access} />,
     health: () => (
       <>
         <AppHealthLine />

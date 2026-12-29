@@ -18,7 +18,7 @@ const vault = { available: () => true, encrypt: (t: string) => Buffer.from(t), d
 let policy: Record<string, unknown>, opened: string[], keeper: AccessKeeper
 const desk = (over: Partial<DeskParts> = {}): AccessDesk => {
   keeper = new AccessKeeper({ file: join(mkdtempSync(join(tmpdir(), 'desk-')), 'a'), vault, version: '1.0.0', checkIn: async (w) => ({ answer: { policy: readPolicy(policy), person: readPerson(null, null), at: Date.now() }, refreshToken: w.refreshToken }) })
-  return accessDesk({ keeper, waitForBrowser: async () => wait(), whoSignedIn: async () => WHO, requestAccess: async () => {}, openUrl: (u) => void opened.push(u), openUpdate: () => void opened.push('releases'), changed: () => {}, counts: () => [], ...over })
+  return accessDesk({ keeper, waitForBrowser: async () => wait(), whoSignedIn: async () => WHO, requestAccess: async () => {}, sendFeedback: async () => {}, openUrl: (u) => void opened.push(u), openUpdate: () => void opened.push('releases'), changed: () => {}, counts: () => [], ...over })
 }
 const on = (d: AccessDesk): AccessOn => d.view() as AccessOn
 beforeEach(() => { policy = { mode: 'open' }; opened = []; vi.spyOn(console, 'warn').mockImplementation(() => {}) })

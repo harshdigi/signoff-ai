@@ -1,6 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { refusal, type AccessPage, type AccessView, type DayCounts } from '../shared/access-view'
+import type { Feedback } from '../shared/feedback'
 import { CHECK_EVERY_MS, type AccessKeeper, type SignedIn } from './access-keeper'
 import type { SignInWait } from './browser-sign-in'
 
@@ -17,9 +18,10 @@ export type AccessDesk = {
   check(): Promise<void>
   request(): Promise<void>
   open(page: AccessPage): void
+  feedback(f: Feedback): Promise<void>
 }
 export const NO_ACCESS_SERVICE: AccessDesk = {
-  view: () => ({ on: false }), need: () => {}, start: () => () => {}, signIn: async () => {}, cancel: () => {}, signOut: () => {}, check: async () => {}, request: async () => {}, open: () => {}
+  view: () => ({ on: false }), need: () => {}, start: () => () => {}, signIn: async () => {}, cancel: () => {}, signOut: () => {}, check: async () => {}, request: async () => {}, open: () => {}, feedback: async () => { throw new Error('This copy was built without the account service, so it cannot send feedback.') }
 }
 
 export type DeskParts = {
@@ -27,6 +29,7 @@ export type DeskParts = {
   waitForBrowser: () => Promise<SignInWait>
   whoSignedIn: (refreshToken: string) => Promise<SignedIn>
   requestAccess: (who: SignedIn) => Promise<void>
+  sendFeedback: (who: SignedIn, f: Feedback) => Promise<void>
   openUrl: (url: string) => void
   openUpdate: () => void
   counts: () => DayCounts[]
@@ -88,6 +91,12 @@ export function accessDesk(p: DeskParts): AccessDesk {
       await p.requestAccess(who)
       requested = true
       show()
+    },
+    // Also while something stops you: that is when people have something to say.
+    async feedback(f) {
+      const who = p.keeper.who()
+      if (!who) throw new Error(refusal('sign-in'))
+      await p.sendFeedback(who, f)
     },
     // The window names a page, never an address.
     open(page) {
