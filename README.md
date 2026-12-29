@@ -128,7 +128,8 @@ flowchart LR
     App -- diffs, search, docs --> Repo
 ```
 
-Claude Code sessions run in tmux, so the same session works from the app and from a terminal. They talk to the app
+Claude Code sessions run in tmux, or in Signoff's own session host (Settings, beta), so the same session works from the
+app and from a terminal. They talk to the app
 through the `signoff` command (decisions, reviews, test plans, team splits), which the app puts on their path.
 
 ## Install (macOS)

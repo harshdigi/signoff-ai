@@ -14,18 +14,19 @@ function walk(dir, out = []) {
   return out
 }
 
-// Linux has no spawn-helper. The signoff client is one file per CPU there: the one for this package goes in.
+// Linux has no spawn-helper. The signoff client and the session host are one file per CPU there: the ones for this package go in.
 const ARCH = { 1: 'x64', 3: 'arm64' } // electron-builder's numbers
 function linux(context) {
   const arch = ARCH[context.arch]
   const unpacked = join(context.appOutDir, 'resources/app.asar.unpacked')
-  const cli = join(unpacked, 'resources/decision-protocol/bin/signoff-cli')
-  copyFileSync(join('out/linux-native', arch, 'signoff-cli'), cli)
-  chmodSync(cli, 0o755)
+  for (const [name, to] of [['signoff-cli', 'resources/decision-protocol/bin/signoff-cli'], ['signoff-host', 'resources/host/signoff-host']]) {
+    copyFileSync(join('out/linux-native', arch, name), join(unpacked, to))
+    chmodSync(join(unpacked, to), 0o755)
+  }
   for (const f of [`node-pty/prebuilds/linux-${arch}/pty.node`, `better-sqlite3/prebuilds/linux-${arch}.node`]) {
     if (!existsSync(join(unpacked, 'node_modules', f))) throw new Error(`afterPack: ${f} is missing; the app would not work`)
   }
-  console.log(`  • afterPack: signoff client and native modules for linux-${arch}`)
+  console.log(`  • afterPack: signoff client, session host and native modules for linux-${arch}`)
 }
 
 exports.default = async function afterPack(context) {

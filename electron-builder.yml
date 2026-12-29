@@ -71,9 +71,9 @@ mac:
   # Hardened runtime: no library injection (DYLD_*) and no debugger attach. Entitlements keep what Electron needs.
   hardenedRuntime: true
   # Universal build: these per-architecture binaries are the same in both halves; each Mac loads the one for its CPU.
-  # The voice-input helper and the signoff client are each already one binary for both CPUs (scripts/build-speech.mjs,
+  # The voice-input helper, the signoff client and the session host are each already one binary for both CPUs (scripts/build-speech.mjs,
   # scripts/build-cli.mjs).
-  x64ArchFiles: 'Contents/Resources/app.asar.unpacked/{node_modules/{better-sqlite3,node-pty}/prebuilds/**,resources/speech/signoff-speech,resources/decision-protocol/bin/signoff-cli}'
+  x64ArchFiles: 'Contents/Resources/app.asar.unpacked/{node_modules/{better-sqlite3,node-pty}/prebuilds/**,resources/speech/signoff-speech,resources/decision-protocol/bin/signoff-cli,resources/host/signoff-host}'
   target:
     - dmg
     - zip
