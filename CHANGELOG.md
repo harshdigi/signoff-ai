@@ -6,10 +6,10 @@ Built since 1.0.8 and not released yet. This list covers the editor's languages 
 the rest of the work since 1.0.8 is described in the pull request and will be written up here at release.
 
 ### New
-- **Signoff's own session host (beta).** Settings → General → Where sessions run. Sessions can run in a small program
-  that comes with the app instead of tmux: nothing to install, faster typing and screen updates, and a session opened
-  in Terminal scrolls, selects and copies as usual, with no status bar. tmux stays the default. The choice is for new
-  sessions; running ones stay where they are. macOS and Linux.
+- **Signoff's own session host, now the default.** New sessions run in a small program that comes with the app instead of
+  tmux: nothing to install, faster typing and screen updates, a crash can only touch one session, and a session opened in
+  Terminal scrolls, selects and copies as usual, with no status bar. Running sessions stay where they are. tmux is still
+  there: Settings → General → Where sessions run.
 - **Linux.** Signoff AI builds as a `.deb` and an AppImage, for Intel and ARM (Ubuntu 22.04, Debian 12 or newer).
   Build it on Linux with `npm run build:linux`. Shortcuts use Ctrl. Voice input, Siri and building your own copy stay
   on macOS. With no password store (GNOME Keyring or KWallet) the app says so and keeps no sign-in or signing key.

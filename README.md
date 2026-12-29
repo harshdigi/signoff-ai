@@ -128,8 +128,8 @@ flowchart LR
     App -- diffs, search, docs --> Repo
 ```
 
-Claude Code sessions run in tmux, or in Signoff's own session host (Settings, beta), so the same session works from the
-app and from a terminal. They talk to the app
+Claude Code sessions run in Signoff's own session host, or in tmux (Settings → General → Where sessions run), so the same
+session works from the app and from a terminal. They talk to the app
 through the `signoff` command (decisions, reviews, test plans, team splits), which the app puts on their path.
 
 ## Install (macOS)
@@ -143,7 +143,7 @@ through the `signoff` command (decisions, reviews, test plans, team splits), whi
    Open the `.dmg` and drag **Signoff AI** into Applications.
 2. First launch only: macOS blocks apps that are not notarized yet. Open it, click **Done**, then
    **System Settings → Privacy & Security → Open Anyway**.
-3. The Setup screen checks Claude Code, sign-in, git and tmux and installs what is missing.
+3. The Setup screen checks Claude Code, sign-in and git (and tmux, if you chose it) and installs what is missing.
 
 You need macOS 13 or newer and a Claude plan that includes Claude Code (Pro, Max, Team or Enterprise).
 More in [INSTALL.md](INSTALL.md).

@@ -5,7 +5,7 @@ import { mkdtempSync } from 'fs'
 import { join } from 'path'
 import { OwnHost } from '../own-host'
 import { SessionHosts } from '../session-hosts'
-import type { HostKind } from '../settings'
+import { DEFAULTS, type HostKind } from '../settings'
 import { Tmux } from '../tmux'
 import { endLeftoverTestServers, endTestServer } from './test-tmux'
 
@@ -65,3 +65,5 @@ describe('SessionHosts', () => {
     expect([hosts.has('a'), hosts.panes()]).toEqual([false, []])
   })
 })
+
+it('a new install, and one that never chose, runs new sessions on Signoff\'s own host', () => expect(DEFAULTS.sessionHost).toBe('own'))
