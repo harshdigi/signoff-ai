@@ -41,7 +41,8 @@ beforeAll(() => {
   for (let i = 1; i < WORKTREES; i++) g(root, 'worktree', 'add', '-q', '-b', `t-${i}`, worktree(i), 'main')
   writeFileSync(join(worktree(1), 'new.rb'), 'x\n')
   writeFileSync(join(root, 'a.rb'), 'edited\n')
-  writeFileSync(join(dir, 'bin/git'), `#!/bin/sh\necho start >> '${log}'\n'${git}' "$@"\nrc=$?\necho end >> '${log}'\nexit $rc\n`)
+  // The short sleep lets them overlap where git is very quick (Linux).
+  writeFileSync(join(dir, 'bin/git'), `#!/bin/sh\necho start >> '${log}'\n'${git}' "$@"\nrc=$?\nsleep 0.02\necho end >> '${log}'\nexit $rc\n`)
   chmodSync(join(dir, 'bin/git'), 0o755)
   process.env.PATH = `${join(dir, 'bin')}:${realPath}`
 }, 120_000)

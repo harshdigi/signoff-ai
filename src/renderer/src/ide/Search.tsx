@@ -1,5 +1,6 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { keys } from './platform'
 import { press } from './press'
 import { useEffect, useRef, useState } from 'react'
 import { base, errText, type EditorTab } from './types'
@@ -100,7 +101,7 @@ export default function SearchView({ openTab, openChat, focus }: { openTab: (t: 
       {busy && <div className="meta pad-s"><span className="spinner" /> Searching…</div>}
       {err && <div className="err">{err}</div>}
       {nothing && <EmptyState art="search" title="Nothing found" mark="Nothing" compact>Try fewer words, or turn off match case, whole word or the file filter.</EmptyState>}
-      {!q.trim() && !busy && !err && <EmptyState art="search" title="Search everything" mark="everything" compact>Code, files, questions, chats and flow docs. ⌘K from anywhere.</EmptyState>}
+      {!q.trim() && !busy && !err && <EmptyState art="search" title="Search everything" mark="everything" compact>Code, files, questions, chats and flow docs. {keys('⌘K')} from anywhere.</EmptyState>}
 
       {files.hits.length > 0 && <div className="side-group">Files ({files.hits.length}{files.truncated ? '+' : ''})</div>}
       {files.hits.map((f) => (

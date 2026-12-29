@@ -52,7 +52,8 @@ const onlyBackup = (plan: InstallerPlan): string => {
   return join(plan.backups, dirs[0])
 }
 
-describe('installer script', () => {
+// Swapping the app in place is for macOS only (core-manager.ts).
+describe.runIf(process.platform === 'darwin')('installer script', () => {
   it('carries the checks of install-local.sh and deletes nothing', () => {
     const { plan } = setup({ startsOk: true })
     const text = installerScript(plan)

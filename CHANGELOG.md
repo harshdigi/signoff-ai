@@ -6,6 +6,10 @@ Built since 1.0.8 and not released yet. This list covers the editor's languages 
 the rest of the work since 1.0.8 is described in the pull request and will be written up here at release.
 
 ### New
+- **Linux.** Signoff AI builds as a `.deb` and an AppImage, for Intel and ARM (Ubuntu 22.04, Debian 12 or newer).
+  Build it on Linux with `npm run build:linux`. Shortcuts use Ctrl. Voice input, Siri and building your own copy stay
+  on macOS. With no password store (GNOME Keyring or KWallet) the app says so and keeps no sign-in or signing key.
+  Where the system blocks the AppImage's sandbox, the app asks before it opens without one; the `.deb` keeps it.
 - **Visuals in chat.** Claude can describe a small block in a reply and the app draws it as a card: a flow, a code
   walkthrough, a comparison, a chart, stats, a timeline, steps, a change map, a callout or a mermaid diagram. Click
   any part for its details and its `file:line` references, which the app checks against the code. Comment on a part
@@ -30,7 +34,9 @@ the rest of the work since 1.0.8 is described in the pull request and will be wr
   app takes.
 
 - **Feedback.** Settings → General → Feedback and Help → Send Feedback: suggest an improvement, report a problem or review
-  the app with stars. The app asks for a review once in a quiet line, after a week of use.
+  the app with stars. The app asks in one quiet line, after 20 answers or sign-offs on 3 different days.
+- **Update notifications.** A macOS notification when a new version is out, and again the day before a version stops
+  working. Only when the window is not in front.
 
 ### Better
 - **No add-on dialogs at launch.** Add-ons waiting for your OK show one quiet line with **Review**. The dialog is
@@ -42,6 +48,10 @@ the rest of the work since 1.0.8 is described in the pull request and will be wr
 - The board moves to a newer store version on first start. The app saves a copy of the board next to it before
   upgrading.
 - Language servers no longer need developer tools. Each one still needs your OK.
+
+### Fixed
+- **The "In the terminal" card closes once it is answered**, also while the approved command keeps the screen busy, and
+  it folds to one line. A click counts only for the question and command the card shows.
 
 ## 1.0.8 (3 November 2026, IST)
 

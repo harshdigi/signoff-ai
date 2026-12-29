@@ -241,7 +241,7 @@ describe('the dialog that turns a language on', () => {
   it('says what runs in plain words; the path, arguments and hash are under Details', () => {
     const q = serverQuestion({ name: 'Ruby' }, server, false)
     expect(q.message).toBe('Turn on smarter help for Ruby?')
-    expect(q.detail).toBe('Signoff AI will run ruby-lsp, a program already on this Mac, while you have Ruby files open. It gives go to definition, hover and error marks.\n\nIt runs as you, like any program you start. Signoff AI installs nothing.')
+    expect(q.detail).toBe('Signoff AI will run ruby-lsp, a program already on this computer, while you have Ruby files open. It gives go to definition, hover and error marks.\n\nIt runs as you, like any program you start. Signoff AI installs nothing.')
     expect([q.yes, q.no, q.checkbox]).toEqual(['Allow', 'Not now', null])
     expect(q.details).toBe([
       'Program: /Users/me/.rbenv/shims/ruby-lsp', 'Arguments: (none)', `File hash (SHA-256): ${'c7'.repeat(32)}`, '',
@@ -254,7 +254,7 @@ describe('the dialog that turns a language on', () => {
     const q = serverQuestion({ name: 'Vue' }, { ...server, name: 'Vue language server', args: ['--stdio'], unverified: true }, true)
     expect(q.detail.split('\n')).toEqual([
       'Vue language server changed since you last allowed it.', '',
-      'Signoff AI will run Vue language server, a program already on this Mac, while you have Vue files open. It gives go to definition, hover and error marks.', '',
+      'Signoff AI will run Vue language server, a program already on this computer, while you have Vue files open. It gives go to definition, hover and error marks.', '',
       'It runs as you, like any program you start. Signoff AI installs nothing.', '', 'This server is less tested here: it may need adjusting.'
     ])
     expect(q.details).toContain('Arguments: --stdio')

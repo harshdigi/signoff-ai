@@ -141,7 +141,8 @@ describe('shim', () => {
   })
 
   it('quotes paths with spaces and quotes', () => {
-    expect(shimScript("/a b/it's.sock", ['funes', 'mcp'])).toBe([
+    expect(shimScript('/s', ['funes'], 'linux')).toContain('nc -N -U "$SOCK"')
+    expect(shimScript("/a b/it's.sock", ['funes', 'mcp'], 'darwin')).toBe([
       '#!/bin/sh',
       "# funes for Claude Code, from Signoff AI (SIGNOFF-42-IDLE/D9): the app's shared funes while it runs, else its own.",
       "SOCK='/a b/it'\\''s.sock'",

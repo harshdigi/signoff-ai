@@ -99,7 +99,7 @@ export function developerQuestion(on: boolean): { message: string; detail: strin
   return on
     ? {
         message: 'Turn on developer tools?',
-        detail: 'Add-ons, their language servers and your own builds of the app run code on this Mac with everything Signoff AI can do: your files, your terminals, and answering Claude\'s permission requests for you. Turn this on only for code you wrote or have read.',
+        detail: 'Add-ons, their language servers and your own builds of the app run code on this computer with everything Signoff AI can do: your files, your terminals, and answering Claude\'s permission requests for you. Turn this on only for code you wrote or have read.',
         yes: 'Turn on'
       }
     : {

@@ -1,6 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import type { AccessNotice, AccessState } from './access'
+import type { Usage } from './feedback'
 
 // What the window is told about access (SIGNOFF-68), and the words it shows. No token ever goes to the window.
 export type AccessViewState = AccessState | 'sign-in' | 'connect'
@@ -10,6 +11,7 @@ export type AccessView =
     on: true; state: AccessViewState; email: string | null; message: string; price: string; notice: AccessNotice | null; releaseNotes: string
     canPay: boolean; canContribute: boolean; requested: boolean // requested: you asked for an invite in this run
     counts: DayCounts[]             // the daily totals the next check sends; empty: turned off
+    usage: Usage                    // how much you have used the app: when to ask for feedback; never sent
     checkedAt: number | null; problem: string | null
     signingIn: boolean; signInProblem: string | null // signingIn: waiting for you in the browser
   }

@@ -1,5 +1,6 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { keys } from './platform'
 import * as monaco from 'monaco-editor'
 import { useEffect, useRef, useState } from 'react'
 import { useGoTo } from './use-go-to'
@@ -104,7 +105,7 @@ export default function FileView({ root, path, line, at, dark }: { root: string;
         </span>
         {line ? <span className="meta">line {line}</span> : null}
         {dirty && <span className="meta fv-dirty">Unsaved</span>}
-        {buf && <button className="fv-save" disabled={!dirty} onClick={() => void save(buf)} title="Save (⌘S)">Save</button>}
+        {buf && <button className="fv-save" disabled={!dirty} onClick={() => void save(buf)} title={keys('Save (⌘S)')}>Save</button>}
       </div>
       {conflict && buf && (
         <div className="fv-conflict">

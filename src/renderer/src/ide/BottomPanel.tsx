@@ -1,5 +1,6 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { keys } from './platform'
 import { press } from './press'
 import TerminalView from '../components/TerminalView'
 import type { Term } from './types'
@@ -27,7 +28,7 @@ export default function BottomPanel({ terms, active, setActive, close, newShell,
         {newClaude && <button onClick={newClaude} title="Interactive Claude Code in a terminal">＋ Claude</button>}
         <span className="grow" />
         {actions}
-        {hide && <button onClick={hide} title="Hide panel (⌘J)">⌄</button>}
+        {hide && <button onClick={hide} title={keys('Hide panel (⌘J)')}>⌄</button>}
       </div>
       <div className="bottom-body">
         {current ? <TerminalView key={current.id} id={current.id} /> : <p className="empty pad">{empty}</p>}

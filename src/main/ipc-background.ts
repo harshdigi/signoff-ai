@@ -33,6 +33,7 @@ export function registerBackgroundIpc(db: Store, tmux: Tmux, terms: TerminalMana
   // - top fails: memory falls back to rss (ps) for that read, and the view says so (memory: 'resident').
   let footprint: { at: number; kb: Map<number, number> } | null = null
   const readFootprint = async (): Promise<Map<number, number> | null> => {
+    if (process.platform !== 'darwin') return null // only macOS's top reports it
     if (footprint && Date.now() - footprint.at < FOOTPRINT_MS) return footprint.kb
     try {
       const { stdout } = await run('top', ['-l', '1', '-stats', 'pid,mem'], { maxBuffer: 16 * 1024 * 1024 })

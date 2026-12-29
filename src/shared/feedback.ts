@@ -24,10 +24,14 @@ export function feedbackProblem(f: Feedback): string | null {
   return null
 }
 
-// ---- asking for a review ------------------------------------------------------------------------------------------
-// One quiet line, never a dialog: first after a week of use, 60 days after "Not now", half a year after a review.
+// ---- asking for it ------------------------------------------------------------------------------------------------
+// One quiet line, never a dialog, once someone has really used the app: enough cards answered and reviews signed off,
+// on enough different days. Then not before 60 days after "Not now", or half a year after they sent something.
+export type Usage = { answers: number; days: number }
+export const ENOUGH_USE: Usage = { answers: 20, days: 3 }
 const DAY = 24 * 3600_000
-export const ASK_AFTER = { firstUse: 7 * DAY, notNow: 60 * DAY, reviewed: 182 * DAY } as const
-export const askAt = (what: keyof typeof ASK_AFTER, now: number): string => String(now + ASK_AFTER[what])
-// kept: when to ask, as saved; null or damaged: the clock starts now, so nobody is asked at once.
-export const askNow = (kept: string | null, now: number): boolean => !!kept && Number(kept) > 0 && now >= Number(kept)
+export const ASK_AGAIN = { notNow: 60 * DAY, sent: 182 * DAY } as const
+export const quietUntil = (why: keyof typeof ASK_AGAIN, now: number): string => String(now + ASK_AGAIN[why])
+// kept: quietUntil as saved; null: never asked.
+export const askNow = (use: Usage, kept: string | null, now: number): boolean =>
+  use.answers >= ENOUGH_USE.answers && use.days >= ENOUGH_USE.days && !(Number(kept) > now)

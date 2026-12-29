@@ -109,6 +109,6 @@ describe('first-run setup: the session engine step', () => {
   it('with Homebrew it is one command; elsewhere it points to the guide', () => {
     expect(tmuxNote('darwin', true).steps.join(' ')).toContain('brew install tmux')
     expect(tmuxNote('darwin', true).steps.join(' ')).not.toContain('password')
-    expect(tmuxNote('linux', false).steps.join(' ')).toContain('install guide')
+    expect(tmuxNote('linux', false).steps.join(' ')).toContain('sudo apt install tmux')
   })
 })

@@ -89,8 +89,11 @@ const link = (r: Raw, k: string): string | null => {
   if (v && !(URL.canParse(v) && new URL(v).protocol === 'https:')) throw new PolicyError(`${k} is not an https address`)
   return v || null
 }
+// "true" and "false" typed as text count too: text is what the console offers first.
 const flag = (r: Raw, k: string): boolean => {
-  const v = r[k] ?? false
+  const raw = r[k] ?? false
+  const typed = typeof raw === 'string' ? raw.trim().toLowerCase() : null
+  const v = typed === 'true' ? true : typed === 'false' || typed === '' ? false : raw
   if (typeof v !== 'boolean') throw new PolicyError(`${k} is not true or false`)
   return v
 }
@@ -103,6 +106,13 @@ export function readPolicy(r: Raw): Policy {
     minVersion: version(r, 'minVersion'), minVersionFrom: date(r, 'minVersionFrom'), contributeUrl: link(r, 'contributeUrl')
   }
 }
+// Both places where the owner may write about someone (people/<email> and their account record) count together:
+// blocked in either is blocked, free in either is free, and the later paid date holds.
+export const together = (a: Person, b: Person): Person => ({
+  free: a.free || b.free, blocked: a.blocked || b.blocked,
+  paidUntil: a.paidUntil && b.paidUntil ? (time(a.paidUntil) > time(b.paidUntil) ? a.paidUntil : b.paidUntil) : a.paidUntil ?? b.paidUntil,
+  joinedAt: a.joinedAt ?? b.joinedAt
+})
 // r: null when the owner has no record of this person.
 export const readPerson = (r: Raw | null, joinedAt: string | null): Person =>
   r ? { free: flag(r, 'free'), blocked: flag(r, 'blocked'), paidUntil: date(r, 'paidUntil'), joinedAt } : { ...UNKNOWN_PERSON, joinedAt }

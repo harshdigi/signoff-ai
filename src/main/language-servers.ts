@@ -114,7 +114,7 @@ export function serverQuestion(l: Pick<KnownLanguage, 'name'>, s: InstalledServe
     message: `Turn on smarter help for ${l.name}?`,
     detail: [
       ...(changed ? [`${s.name} changed since you last allowed it.`, ''] : []),
-      `Signoff AI will run ${s.name}, a program already on this Mac, while you have ${l.name} files open. It gives go to definition, hover and error marks.`,
+      `Signoff AI will run ${s.name}, a program already on this computer, while you have ${l.name} files open. It gives go to definition, hover and error marks.`,
       '',
       'It runs as you, like any program you start. Signoff AI installs nothing.',
       ...(s.unverified ? ['', 'This server is less tested here: it may need adjusting.'] : [])

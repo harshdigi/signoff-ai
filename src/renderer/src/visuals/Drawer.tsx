@@ -1,5 +1,6 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { keys } from '../ide/platform'
 import { useEffect, useRef, useState } from 'react'
 import Markdown from 'react-markdown'
 import { aboutAsk } from '../../../shared/visual-kinds'
@@ -84,7 +85,7 @@ export function Drawer({ visual, comments }: { visual: string; comments: Pinned[
           <textarea ref={box} value={text} rows={2} placeholder={part ? 'Comment on this part' : 'Comment on this visual'} aria-label={part ? `Comment on ${label}` : 'Comment on this visual'}
             onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) send() }} />
           <div className="vb-drawer-acts">
-            <button type="button" className="sm" disabled={!text.trim() || busy} title="Sent to this session like a review comment; the answer shows here (⌘↩)" onClick={send}><VbIcon name="comment" />Comment</button>
+            <button type="button" className="sm" disabled={!text.trim() || busy} title={keys('Sent to this session like a review comment; the answer shows here (⌘↩)')} onClick={send}><VbIcon name="comment" />Comment</button>
             <button type="button" className="ghost sm" title="Starts a question in the chat box; you finish and send it" onClick={() => prefillChat(aboutAsk(card.title, part?.label ?? null), card.session)}><VbIcon name="ask" />Ask Claude</button>
           </div>
           {err && <div className="err">{err}</div>}

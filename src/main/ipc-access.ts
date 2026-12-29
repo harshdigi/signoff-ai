@@ -3,7 +3,7 @@
 import { app, ipcMain } from 'electron'
 import { join } from 'path'
 import type { AccessPage, DayCounts } from '../shared/access-view'
-import type { Feedback } from '../shared/feedback'
+import type { Feedback, Usage } from '../shared/feedback'
 import { accessDesk, NO_ACCESS_SERVICE, type AccessDesk } from './access-desk'
 import { ACCESS_FILE, AccessKeeper } from './access-keeper'
 import { checkInWith, requestAccess, sendFeedback, signInOrigins, whoSignedIn, type ServiceConfig } from './access-service'
@@ -16,7 +16,7 @@ import { openReleasesPage } from './update-check'
 // Set when the app is built (electron.vite.config.ts, from release-access.json); null in every other build.
 declare const __ACCESS_SERVICE__: ServiceConfig | null
 
-export function openAccessDesk(dataDir: string, vault: Vault, counts: () => DayCounts[], changed: () => void): AccessDesk {
+export function openAccessDesk(dataDir: string, vault: Vault, counts: () => DayCounts[], usage: () => Usage, changed: () => void): AccessDesk {
   const c = __ACCESS_SERVICE__
   if (!c) return NO_ACCESS_SERVICE
   const version = app.getVersion()
@@ -34,7 +34,7 @@ export function openAccessDesk(dataDir: string, vault: Vault, counts: () => DayC
   const desk = accessDesk({
     keeper: new AccessKeeper({ file: join(dataDir, ACCESS_FILE), vault, version, checkIn: checkInWith(c, version, counts), changed: told }),
     waitForBrowser: () => waitForBrowserSignIn(signInOrigins(c)), whoSignedIn: (token) => whoSignedIn(c, token),
-    requestAccess: (who) => requestAccess(c, who), sendFeedback: (who, f) => sendFeedback(c, who, version, f), openUrl: openExternalSafely, openUpdate: openReleasesPage, counts, changed: told
+    requestAccess: (who) => requestAccess(c, who), sendFeedback: (who, f) => sendFeedback(c, who, version, f), openUrl: openExternalSafely, openUpdate: openReleasesPage, counts, usage, changed: told
   })
   return desk
 }

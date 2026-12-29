@@ -9,6 +9,7 @@
     "url": "git+https://github.com/harshdigi/signoff-ai.git"
   },
   "main": "./out/main/index.js",
+  "desktopName": "signoff-ai.desktop",
   "scripts": {
     "format": "prettier --write .",
     "lint": "eslint --cache .",
@@ -24,7 +25,8 @@
     "build:mac": "npm run build && electron-builder --mac",
     "build:mac:local": "npm run build && electron-builder --mac --dir",
     "dist:mac:friends": "npm run build && electron-builder --mac dmg --universal",
-    "build:linux": "npm run build && electron-builder --linux",
+    "build:linux": "npm run build && npm run build:linux-native && electron-builder --linux --x64 && electron-builder --linux --arm64",
+    "build:linux-native": "node scripts/build-linux-native.mjs",
     "test": "npm run build:cli && vitest run",
     "build:cli": "node scripts/build-cli.mjs",
     "build:speech": "node scripts/build-speech.mjs",

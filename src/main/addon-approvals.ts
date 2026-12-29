@@ -194,7 +194,7 @@ export function whatItCanDo(permissions: AddonPermission[], programs: ProgramFou
   return [
     first,
     ...(['board.read', 'files.read'] as const).filter((p) => permissions.includes(p)).map((p) => PERMISSION_WORDS[p]),
-    ...(installed.length ? [`Run ${installed.map((p) => p.spec.command).join(' and ')} on this Mac for ${[...new Set(installed.flatMap((p) => p.spec.languages))].join(', ')} files. It runs as you, like any program you start.`] : [])
+    ...(installed.length ? [`Run ${installed.map((p) => p.spec.command).join(' and ')} on this computer for ${[...new Set(installed.flatMap((p) => p.spec.languages))].join(', ')} files. It runs as you, like any program you start.`] : [])
   ]
 }
 

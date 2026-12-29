@@ -286,9 +286,11 @@ describe('large inputs and outputs over the socket', () => {
     expect((db.prepare("SELECT draft FROM decisions WHERE id = 'ABC-2/D1'").get() as { draft: string }).draft).toBe(draft.trim())
   }, 60_000)
 
-  it('a 200 KB --text argument and a 5 MB hook input reach the app whole', async () => {
-    const text = `Points:\n${'- a long point with ünïcode\n'.repeat(7500)}`.trim()
-    expect(text.length).toBeGreaterThan(200_000)
+  // Linux takes at most 128 KB in one argument; longer text goes in a file (--text-file).
+  const LINES = process.platform === 'linux' ? 3500 : 7500
+  it('a very long --text argument and a 5 MB hook input reach the app whole', async () => {
+    const text = `Points:\n${'- a long point with ünïcode\n'.repeat(LINES)}`.trim()
+    expect(text.length).toBeGreaterThan(LINES * 26)
     expect(await signoff(['reply', '--ticket', 'ABC-2', '--id', 'D1', '--text', text])).toMatchObject({ code: 0, out: 'ok' })
     expect((db.prepare("SELECT text FROM decision_thread WHERE decision_id = 'ABC-2/D1' ORDER BY id DESC LIMIT 1").get() as { text: string }).text).toBe(text)
     // A Write call carries the whole file in the hook's input.

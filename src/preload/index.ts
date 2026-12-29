@@ -29,6 +29,7 @@ const subscribe = <T,>(channel: string, cb: (e: T) => void): (() => void) => {
 }
 
 const api = {
+  platform: process.platform,
   window: {
     isFullScreen: (): Promise<boolean> => ipcRenderer.invoke('window:isFullScreen'),
     onFullScreen: (cb: (on: boolean) => void) => subscribe<boolean>('window:fullscreen', cb)
@@ -432,7 +433,7 @@ const api = {
     pressEnter: (session: string) => ipcRenderer.invoke('chat:pressEnter', session),
     restart: (session: string) => ipcRenderer.invoke('chat:restart', session),
     setMode: (session: string, mode: string) => ipcRenderer.invoke('chat:setMode', session, mode),
-    choose: (session: string, question: string, option: number) => ipcRenderer.invoke('chat:choose', session, question, option),
+    choose: (session: string, seen: { question: string; detail: string[]; options: string[]; selected: number }, option: number) => ipcRenderer.invoke('chat:choose', session, seen, option),
     cycleMode: (session: string) => ipcRenderer.invoke('chat:cycleMode', session),
     command: (session: string, line: string) => ipcRenderer.invoke('chat:command', session, line),
     terminal: (session: string): Promise<string> => ipcRenderer.invoke('chat:terminal', session),

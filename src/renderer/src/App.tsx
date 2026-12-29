@@ -1,5 +1,6 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { keys, onMac } from './ide/platform'
 import { press } from './ide/press'
 import { menuMove } from './ide/menu-keys'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -443,9 +444,9 @@ export default function App(): React.JSX.Element {
       const k = e.key.toLowerCase()
       if (k === 'p' && e.shiftKey) { e.preventDefault(); setPalette(true) }
       if (k === 'k') { e.preventDefault(); openSearch() }
-      // ⌘ only: Ctrl+N belongs to a shell in a terminal.
-      if (k === 'n' && e.metaKey && !e.shiftKey) { e.preventDefault(); openSession(null) }
-      if (k === 'j' && e.metaKey && e.shiftKey) { e.preventDefault(); return nextNeedsYou() }
+      // Ctrl+N belongs to a shell in a terminal: ⌘N on a Mac, Ctrl+Shift+N elsewhere.
+      if (k === 'n' && (onMac() ? e.metaKey && !e.shiftKey : e.shiftKey)) { e.preventDefault(); openSession(null) }
+      if (k === 'j' && e.shiftKey && (e.metaKey || !onMac())) { e.preventDefault(); return nextNeedsYou() }
       if (k === 'j') { e.preventDefault(); setPanel((p) => !p) }
       if (k === 'b') { e.preventDefault(); setSidebar((s) => !s) }
     }
@@ -456,22 +457,22 @@ export default function App(): React.JSX.Element {
   const showView = (v: View | AddonView): void => { setView(v); setSidebar(true) }
   const commands = useMemo<Command[]>(() => [
     { id: 'open', label: 'Open Folder…', run: pickFolder },
-    { id: 'chat', label: 'New Session', detail: '⌘N', run: () => openSession(null) },
-    { id: 'search', label: 'Search code, files, questions and chats', detail: '⌘K', run: () => openSearch() },
+    { id: 'chat', label: 'New Session', detail: keys('⌘N'), run: () => openSession(null) },
+    { id: 'search', label: 'Search code, files, questions and chats', detail: keys('⌘K'), run: () => openSearch() },
     { id: 'resume', label: 'Resume an earlier Claude conversation…', run: () => setResuming(true) },
     { id: 'shell', label: 'New Terminal', run: newShell },
     { id: 'claude', label: 'New Claude Terminal', detail: 'interactive claude as its own session', run: newClaude },
-    { id: 'panel', label: 'Toggle Terminal Panel', detail: '⌘J', run: () => setPanel((p) => !p) },
-    { id: 'side', label: 'Toggle Sidebar', detail: '⌘B', run: () => setSidebar((s) => !s) },
+    { id: 'panel', label: 'Toggle Terminal Panel', detail: keys('⌘J'), run: () => setPanel((p) => !p) },
+    { id: 'side', label: 'Toggle Sidebar', detail: keys('⌘B'), run: () => setSidebar((s) => !s) },
     { id: 'decisions', label: `Show ${PLAIN.needsYou}`, detail: 'everything waiting on you, plus history', run: () => openTab({ kind: 'decisions' }) },
-    { id: 'next', label: 'Next waiting on you', detail: '⇧⌘J', run: nextNeedsYou },
+    { id: 'next', label: 'Next waiting on you', detail: keys('⇧⌘J'), run: nextNeedsYou },
     { id: 'review', label: 'Review uncommitted changes', run: review },
     { id: 'ticket', label: 'Start Ticket…', detail: 'plan, subtasks, a branch per subtask', run: () => setStartingTicket(true) },
     { id: 'run', label: 'Show Run', detail: 'servers, consoles, tests', run: () => showView('run') },
     { id: 'teams', label: 'Show Teams', detail: 'several sessions working together', run: () => showView('workflows') },
     { id: 'skills', label: 'Show Skills', detail: 'browse, pin, create', run: () => showView('skills') },
     { id: 'integrations', label: 'Show Tools', detail: 'connect Slack, GitHub and others', run: () => showView('mcps') },
-    { id: 'shortcuts', label: 'Siri & Shortcuts', detail: 'voice commands through the Shortcuts app', run: () => setShortcutsHelp(true) },
+    ...(onMac() ? [{ id: 'shortcuts', label: 'Siri & Shortcuts', detail: 'voice commands through the Shortcuts app', run: () => setShortcutsHelp(true) }] : []),
     ...pinned.map((p) => ({ id: 'pin:' + p.item.name, label: `Run: ${p.label}`, detail: p.item.invoke, run: () => runPinned(p.item) })),
     { id: 'setup', label: 'Check setup', detail: 'Claude Code, sign-in, git, session engine', run: () => { setup.recheck(); setSetupOpen(true) } },
     { id: 'restart-sessions', label: 'Restart background sessions', detail: 'stops each running session and starts it again under this version', run: () => void window.api.sessions.restartHosted().catch(fail) },
@@ -601,7 +602,7 @@ export default function App(): React.JSX.Element {
         <nav className="activity" aria-label="Main">
           {/* The places used daily, each with its word. */}
           {RAIL.map((e) => (
-            <button key={e.view} className={view === e.view && sidebar ? 'on' : ''} title={e.title} onClick={() => (view === e.view ? setSidebar(!sidebar) : showView(e.view))}>
+            <button key={e.view} className={view === e.view && sidebar ? 'on' : ''} title={keys(e.title)} onClick={() => (view === e.view ? setSidebar(!sidebar) : showView(e.view))}>
               <Icon name={e.icon} /><span className="rail-label">{e.label}</span>{e.view === 'decisions' && waiting > 0 ? <span className="badge warn">{waiting}</span> : null}
             </button>
           ))}
@@ -615,7 +616,7 @@ export default function App(): React.JSX.Element {
               {more.map((m, i) => (
                 <Fragment key={m.view}>
                   {!m.icon && more[i - 1]?.icon && <div className="dd-head">Add-on views</div>}
-                  <div className={view === m.view ? 'on' : ''} title={m.title} onClick={() => showView(m.view)}>
+                  <div className={view === m.view ? 'on' : ''} title={keys(m.title)} onClick={() => showView(m.view)}>
                     <Icon name={m.icon ?? 'puzzle'} />{m.label}
                   </div>
                 </Fragment>
@@ -633,7 +634,7 @@ export default function App(): React.JSX.Element {
                   {/* The other views draw their own title row, with their icon buttons (ide/SideHead). */}
                   {(view === 'search' || view === 'run') && <div className="side-title">{view === 'search' ? 'SEARCH' : 'RUN'}</div>}
                   {/* The one way to start a session from here, in both layouts (the list's header keeps only History). */}
-                  {folder && view === 'sessions' && <button className="primary wide new-session-btn" data-tour="new-session" title="New session (⌘N)" onClick={() => openSession(null)}><Icon name="plus" />New session</button>}
+                  {folder && view === 'sessions' && <button className="primary wide new-session-btn" data-tour="new-session" title={keys('New session (⌘N)')} onClick={() => openSession(null)}><Icon name="plus" />New session</button>}
                   {!folder && view === 'sessions' ? (
                     <div className="side-body"><button className="primary wide" onClick={pickFolder}>Open Folder…</button></div>
                   ) : view === 'decisions' ? <DecisionsSideView board={board} openSession={(id) => openSession(id, 'decisions')} openAll={() => openTab({ kind: 'decisions' })} />
@@ -693,7 +694,7 @@ export default function App(): React.JSX.Element {
         <span className="grow" />
         <CostChip session={chatId} />
         {chatStatus?.via === 'chat' && <span>{chatStatus.mode === 'acceptEdits' ? 'Accept edits' : chatStatus.mode === 'plan' ? 'Plan' : chatStatus.mode === 'auto' ? 'Auto' : 'Manual'} · {chatStatus.model || 'default model'}</span>}
-        {!panel && <button className="status-link" onClick={() => setPanel(true)}><Icon name="terminal" />Terminal ⌘J</button>}
+        {!panel && <button className="status-link" onClick={() => setPanel(true)}><Icon name="terminal" />Terminal {keys('⌘J')}</button>}
       </footer>
       {palette && <Palette commands={commands} close={() => setPalette(false)} />}
       {resuming && <ResumePicker close={() => setResuming(false)} opened={(id) => openSession(id)} />}

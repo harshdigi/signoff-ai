@@ -1,7 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { describe, expect, it } from 'vitest'
-import { accessFor, isOlder, readPerson, readPolicy, UNKNOWN_PERSON, type Person, type Policy } from '../access'
+import { accessFor, isOlder, readPerson, readPolicy, together, UNKNOWN_PERSON, type Person, type Policy } from '../access'
 
 const NOW = Date.parse('2027-03-10T12:00:00Z')
 const [YESTERDAY, TOMORROW] = ['2027-03-09T12:00:00Z', '2027-03-11T12:00:00Z']
@@ -58,6 +58,14 @@ describe('records typed by hand', () => {
       [{ mode: 'paid', payUrl: 'http://pay.example' }, 'payUrl is not an https address'], [{ mode: 'open', contributeUrl: 'javascript:alert(1)' }, 'contributeUrl is not an https'], [{}, 'mode is not one of']] as const)
       expect(() => readPolicy(bad)).toThrow(says)
     expect(() => readPerson({ blocked: 'yes' }, null)).toThrow('blocked is not true or false')
+  })
+  it('true and false typed as text count: a block must not be lost to the field type', () => {
+    expect(readPerson({ blocked: 'true', free: ' False ' }, null)).toEqual(who({ blocked: true }))
+    expect(readPerson({ blocked: '', free: true }, null)).toEqual(who({ free: true }))
+  })
+  it('written in either place counts: people and accounts', () => {
+    expect(together(who({ free: true }), who({ blocked: true, joinedAt: YESTERDAY }))).toEqual(who({ free: true, blocked: true, joinedAt: YESTERDAY }))
+    expect([together(who({ paidUntil: YESTERDAY }), who({ paidUntil: TOMORROW })).paidUntil, together(who(), who({ paidUntil: TOMORROW })).paidUntil]).toEqual([TOMORROW, TOMORROW])
   })
   it('a person with no record is unknown, not blocked', () => expect(readPerson(null, YESTERDAY)).toEqual(who({ joinedAt: YESTERDAY })))
 })

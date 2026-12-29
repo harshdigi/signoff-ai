@@ -44,7 +44,8 @@ reason in Settings → Account. Check your own app after a change (Settings → 
 
 ## One person: `people/<email address>`
 
-The document's name is the email address in small letters.
+The document's name is the email address in small letters. The same fields also work on the person's own record under
+`accounts`, once they have signed in: use whichever is easier. Blocked in either place is blocked.
 
 | Field | Type | What it does |
 |---|---|---|
@@ -66,6 +67,9 @@ After changing the rules file, put it online again: `npx firebase-tools deploy -
 - **Pause everyone:** `mode` = `locked`, with a `message`. You need `free` = true yourself.
 - **Start charging:** set `price`, `payUrl`, `payFrom`, and `freeIfJoinedBefore` if early users stay free. Then `mode` = `paid`.
 - **Force an update:** publish the release on GitHub first, then `latestVersion`, `minVersion` and `minVersionFrom`.
+- **What people see:** a line on top of the window, and a macOS notification when the window is not in front: once per
+  new version, and once more in the last day before `minVersionFrom`. Leave at least a day before that date. People who
+  turned off "Tell me when something needs me" get the line only. Versions up to 1.0.7 have none of this.
 
 ## Limits
 

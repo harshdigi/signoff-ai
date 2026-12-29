@@ -1,10 +1,12 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { terminalFor } from './linux-terminal'
+import { userShell } from './user-shell'
 import { signerGateSeal } from './gate-runner'
 import { ticketCostOf } from './cost-facts'
 import { costReportLines } from '../shared/session-cost'
 import { agentEvents, chatPoints } from './chat-digest'
-import { execFile } from 'child_process'
+import { execFile, spawn } from 'child_process'
 import { runGit } from './git-run'
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { chmodSync, existsSync, mkdirSync, rmSync, statSync, writeFileSync } from 'fs'
@@ -69,6 +71,7 @@ import { showLayoutInMenu } from './layout-menu'
 import { registerMapIpc } from './ipc-map'
 import { registerVisualsIpc } from './ipc-visuals'
 import { openExternalSafely } from './security'
+import type { TerminalMenu } from './terminal-menu'
 
 // The IDE channels: folder, changes, diffs, tasks, skills catalog, chat and permission answers.
 // Chats and tasks only run in a folder the user trusted (IDE/D12).
@@ -320,8 +323,8 @@ export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalMana
   ipcMain.handle('settings:sensitiveSuggested', () => ({ suggested: SUGGESTED, names: AREA_NAMES }))
   // Terminal integration (IDE/D19). Turning it on also copies the prototype board's sessions, decisions and reviews in.
   const integrationState = (): string => join(app.getPath('userData'), 'terminal-integration.json')
-  // Your login shell decides which file gets the `claude` wrapper; zsh is the macOS default.
-  const where = (): { resources: string; shell: string } => ({ resources: appFiles().resources, shell: process.env.SHELL || '/bin/zsh' })
+  // Your login shell decides which file gets the `claude` wrapper.
+  const where = (): { resources: string; shell: string } => ({ resources: appFiles().resources, shell: userShell() })
   ipcMain.handle('integration:plan', () => integrationPlan(homedir(), integrationState(), where()))
   ipcMain.handle('integration:enable', () => {
     // The board is found from the prototype's hooks, so read it before they are replaced; copy only once that worked.
@@ -551,7 +554,7 @@ export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalMana
     return { installed: !!bin, repo: top, built: file && existsSync(file) ? statSync(file).mtime.toISOString() : null }
   })
   ipcMain.handle('graph:install', () => ({
-    ...terms.spawn({ command: '/bin/zsh', args: ['-lc', 'brew install uv && uv tool install graphifyy && ~/.local/bin/graphify --version'], closeAfterExit: true }), title: 'Install Graphify'
+    ...terms.spawn({ command: userShell(), args: ['-lc', `${process.platform === 'darwin' ? 'brew install uv && ' : ''}uv tool install graphifyy && ~/.local/bin/graphify --version`], closeAfterExit: true }), title: 'Install Graphify'
   }))
   ipcMain.handle('graph:build', async (_e, folder?: string | null) => {
     const bin = graphifyBin()
@@ -630,7 +633,8 @@ export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalMana
     app.relaunch()
     app.exit(0)
   })
-  // Open in Terminal: a .command file that attaches to the session; macOS opens it in your default terminal app.
+  // Open in Terminal: a .command file that attaches to the session; macOS opens it in your default terminal app, on
+  // Linux it is run by the first terminal found (linux-terminal.ts).
   ipcMain.handle('session:openTerminal', async (_e, session: string) => {
     const dir = join(app.getPath('userData'), 'open')
     mkdirSync(dir, { recursive: true })
@@ -638,6 +642,13 @@ export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalMana
     const attach = chat.attachCommand(session)
     writeFileSync(file, `#!/bin/sh\nexec ${[attach.command, ...attach.args].map((a) => `'${a.replace(/'/g, `'\\''`)}'`).join(' ')}\n`)
     chmodSync(file, 0o755)
+    if (process.platform === 'linux') {
+      const t = terminalFor(file)
+      if (!t) throw new Error(`No terminal program was found. Run this in yours: ${[attach.command, ...attach.args].join(' ')}`)
+      const opened = spawn(t.command, t.args, { detached: true, stdio: 'ignore' })
+      await new Promise<void>((ok, failed) => { opened.once('spawn', ok); opened.once('error', failed) })
+      return opened.unref()
+    }
     const err = await shell.openPath(file)
     if (err) throw new Error(err)
   })
@@ -702,7 +713,7 @@ export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalMana
   ipcMain.handle('chat:pressEnter', (_e, session: string) => chat.pressEnter(session))
   ipcMain.handle('chat:restart', (_e, session: string) => chat.restart(session))
   ipcMain.handle('chat:setMode', (_e, session: string, mode: Mode) => chat.setMode(session, mode))
-  ipcMain.handle('chat:choose', (_e, session: string, question: string, option: number) => chat.choose(session, question, option))
+  ipcMain.handle('chat:choose', (_e, session: string, seen: TerminalMenu, option: number) => chat.choose(session, seen, option))
   // Terminal chats: Shift+Tab cycles Claude Code's mode; model and effort are typed as /model and /effort.
   ipcMain.handle('chat:cycleMode', (_e, session: string) => chat.cycleMode(session))
   ipcMain.handle('chat:command', (_e, session: string, line: string) => chat.command(session, line))

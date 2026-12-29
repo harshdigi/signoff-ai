@@ -24,14 +24,15 @@ const STOPPED = { code: -32000, message: 'funes stopped; ask again' }
 const START_MS = 30_000 // funes not initialised by then: stopped, and the waiting sessions get an error
 
 // The shim the funes MCP entry runs. fallback: the funes command to run when the app's socket does not answer.
-export function shimScript(socket: string, fallback: string[]): string {
+export function shimScript(socket: string, fallback: string[], platform: NodeJS.Platform = process.platform): string {
   const q = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`
   return [
     '#!/bin/sh',
     '# funes for Claude Code, from Signoff AI (SIGNOFF-42-IDLE/D9): the app\'s shared funes while it runs, else its own.',
     `SOCK=${q(socket)}`,
     // nc fails at once when nothing listens (macOS nc cannot probe a unix socket with -z); its own funes then runs.
-    'if [ -S "$SOCK" ] && nc -U "$SOCK" 2>/dev/null; then exit 0; fi',
+    // Linux's nc stays open after its input ends unless told -N, so a closed session would leave it running.
+    `if [ -S "$SOCK" ] && nc ${platform === 'linux' ? '-N ' : ''}-U "$SOCK" 2>/dev/null; then exit 0; fi`,
     `exec ${fallback.map(q).join(' ')}`,
     ''
   ].join('\n')
