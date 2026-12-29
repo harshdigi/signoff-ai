@@ -12,7 +12,8 @@ import type { DeveloperState } from '../shared/developer-state'
 // - An install that already had add-ons or its own copy of the app starts with the switch on, once (migrated).
 // Limit: a program running as you can still write this file; it then applies at the next start.
 export const DEVELOPER_FILE = 'developer-tools.json'
-export const DEVELOPER_OFF = 'Developer tools are off. Turn them on in Settings to use add-ons, language servers and your own builds.'
+// The app's own language help (language-servers.ts) is not behind this switch: it is for everyone.
+export const DEVELOPER_OFF = 'Developer tools are off. Turn them on in Settings to use add-ons and your own builds.'
 
 export type { DeveloperState }
 type DeveloperRecord = DeveloperState & { changedAt: string }

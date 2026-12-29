@@ -9,7 +9,7 @@ import { runAsync, startTestApp, type TestApp } from '../../main/__tests__/test-
 import { openStore } from '../../main/store'
 import { answer, postDecision, queueMessage, submitReview } from '../../shared/board'
 import { saveSettings } from '../../main/settings'
-import { setAutonomy } from '../../shared/autonomy'
+import { REQUIREMENT_ITEM, RESULT_ITEM, setAutonomy } from '../../shared/autonomy'
 import { GOD_MODE_BRIEF, setGodMode } from '../../shared/project-map'
 
 // Runs the bundled CLI (npm run build:cli first; `npm test` does it) against a throwaway store.
@@ -150,7 +150,7 @@ describe('decide CLI', () => {
     expect(await wait()).toEqual([2, { type: 'timeout', review: 'R-1' }])
     // The app opened it again, so it can be submitted for real.
     expect(db.prepare("SELECT status, note FROM reviews WHERE id = 'R-1'").get()).toEqual({ status: 'open', note: 'An answer here was not made in the app, so it does not count. Submit it again.' })
-    db.transaction(() => { submitReview(db, 'R-1', { acceptRest: true }); a.signer.sign(db, 'review', 'R-1', 'window') })()
+    db.transaction(() => { submitReview(db, 'R-1', { version: 1 }); a.signer.sign(db, 'review', 'R-1', 'window') })()
     expect(await wait()).toMatchObject([0, { type: 'review', id: 'R-1', status: 'accepted', by: 'user' }])
     db.close()
   })
@@ -159,6 +159,16 @@ describe('decide CLI', () => {
     writeFileSync(join(dir, 'p.diff'), '# a.rb  (new)\n+x\n\n# b.rb  (new)\n+y\n')
     expect(decide([...S, 'propose', '--ticket', 'ABC-1', '--title', 'PR 1', '--patch', 'p.diff']).out).toBe('R-1\n  C1 a.rb\n  C2 b.rb')
     expect(decide(['review', '--id', 'R-1']).out).toBe('R-1 [open] PR 1\n  C1 a.rb: pending\n  C2 b.rb: pending')
+  })
+
+  it('propose again updates the open review; it says so, and what left it', () => {
+    writeFileSync(join(dir, 'p.diff'), '# a.rb  (new)\n+x\n\n# b.rb  (new)\n+y\n\n# c.rb  (new)\n+z\n')
+    decide([...S, 'propose', '--ticket', 'ABC-1', '--title', 'PR 1', '--patch', 'p.diff'])
+    writeFileSync(join(dir, 'p2.diff'), '# a.rb  (new)\n+x\n\n# b.rb  (new)\n+y2\n')
+    expect(decide([...S, 'propose', '--ticket', 'ABC-1', '--title', 'PR 1', '--patch', 'p2.diff']).out)
+      .toBe('R-1\n  C1 a.rb (same diff as before)\n  C2 b.rb\nupdates R-1 in place (version 2): it is still open, keep waiting on it\nno longer in it: c.rb')
+    writeFileSync(join(dir, 'p3.diff'), '# d.rb  (new)\n+w\n')
+    expect(decide([...S, 'propose', '--ticket', 'ABC-1', '--title', 'PR 1', '--patch', 'p3.diff', '--review', 'R-1']).out).toContain('updates R-1 in place (version 3)')
   })
 
   it('withdraw takes a review id in the decision syntax too', () => {
@@ -525,6 +535,8 @@ describe('decide CLI', () => {
     queueMessage(db, 's1', 'look at D1', 'board')
     db.close()
     expect(stop(true)).toMatchObject({ code: 0, out: '' })
+    // A helper agent of the session stops: the message is the session's own and stays queued for it.
+    expect(decide(['hook', 'stop'], {}, JSON.stringify({ session_id: 's1', agent_id: 'a1', agent_type: 'general-purpose' }))).toMatchObject({ code: 0, out: '' })
     expect(JSON.parse(stop().out)).toEqual({ decision: 'block', reason: 'Messages from the decision board (sent by the user):\n\nlook at D1' })
     expect(stop()).toMatchObject({ code: 0, out: '' })
   })
@@ -893,5 +905,183 @@ describe('a session does not answer its own decisions', () => {
     // The command it names works inside the session and leaves the card open.
     expect(decide([...S, 'reply', '--ticket', 'ABC-4', '--id', 'D1', '--text', 'Settled in the chat: 5k per day'], inApp)).toMatchObject({ code: 0, out: 'ok' })
     expect(status('ABC-4/D1')).toBe('open')
+  })
+})
+
+// SIGNOFF-62, step 1: the requirement the user signs before the work, and the result card the app works out.
+describe('the requirement and the result', () => {
+  const inApp = { DECISION_IDE_APP: '1', DECISION_IDE_SESSION: 's1', CLAUDE_CODE_SESSION_ID: 's1' }
+  const REQUIRE = [...S, 'require', '--ticket', 'abc-12', '--id', 'D1', '--goal', 'Customers can pay with a gift card', '--criterion', 'A valid card lowers the total', '--criterion', 'An expired card is refused', '--out-of-scope', 'Buying gift cards']
+  const row = (id: string): Record<string, string | null> => {
+    const db = openStore(join(dir, 'board.db'))
+    const r = db.prepare('SELECT status, kind, action, autonomy_item, answer, draft, question FROM decisions WHERE id = ?').get(id) as Record<string, string | null>
+    db.close()
+    return r
+  }
+  // The user answers a card in the app: saved and signed in one go (main/ipc-board.ts board:answer).
+  const answerInApp = (a: TestApp, id: string, text: string): void => {
+    const db = openStore(join(dir, 'board.db'))
+    db.transaction(() => { answer(db, id, text, 'board'); a.signer.sign(db, 'decision', id, 'window') })()
+    db.close()
+  }
+  const builtFile = (text = '- [verified app/models/gift_card.rb:48] redeem! lowers the order total\n- [inferred] Support re-issues lost cards by hand\n'): string => { writeFileSync(join(dir, 'built.md'), text); return 'built.md' }
+
+  it('require posts the requirement card and says it waits; a requirement with no criterion or no goal is refused', async () => {
+    expect(decide(REQUIRE)).toEqual({ code: 0, err: '', out: 'ABC-12/D1\nversion 1 of the requirement for ABC-12, 2 criteria: waits for the user. Build nothing against it until they approve (signoff wait --ticket ABC-12 --id D1)' })
+    expect(row('ABC-12/D1')).toEqual({
+      status: 'open', kind: 'requirement', action: 'consent', autonomy_item: REQUIREMENT_ITEM, answer: null, question: 'Approve the requirement for ABC-12?',
+      draft: '# Requirement: ABC-12 (version 1)\n\n**Goal:** Customers can pay with a gift card\n\n## Done means\n1. A valid card lowers the total\n2. An expired card is refused\n\n## Out of scope\n- Buying gift cards'
+    })
+    expect(decide([...S, 'require', '--ticket', 'ABC-13', '--id', 'D1', '--goal', 'x'])).toMatchObject({ code: 1, err: 'signoff: a requirement needs at least one criterion: --criterion "what must be true when it is done"' })
+    expect(decide([...S, 'require', '--ticket', 'ABC-13', '--id', 'D1', '--criterion', 'x'])).toMatchObject({ code: 2, err: 'signoff: --goal is required' })
+    // Once the user answered it, the same card cannot carry other criteria.
+    const a = await running()
+    answerInApp(a, 'ABC-12/D1', 'Approve')
+    expect(decide([...REQUIRE, '--criterion', 'Something more'])).toMatchObject({ code: 1, err: 'signoff: ABC-12/D1 is already answered: its requirement cannot be edited. A change is a new version on a new card: signoff require with a new --id' })
+    expect(decide([...REQUIRE.map((x) => (x === 'D1' ? 'D2' : x)), '--criterion', 'A used-up card is refused']).out).toMatch(/^ABC-12\/D2\nversion 2 of the requirement for ABC-12, 3 criteria/)
+  })
+
+  it('requirement prints the signed requirement and where each criterion stands; unsigned, it says what to do', async () => {
+    decide([...S, 'register', '--ticket', 'ABC-12'])
+    expect(decide([...S, 'requirement'])).toEqual({ code: 1, out: '', err: 'signoff: no requirement is signed for ABC-12. Post one and wait for the user to approve it: signoff require --ticket ABC-12 --id D<n> --goal "..." --criterion "..." [--criterion "..."]' })
+    decide(REQUIRE)
+    expect(decide([...S, 'requirement']).err).toBe('signoff: the requirement for ABC-12 (ABC-12/D1, version 1) is not approved yet: wait for the user on its card')
+    // A row that says approved, with the app closed: nothing can check it.
+    const db = openStore(join(dir, 'board.db'))
+    answer(db, 'ABC-12/D1', 'Approve', 'board')
+    db.close()
+    expect(decide([...S, 'requirement']).err).toBe('signoff: Signoff AI is not running, and only the app can check the approval on a requirement. Open it, then run this again.')
+    // The app running: an answer it did not sign does not count, and the card is open again.
+    const a = await running()
+    expect((await decideAsync([...S, 'requirement'])).err).toBe('signoff: the requirement for ABC-12 (ABC-12/D1, version 1) is not approved yet: wait for the user on its card')
+    answerInApp(a, 'ABC-12/D1', 'Approve')
+    await decideAsync([...S, 'test', 'add', '--title', 'Pay with a card', '--criterion', '1'])
+    await decideAsync([...S, 'test', 'set', '--idx', '1', '--status', 'pass', '--evidence', 'spec/checkout_spec.rb:12 green'])
+    const shown = await decideAsync(['requirement', '--ticket', 'abc-12'])
+    expect(shown.code).toBe(0)
+    expect(shown.out.split('\n').slice(1)).toEqual([
+      'Goal: Customers can pay with a gift card',
+      '1. [met] A valid card lowers the total  (1 of 1 cases pass: #1 pass)',
+      '2. [not verified] An expired card is refused  (no test case tied to it)',
+      'Out of scope: Buying gift cards'
+    ])
+    expect(shown.out.split('\n')[0]).toMatch(/^ABC-12: requirement version 1, approved by the user \S+ \(ABC-12\/D1\)$/)
+  })
+
+  it('test add and test set --criterion: refused unless it is a criterion of the signed requirement', async () => {
+    const a = await running()
+    decide(REQUIRE)
+    expect(await decideAsync([...S, 'test', 'add', '--title', 'Pay with a card', '--criterion', '1'])).toEqual({ code: 1, out: '', err: 'signoff: the requirement for ABC-12 (ABC-12/D1, version 1) is not approved yet: wait for the user on its card' })
+    answerInApp(a, 'ABC-12/D1', 'Approve')
+    expect(await decideAsync([...S, 'test', 'add', '--title', 'Pay with a card', '--criterion', '3'])).toEqual({ code: 1, out: '', err: 'signoff: criterion 3 is not in the signed requirement of ABC-12 (version 1 has 1 to 2)' })
+    expect(decide([...S, 'test', 'list']).out).toBe('') // the refused case was not added
+    expect((await decideAsync([...S, 'test', 'add', '--title', 'Pay with a card', '--criterion', 'one'])).err).toBe('signoff: --criterion is one number: a criterion of the signed requirement (signoff requirement lists them)')
+    expect((await decideAsync([...S, 'test', 'add', '--title', 'Pay with a card', '--criterion', '1'])).out).toBe('#1 [pending] Pay with a card  (criterion 1 of requirement version 1)')
+    expect(decide([...S, 'test', 'add', '--title', 'Old smoke test']).out).toBe('#2 [pending] Old smoke test')
+    expect((await decideAsync([...S, 'test', 'set', '--idx', '2', '--criterion', '5'])).err).toBe('signoff: criterion 5 is not in the signed requirement of ABC-12 (version 1 has 1 to 2)')
+    expect((await decideAsync([...S, 'test', 'set', '--idx', '2', '--criterion', '2'])).out).toBe('#2 [pending] Old smoke test  (criterion 2 of requirement version 1)')
+    expect((await decideAsync([...S, 'test', 'set', '--idx', '2', '--criterion', '2', '--status', 'fail', '--evidence', 'expired card went through'])).out).toBe('#2 [fail by claude] Old smoke test  (criterion 2 of requirement version 1)')
+    expect(decide([...S, 'test', 'set', '--idx', '2'])).toMatchObject({ code: 2, err: 'signoff: test set needs --status, --criterion or both' })
+    const db = openStore(join(dir, 'board.db'))
+    expect(db.prepare('SELECT idx, criterion, criterion_version, verified_session FROM test_cases ORDER BY idx').all()).toEqual([{ idx: 1, criterion: 1, criterion_version: 1, verified_session: null }, { idx: 2, criterion: 2, criterion_version: 1, verified_session: 's1' }])
+    db.close()
+  })
+
+  it('deliver is refused without a signed requirement, and says how to post one', async () => {
+    decide([...S, 'register', '--ticket', 'ABC-12'])
+    const args = [...S, 'deliver', '--ticket', 'ABC-12', '--id', 'D5', '--built-file', builtFile()]
+    expect(decide(args)).toEqual({ code: 1, out: '', err: 'signoff: Signoff AI is not running, and only the app can check the approval on a requirement. Open it, then run this again.' })
+    const a = await running()
+    expect(await decideAsync(args)).toEqual({ code: 1, out: '', err: 'signoff: no requirement is signed for ABC-12. Post one and wait for the user to approve it: signoff require --ticket ABC-12 --id D<n> --goal "..." --criterion "..." [--criterion "..."]' })
+    decide(REQUIRE)
+    expect((await decideAsync(args)).err).toBe('signoff: the requirement for ABC-12 (ABC-12/D1, version 1) is not approved yet: wait for the user on its card')
+    // Declined by the user: still nothing to deliver against.
+    answerInApp(a, 'ABC-12/D1', 'Change: also cover used-up cards')
+    expect((await decideAsync(args)).err).toBe("signoff: no version of the requirement for ABC-12 carries the user's approval (the last card, ABC-12/D1, is answered). Post a new version and wait for it: signoff require --ticket ABC-12 --id D<n> --goal \"...\" --criterion \"...\" [--criterion \"...\"]")
+    expect(row('ABC-12/D5')).toBeUndefined()
+  })
+
+  it('deliver posts the result card with the report the app worked out; the user signature covers its text', async () => {
+    const a = await running()
+    a.checks.diffStat = ' app/models/gift_card.rb | 12 ++++\n 1 file changed, 12 insertions(+)'
+    decide([...S, 'register', '--ticket', 'ABC-12']) // the session's folder: where the files changed are read
+    decide(REQUIRE)
+    answerInApp(a, 'ABC-12/D1', 'Approve')
+    await decideAsync([...S, 'test', 'add', '--title', 'Pay with a card', '--criterion', '1'])
+    await decideAsync([...S, 'test', 'set', '--idx', '1', '--status', 'pass', '--evidence', 'spec/checkout_spec.rb:12 green'])
+    await decideAsync([...S, 'test', 'add', '--title', 'Expired card', '--criterion', '2'])
+    await decideAsync([...S, 'test', 'set', '--idx', '2', '--status', 'fail', '--evidence', 'expired card went through'])
+    const deliver = [...S, 'deliver', '--ticket', 'ABC-12', '--id', 'D5', '--built-file']
+    expect((await decideAsync([...deliver, builtFile('- redeem! lowers the order total\n')])).err).toBe('signoff: each point of what was built starts with [verified <file:line or test>] or [inferred]; not labelled:\n  - redeem! lowers the order total')
+    expect((await decideAsync([...deliver, builtFile('It works.\n')])).err).toBe('signoff: the built file has no points; write what was built as "- [verified <file:line or test>] ..." or "- [inferred] ..." lines')
+    expect(await decideAsync([...deliver, builtFile()])).toEqual({ code: 0, err: '', out: 'ABC-12/D5\n1 of 2 met, 0 not verified, 1 not met. Waits for the user: only they accept a result (signoff wait --ticket ABC-12 --id D5)' })
+    const card = row('ABC-12/D5')
+    expect(card).toMatchObject({ status: 'open', kind: 'result', action: 'consent', autonomy_item: RESULT_ITEM, question: 'Accept the result for ABC-12? 1 of 2 met, 0 not verified, 1 not met.' })
+    expect(card.draft!.split('\n')).toEqual([
+      '# Result: ABC-12', '', '**1 of 2 met, 0 not verified, 1 not met.**', '',
+      '## Requirement', '- Goal: Customers can pay with a gift card', expect.stringMatching(/^- Signed by you: \d{4}-\d\d-\d\d \d\d:\d\d, version 1 \(ABC-12\/D1\)$/), '',
+      '## Was it met',
+      '1. **Met**: A valid card lowers the total', '   - 1 of 1 passing, verified by Claude', '   - #1 Pay with a card: pass, checked by the builder. Evidence: spec/checkout_spec.rb:12 green',
+      '2. **Not met**: An expired card is refused', '   - 0 of 1 passing, verified by Claude', '   - #2 Expired card: fail, checked by the builder. Evidence: expired card went through', '',
+      '## Key decisions', '- No choice between options was put on the board for this ticket.', '- Claude settled no decision alone.', '',
+      '## What was built', '- [verified app/models/gift_card.rb:48] redeem! lowers the order total', '- [inferred] Support re-issues lost cards by hand', '',
+      'Files changed:', '', '```', ' app/models/gift_card.rb | 12 ++++', ' 1 file changed, 12 insertions(+)', '```', '', 'No review on this ticket touched a sensitive area.', '',
+      '## Checks run', '- Test plan: 1 of 2 cases passing, 1 failing, 0 pending, 0 blocked', '- Spec files: none changed on this ticket.', '',
+      '## Not verified', '- #1 Pay with a card: checked by the builder only', '- Inferred, not checked: Support re-issues lost cards by hand', '- Out of scope, so not built and not checked: Buying gift cards'
+    ])
+    // Your answer in the app signs the report as it reads. A report changed afterwards is nobody's answer.
+    answerInApp(a, 'ABC-12/D5', 'Send back: the expired case must pass')
+    const db = openStore(join(dir, 'board.db'))
+    expect(a.signer.who(db, 'decision', 'ABC-12/D5')).toBe('user')
+    db.prepare("UPDATE decisions SET draft = replace(draft, '1 of 2 met, 0 not verified, 1 not met', 'All 2 criteria met') WHERE id = 'ABC-12/D5'").run()
+    expect(a.signer.who(db, 'decision', 'ABC-12/D5')).toBe(null)
+    db.close()
+    // An answered result card is not rewritten; the next result is a new card.
+    expect((await decideAsync([...deliver, builtFile()])).err).toBe('signoff: ABC-12/D5 is already answered: a new result goes on a new card (signoff deliver with a new --id)')
+    expect((await decideAsync([...deliver.map((x) => (x === 'D5' ? 'D1' : x)), builtFile()])).err).toBe('signoff: ABC-12/D1 is already another decision; give the result its own --id')
+  })
+
+  it('neither card is answered or settled by a session, in Ask as you go, Plan first, Factory and Full auto', async () => {
+    const a = await running()
+    decide(REQUIRE)
+    const waits = (id: string, why: string): string => `signoff: a session cannot answer its own decision ${id}: ${why}. Wait for the user to answer it on its card.`
+    const refusedEverywhere = async (id: string, yes: string, why: string): Promise<void> => {
+      for (const mode of ['ask', 'planFirst', 'factory', 'full']) {
+        const db = openStore(join(dir, 'board.db'))
+        setAutonomy(db, 's1', { mode })
+        db.prepare("UPDATE sessions SET mode = 'auto' WHERE id = 's1'").run()
+        db.close()
+        const [ticket, number] = id.split('/')
+        expect(await decideAsync(['answer', '--ticket', ticket, '--id', number, '--text', yes], inApp), mode).toEqual({ code: 1, out: '', err: waits(id, why) })
+        expect(await decideAsync([...S, 'settle', '--ticket', ticket, '--id', number, '--text', yes, '--done'], inApp), mode).toEqual({ code: 1, out: '', err: waits(id, why) })
+        // From a terminal outside the session, settle is "decided in the chat", which never counts for these.
+        expect((await decideAsync([...S, 'settle', '--ticket', ticket, '--id', number, '--text', yes])).err, mode).toBe(`signoff: ${id} is only the user's to answer: answer it on its card, or run signoff answer (Signoff AI asks you to confirm it)`)
+        expect(row(id).status, mode).toBe('open')
+      }
+    }
+    // Plan first with its plan approved hands the most to Claude: still not these.
+    writeFileSync(join(dir, 'plan.md'), '1. Add the model\n')
+    decide([...S, 'plan', '--ticket', 'ABC-12', '--id', 'D8', '--file', 'plan.md'])
+    answerInApp(a, 'ABC-12/D8', 'Approve')
+    await refusedEverywhere('ABC-12/D1', 'Approve', 'only the user approves a requirement')
+    answerInApp(a, 'ABC-12/D1', 'Approve')
+    expect((await decideAsync([...S, 'deliver', '--ticket', 'ABC-12', '--id', 'D5', '--built-file', builtFile()], inApp)).code).toBe(0)
+    await refusedEverywhere('ABC-12/D5', 'Accept', 'only the user accepts a result')
+    // Posting one of its own under these items is refused too: they are not kinds a session can name.
+    expect(await decideAsync([...S, 'post', '--ticket', 'ABC-12', '--id', 'D6', '--question', 'Requirement met?', '--item', RESULT_ITEM, '--level', 'inform', '--recommend', 'Accept', '--evidence', 'x'], inApp)).toMatchObject({ code: 1, err: 'signoff: unknown autonomy item: result' })
+    // A row a session writes itself is nobody's answer, so no signed requirement and no accepted result come of it.
+    const db = openStore(join(dir, 'board.db'))
+    db.prepare("UPDATE decisions SET status = 'answered', answer = 'Accept', answered_by = 'board', answered_at = 't' WHERE id = 'ABC-12/D5'").run()
+    expect(a.signer.who(db, 'decision', 'ABC-12/D5')).toBe(null)
+    db.close()
+  })
+
+  it('Discuss: no requirement and no result is posted', () => {
+    decide([...S, 'register', '--ticket', 'ABC-12'])
+    const db = openStore(join(dir, 'board.db'))
+    saveSettings(db, { discuss: true })
+    db.close()
+    expect(decide(REQUIRE)).toMatchObject({ code: 2, err: 'signoff: this session is in Discuss mode: nothing is posted. Talk it through in the chat; the user switches to Decide when it is time to act.' })
+    expect(row('ABC-12/D1')).toBeUndefined()
   })
 })

@@ -27,7 +27,19 @@ const empty = (): Contributions => ({ commands: [], keys: [], sideViews: [], fil
 export class AddonRegistry {
   private items = empty()
   private listeners = new Set<() => void>()
+  // The app's own icon theme (ide/builtin-icons.ts): not an add-on's, so not in `items`. null: off, or not read yet.
+  private appIcons: IconTheme | null = null
   version = 0
+
+  setAppIconTheme(theme: IconTheme | null): void {
+    if (this.appIcons === theme) return
+    this.appIcons = theme
+    this.changed()
+  }
+
+  appIconTheme(): IconTheme | null {
+    return this.appIcons
+  }
 
   add<K extends ContributionKind>(kind: K, entry: Contributions[K][number]): Disposable {
     this.items[kind] = [...this.items[kind], entry] as Contributions[K]
@@ -114,11 +126,12 @@ export function fileIconFor(registry: AddonRegistry, path: string, isFolder: boo
 // - Named by the id theme-defaults registers (its settingsId): 'Dark Modern', not the old 'Default Dark Modern'.
 export const DEFAULT_THEMES = { dark: 'Dark Modern', light: 'Light Modern' } as const
 
-// What the app's lists draw for a file: an add-on's own icon first, then the last icon theme registered.
+// What the app's lists draw for a file: an add-on's own icon first, then the last icon theme an add-on registered,
+// then the app's own theme (Seti, unless Settings → Look turned file icons off).
 export function fileIconView(registry: AddonRegistry, path: string, isFolder: boolean, opts: { dark: boolean; languageOf: (path: string) => string }): IconView | null {
   const url = fileIconFor(registry, path, isFolder)
   if (url) return { kind: 'img', url }
-  const theme = registry.list('iconThemes').at(-1)?.theme
+  const theme = registry.list('iconThemes').at(-1)?.theme ?? registry.appIconTheme()
   return theme ? iconFor(theme, path, isFolder, opts) : null
 }
 

@@ -7,6 +7,8 @@ import { badPattern, SUGGESTED, type Rules } from '../shared/sensitive'
 import { PUBLIC_REPO } from '../shared/core-copy'
 import { DEFAULT_LOOK_ID, LOOK_ID } from '../shared/look'
 import { COPY_DAYS } from '../shared/copy-retention'
+import { DEFAULT_FILE_TYPES, fileTypesFrom, fileTypesProblem, type FileTypes } from '../shared/file-types'
+import { knownLanguage } from '../shared/language-servers'
 
 // App settings the user changes in the Settings dialog. Stored as one JSON row in `settings`.
 // Every field has a stated default, used until the user saves a value.
@@ -38,6 +40,7 @@ export type Settings = {
   tourDone: boolean                  // default false: the walkthrough opens once on start; true after it is finished or skipped
   tourStep: number                   // default 0: the last walkthrough step shown (0 = Setup … 6 = Done)
   layout: Layout                     // default simple: few tabs and plain words; pro: every tab and control
+  sendDailyCounts: boolean           // default true: the three daily totals go with an access check (daily-counts.ts); only in a build that has sign-in
   showNeedNotices: boolean           // default true: a notice (in the app, or macOS when elsewhere) when something needs you
   keepTranscriptCopies: boolean      // default true: Signoff keeps a gzip copy of each conversation (transcript-copies.ts)
   transcriptCopyDays: number | null  // default null, until the first start records 90, or 0 (forever) when copies already exist (copy-retention.ts): a copy is deleted when its conversation has not changed for this many days
@@ -48,7 +51,15 @@ export type Settings = {
   coreBaseRef: string                // default empty: the copy starts at this app's build commit; else a branch or commit in coreSource to start (and replay) from
   look: string                       // default builtin:sign-here (the house look): the look in use, builtin:<name> or user:<name> (looks.ts); set by looks:use only
   confirmBeforeSignOff: boolean      // default false: a click on a question's option answers it; true: the click selects it and Approve answers (SIGNOFF-61, board/sign-off.ts)
+  fileIcons: FileIcons               // default seti: VS Code's Seti file icons, shipped in the app; none: each list's own plain marks (SIGNOFF-63)
+  fileTypes: FileTypes               // default three rows the vscode-languages add-on had (.jbuilder, .axlsx, .envrc): a file ending or name -> the language it opens as (shared/file-types.ts)
+  languageServersOff: string[]       // default none: languages you said "never" for in the editor's bar or Settings → Languages (ids of shared/language-servers.ts)
+  languageServerChoice: Record<string, string> // default none: the first installed server is used; else language id -> server id, when two are installed
+  recordClaudeUsage: boolean         // default true: sessions the app starts get a status line command that records Claude Code's own cost estimate and plan limits (protocol.ts, statusline.ts); false: they start without it and nothing is recorded (SIGNOFF-62/D4)
 }
+
+export const FILE_ICONS = ['seti', 'none'] as const
+export type FileIcons = (typeof FILE_ICONS)[number]
 
 // 'ask': not answered yet. The app never changes the funes entry in ~/.claude.json before you say so.
 export type ShareFunes = boolean | 'ask'
@@ -60,8 +71,9 @@ export type Layout = (typeof LAYOUTS)[number]
 // A skill on the top bar. key = catalog kind:name; label = what the button says (e.g. "Start my day").
 export type Pin = { key: string; label: string }
 
-export const DEFAULTS: Settings = { profile: 'developer', preferences: '', autoHandoff: true, handoffAt: 75, branching: 'main', branchTemplate: '{KEY}-{slug}', flowDocs: '', nearbySkills: true, pins: [], onOpen: null, askTicket: true, docsOffered: [], defaultMode: 'default', tidyDecisions: true, speechLocale: '', speechAutoSend: false, autonomy: ASK, discuss: false, idleSuspendMinutes: 20, funesOriginal: null, defaultEngine: 'claude', sensitiveRules: { default: SUGGESTED, folders: {} }, betaGodMode: false, keepSessionsOnQuit: false, tourDone: false, tourStep: 0, layout: 'simple', showNeedNotices: true, keepTranscriptCopies: true, transcriptCopyDays: null, shareFunes: 'ask', removeDoneWorktrees: false, customizeSession: null, coreSource: PUBLIC_REPO, coreBaseRef: '', look: DEFAULT_LOOK_ID, confirmBeforeSignOff: false }
+export const DEFAULTS: Settings = { sendDailyCounts: true, profile: 'developer', preferences: '', autoHandoff: true, handoffAt: 75, branching: 'main', branchTemplate: '{KEY}-{slug}', flowDocs: '', nearbySkills: true, pins: [], onOpen: null, askTicket: true, docsOffered: [], defaultMode: 'default', tidyDecisions: true, speechLocale: '', speechAutoSend: false, autonomy: ASK, discuss: false, idleSuspendMinutes: 20, funesOriginal: null, defaultEngine: 'claude', sensitiveRules: { default: SUGGESTED, folders: {} }, betaGodMode: false, keepSessionsOnQuit: false, tourDone: false, tourStep: 0, layout: 'simple', showNeedNotices: true, keepTranscriptCopies: true, transcriptCopyDays: null, shareFunes: 'ask', removeDoneWorktrees: false, customizeSession: null, coreSource: PUBLIC_REPO, coreBaseRef: '', look: DEFAULT_LOOK_ID, confirmBeforeSignOff: false, fileIcons: 'seti', fileTypes: DEFAULT_FILE_TYPES, languageServersOff: [], languageServerChoice: {}, recordClaudeUsage: true }
 const KEY = 'app'
+const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 
 export function getSettings(db: Store): Settings {
   const row = db.prepare('SELECT value FROM settings WHERE key = ?').get(KEY) as { value: string } | undefined
@@ -86,6 +98,7 @@ export function saveSettings(db: Store, patch: Partial<Settings>): Settings {
   if (patch.keepSessionsOnQuit !== undefined && typeof patch.keepSessionsOnQuit !== 'boolean') throw new Error(`bad keep sessions on quit ${String(patch.keepSessionsOnQuit)}`)
   if (patch.tourDone !== undefined && typeof patch.tourDone !== 'boolean') throw new Error(`bad walkthrough done ${String(patch.tourDone)}`)
   if (patch.tourStep !== undefined && !(Number.isInteger(patch.tourStep) && patch.tourStep >= 0 && patch.tourStep <= 6)) throw new Error(`bad walkthrough step ${String(patch.tourStep)}`)
+  if (patch.sendDailyCounts !== undefined && typeof patch.sendDailyCounts !== 'boolean') throw new Error(`bad send daily counts ${String(patch.sendDailyCounts)}`)
   if (patch.showNeedNotices !== undefined && typeof patch.showNeedNotices !== 'boolean') throw new Error(`bad show notices ${String(patch.showNeedNotices)}`)
   if (patch.shareFunes !== undefined && typeof patch.shareFunes !== 'boolean' && patch.shareFunes !== 'ask') throw new Error(`bad share funes ${String(patch.shareFunes)}`)
   if (patch.removeDoneWorktrees !== undefined && typeof patch.removeDoneWorktrees !== 'boolean') throw new Error(`bad remove done worktrees ${String(patch.removeDoneWorktrees)}`)
@@ -98,10 +111,34 @@ export function saveSettings(db: Store, patch: Partial<Settings>): Settings {
   if (patch.coreBaseRef !== undefined && (typeof patch.coreBaseRef !== 'string' || !/^([^\s-][^\s]*)?$/.test(patch.coreBaseRef))) throw new Error('the base of your copy must be one branch name or commit, or empty')
   if (patch.look !== undefined && !(typeof patch.look === 'string' && LOOK_ID.test(patch.look))) throw new Error(`bad look ${String(patch.look).slice(0, 80)}`)
   if (patch.confirmBeforeSignOff !== undefined && typeof patch.confirmBeforeSignOff !== 'boolean') throw new Error(`bad confirm before sign-off ${String(patch.confirmBeforeSignOff)}`)
+  if (patch.recordClaudeUsage !== undefined && typeof patch.recordClaudeUsage !== 'boolean') throw new Error(`bad record cost and plan use ${String(patch.recordClaudeUsage)}`)
   if (patch.layout !== undefined && !(LAYOUTS as readonly string[]).includes(patch.layout)) throw new Error(`bad layout ${String(patch.layout)}`)
+  if (patch.fileIcons !== undefined && !(FILE_ICONS as readonly string[]).includes(patch.fileIcons)) throw new Error(`bad file icons ${String(patch.fileIcons)}`)
+  if (patch.fileTypes !== undefined) {
+    const bad = fileTypesProblem(patch.fileTypes)
+    if (bad) throw new Error(`file types: ${bad}`)
+  }
+  if (patch.languageServersOff !== undefined && !(Array.isArray(patch.languageServersOff) && patch.languageServersOff.every((id) => !!knownLanguage(id)))) throw new Error('languages switched off must be languages the app knows')
+  if (patch.languageServerChoice !== undefined && !(isRecord(patch.languageServerChoice) && Object.entries(patch.languageServerChoice).every(([l, s]) => knownLanguage(l)?.servers.some((x) => x.id === s)))) throw new Error('a language server choice must name a server of that language')
   if (patch.speechLocale !== undefined && !/^([a-z]{2,3}([-_][A-Za-z0-9]{2,8})*)?$/.test(patch.speechLocale)) throw new Error(`bad voice input language ${patch.speechLocale}`)
   if (patch.defaultMode !== undefined && !(SAFE_MODES as readonly string[]).includes(patch.defaultMode)) throw new Error(`bad default mode ${patch.defaultMode}`)
   const next = { ...getSettings(db), ...patch, ...(patch.autonomy ? { autonomy: normalize(patch.autonomy) } : {}) }
   db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(KEY, JSON.stringify(next))
   return next
+}
+
+// Once, at the first start with file types in the app (SIGNOFF-63): the choices the vscode-languages add-on kept as
+// its "extensions" setting become the app's fileTypes.
+// - Only while no fileTypes was ever saved; after that your own rows are never touched.
+// - addonSetting: that add-on's stored value. Absent: nothing to take over, the defaults stay.
+// - Not a list of rows: nothing is taken over, the defaults stay, and the line returned says so (index.ts logs it).
+// - Rows that are not well formed are left out and counted.
+export function adoptFileTypes(db: Store, addonSetting: unknown): string | null {
+  const row = db.prepare('SELECT value FROM settings WHERE key = ?').get(KEY) as { value: string } | undefined
+  if (row && 'fileTypes' in (JSON.parse(row.value) as object)) return null
+  if (addonSetting === undefined) return null
+  const taken = fileTypesFrom(addonSetting)
+  if (!taken) return 'file types: the choices kept by the vscode-languages add-on could not be read, so the defaults are used; add yours in Settings → Languages'
+  saveSettings(db, { fileTypes: taken.types })
+  return `file types: took over ${Object.keys(taken.types).length} choice(s) from the vscode-languages add-on${taken.dropped ? `, left out ${taken.dropped} that were not well formed` : ''}`
 }

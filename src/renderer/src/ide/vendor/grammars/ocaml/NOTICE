@@ -1,0 +1,7 @@
+These files come from ocamllabs/vscode-ocaml-platform (OCaml Platform 2.4.0), commit e197638060343458feef81f01356381a86ad8d35:
+https://github.com/ocamllabs/vscode-ocaml-platform/tree/e197638060343458feef81f01356381a86ad8d35
+Licence: ISC, see LICENSE (the repository's LICENSE).
+
+- ocaml.json: syntaxes/ocaml.json, unchanged
+- ocaml.interface.json: syntaxes/ocaml.interface.json, unchanged
+- language-configuration.json: languages/ocaml.json, unchanged

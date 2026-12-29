@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { existsSync, realpathSync, statSync } from 'fs'
 import { extname, join, relative, sep } from 'path'
-import { folderHashWith, ID_PATTERN, inside, readManifest } from './addon-manifest'
+import { EVERY_FILE, folderHash, folderHashWith, ID_PATTERN, inside, readManifest } from './addon-manifest'
 import { addonKindAllowed, isDataOnly } from '../shared/addon-kind'
 
 // Add-on files reach the window through their own scheme. URL: signoff-addon://<id>/<hash>/<file>. The hash is the
@@ -97,7 +97,7 @@ export function serveAddonFile(addonsDir: string, url: string, o: ServeOptions):
   const changed = (): Response => new Response('this add-on changed: its files are not the ones this address names', { status: 409 })
   if (p.rel === FRAME_FILE || p.rel === BOOTSTRAP_FILE) {
     if (dataOnly || !m.ok) return new Response('this add-on has no code', { status: 403 })
-    if (folderHashWith(folder, null).hash !== p.hash) return changed()
+    if (folderHash(folder) !== p.hash) return changed()
     return p.rel === FRAME_FILE ? new Response(FRAME_HTML, { status: 200, headers: headers('text/html') }) : new Response(o.bootstrap, { status: 200, headers: headers('text/javascript') })
   }
   const hit = resolveAddonFile(addonsDir, url)
@@ -107,7 +107,7 @@ export function serveAddonFile(addonsDir: string, url: string, o: ServeOptions):
   if (!type) return new Response('file type not served', { status: 415 })
   if (dataOnly && CODE_TYPES.includes(ext)) return new Response('this add-on has no code', { status: 403 })
   // Hashed and read in one pass: what is served is what the hash in the address stands for.
-  const now = folderHashWith(folder, relative(folder, hit.file).split(sep).join('/'))
+  const now = folderHashWith(folder, relative(folder, hit.file).split(sep).join('/'), EVERY_FILE)
   if (now.hash !== p.hash || !now.bytes) return changed()
   return new Response(new Uint8Array(now.bytes), { status: 200, headers: headers(type) })
 }

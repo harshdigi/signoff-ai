@@ -1,0 +1,402 @@
+/* Signoff AI · written by harshdigi (https://github.com/harshdigi) */
+/* SPDX-License-Identifier: FSL-1.1-ALv2 */
+/* Visual blocks (SIGNOFF-61). Loaded with the first block shown (visuals/BlockBody.tsx), not with the window.
+   - Colours come from the tokens of main.css only, so every look restyles the blocks with the rest of the app.
+   - A block sits on --sheet. Every rule here that sets a text colour is measured on it by the contrast gate
+     (shared/css-tokens.ts blockPairs); the few on another surface are named there.
+   - A block never uses a card's classes (flag, sign line, stamp): only the app draws what you sign. */
+.vb { container: vb / inline-size; position: relative; margin: 12px 0; border: 1px solid var(--line); border-radius: var(--r-3); background: var(--sheet); color: var(--ink); font: 13px/1.45 var(--font-ui); box-shadow: var(--shadow-1); overflow: hidden; }
+.vb p { margin: 0; }
+/* The card's heading: what it is (a tile in Claude's blue, never the marigold of a card that waits on you), its
+   title and one line under it, then its tools. */
+.vb-head { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 7px 8px 7px 12px; border-bottom: 1px solid var(--line); }
+.vb-badge { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 9px; background: var(--accent-tint); color: var(--accent); }
+.vb-badge .icon { width: 16px; height: 16px; }
+.vb-heading { display: grid; min-width: 0; line-height: 1.3; }
+.vb-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 650; }
+.vb-sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--quiet); font-size: 11.5px; }
+.vb-acts { display: inline-flex; flex: none; align-items: center; gap: 1px; }
+.vb-acts button { display: inline-flex; align-items: center; gap: 5px; padding: 3px 7px; font-size: 11.5px; white-space: nowrap; }
+.vb-acts .icon { width: 13px; height: 13px; }
+.vb-tool.on { background: var(--accent-tint); color: var(--accent); }
+.vb-main { display: grid; grid-template-columns: minmax(0, 1fr); }
+.vb-body { container: vbbody / inline-size; min-width: 0; padding: 12px 14px; }
+.vb-quiet { color: var(--quiet); }
+.vb-pad { padding: 12px 14px; }
+.vb-scroll { overflow-x: auto; }
+.vb-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.vb pre.vb-source { margin: 0; padding: 10px 12px; max-height: 260px; overflow: auto; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: var(--code-bg); font: 12px/1.5 var(--font-mono); white-space: pre; }
+.vb-foot { display: flex; align-items: center; gap: 14px; min-height: 28px; padding: 4px 12px; border-top: 1px solid var(--line); color: var(--quiet); font-size: 11.5px; }
+.vb-foot button.link { font-size: 11.5px; }
+.vb-verified::before { content: '✓ '; }
+.vb-verified.all { color: var(--ok); }
+.vb-hint { color: var(--quiet); }
+/* A narrow card: the tools keep their icons and lose their words; the hint goes. */
+@container vb (max-width: 760px) { .vb-tool span, .vb-hint { display: none; } }
+
+/* ---- where a part stands: a colour, an icon and a word (visuals/card.tsx STATUS) ---- */
+.st-live { --st: var(--st-live); }
+.st-branch { --st: var(--st-branch); }
+.st-new { --st: var(--st-new); }
+.st-changed { --st: var(--st-changed); }
+.st-removed { --st: var(--st-removed); }
+.st-missing { --st: var(--st-missing); }
+.st-planned { --st: var(--st-planned); }
+.st-problem { --st: var(--st-problem); }
+.vb-st { display: inline-flex; flex: none; align-items: center; gap: 4px; height: 18px; padding: 0 7px 0 5px; border: 0; border-radius: var(--r-full); background: color-mix(in srgb, var(--st) 9%, var(--sheet)); color: var(--st); font: 700 10.5px/1 var(--font-ui); white-space: nowrap; }
+.vb-st .icon { width: 11px; height: 11px; stroke-width: 2.4; }
+.vb-st.chip { height: 24px; padding: 0 9px 0 7px; font-size: 11.5px; cursor: pointer; transition: box-shadow var(--dur-2); }
+.vb-st.chip:hover { box-shadow: inset 0 0 0 1px var(--st); }
+.vb-st.chip.on { box-shadow: inset 0 0 0 1.5px var(--st), 0 0 0 3px color-mix(in srgb, var(--st) 22%, transparent); }
+.vb-st-n { margin-left: 2px; font-weight: 600; opacity: .85; }
+.vb-legend-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 7px 12px; border-bottom: 1px solid var(--line); }
+.vb-legend-bar button.link { margin-left: 4px; font-size: 11.5px; }
+/* Today · After · Both */
+.vb-seg { display: inline-flex; margin-right: 8px; border: 1px solid var(--line-strong); border-radius: var(--r-2); overflow: hidden; }
+.vb-seg button { padding: 2px 11px; border: 0; border-radius: 0; background: none; color: var(--ink-2); font-size: 12px; }
+.vb-seg button + button { border-left: 1px solid var(--line-strong); }
+.vb-seg button.on { background: var(--accent-solid); color: var(--on-accent); font-weight: 600; }
+
+/* ---- a part: something you can click for its details ---- */
+.vb-part { position: relative; cursor: pointer; outline-offset: 2px; transition: opacity var(--dur-2), background var(--dur-2); }
+.vb-part.has::after { content: ''; position: absolute; right: 5px; bottom: 5px; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); opacity: .75; }
+.vb-part:hover { background-color: color-mix(in srgb, var(--accent) 7%, transparent); }
+.vb-part.sel { outline: 2px solid var(--accent); background-color: color-mix(in srgb, var(--accent) 9%, transparent); }
+.vb-part.dim { opacity: .28; }
+.vb-part.pinning { cursor: crosshair; }
+.vb-pin { position: absolute; z-index: 2; top: -8px; left: -8px; display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px 9px 9px 3px; background: var(--accent-solid); color: var(--on-accent); font: 700 10.5px/1 var(--font-ui); box-shadow: 0 0 0 2px var(--sheet); }
+
+/* ---- the details drawer: beside the drawing when the card is wide, under it when narrow ---- */
+.vb-drawer { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 10px 12px 12px; border-top: 1px solid var(--line); background: var(--sheet); overflow-y: auto; }
+.vb-drawer-head { display: flex; align-items: center; gap: 8px; min-height: 26px; }
+.vb-drawer-title { font-size: 14px; font-weight: 650; line-height: 1.3; overflow-wrap: anywhere; }
+.vb-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+.vb-chip { padding: 0 7px; border-radius: var(--r-full); background: var(--raise); color: var(--ink-2); font-size: 11px; line-height: 18px; }
+.vb-detail { font-size: 13px; line-height: 1.5; }
+.vb .vb-detail p { margin: 0 0 6px; }
+.vb-detail ul, .vb-detail ol { margin: 0 0 6px; padding-left: 18px; }
+.vb-detail > :last-child { margin-bottom: 0; }
+.vb-changes { display: grid; gap: 2px; padding: 7px 10px; border-left: 3px solid var(--st-changed); border-radius: 2px var(--r-2) var(--r-2) 2px; background: var(--well); color: var(--ink); }
+.vb-refs { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.vb-refs li { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.vb-refs code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 11.5px var(--font-mono); direction: rtl; text-align: left; }
+.vb-refs button { display: inline-flex; flex: none; align-items: center; gap: 4px; margin-left: auto; padding: 1px 6px; font-size: 11.5px; white-space: nowrap; }
+.vb-refs .vb-tag { flex: none; }
+.vb-refs .icon { width: 11px; height: 11px; }
+.vb-thread { display: grid; gap: 8px; margin: 0; padding: 8px 0 0; border-top: 1px solid var(--line); list-style: none; }
+.vb-said { display: flex; align-items: flex-start; gap: 7px; }
+.vb-said .vb-pin { position: static; flex: none; box-shadow: none; }
+.vb-reply { display: grid; gap: 1px; margin: 5px 0 0 25px; padding: 6px 9px; border-radius: var(--r-2); background: var(--accent-tint); color: var(--ink); }
+.vb-waiting { margin: 3px 0 0 25px; font-size: 11.5px; }
+.vb-comment-box { display: grid; gap: 6px; margin-top: auto; padding-top: 8px; border-top: 1px solid var(--line); }
+.vb-comment-box textarea { min-height: 44px; resize: vertical; font-size: 12.5px; }
+.vb-drawer-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+.vb-drawer-acts button { display: inline-flex; align-items: center; gap: 5px; }
+.vb-drawer-acts .icon { width: 12px; height: 12px; }
+@container vb (min-width: 760px) {
+  .vb.with-drawer > .vb-main { grid-template-columns: minmax(0, 1fr) minmax(270px, 330px); }
+  .vb-drawer { max-height: 620px; border-top: 0; border-left: 1px solid var(--line); }
+}
+
+/* ---- Expand: the same card, large, over the window. Esc or the backdrop comes back. ---- */
+.vb-backdrop { position: fixed; inset: 0; z-index: 1140; background: color-mix(in srgb, var(--desk) 84%, transparent); }
+.vb.expanded { position: fixed; inset: 26px 32px; z-index: 1150; display: flex; flex-direction: column; margin: 0; box-shadow: var(--shadow-3); }
+.vb.expanded > .vb-main { flex: 1; min-height: 0; overflow: auto; }
+.vb.expanded .vb-drawer { max-height: none; }
+
+/* ---- a block that could not be drawn ---- */
+.vb-broken { border-style: dashed; border-color: var(--line-strong); }
+.vb-broken-head { display: flex; align-items: center; gap: 8px; padding: 11px 14px 0; color: var(--bad); }
+.vb-broken-head .icon { width: 15px; height: 15px; }
+.vb-problems { margin: 6px 0 0; padding: 0 14px 0 38px; font: 12px/1.5 var(--font-mono); overflow-wrap: anywhere; }
+.vb-broken-acts { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 14px 12px; }
+
+/* ---- "Verified" / "Not checked" (its shape is the card tags': ide.css .point-tag, .vb-tag) ---- */
+.vb-tag.verified { color: var(--ok); }
+.vb-tag.unchecked { color: var(--brand-ink); }
+
+/* ---- step player (flow, walkthrough) ---- */
+.vb-player { padding: 8px 12px 11px; border-top: 1px solid var(--line); }
+.vb-player-bar { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.vb-icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0; }
+.vb-play { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-width: 76px; }
+.vb-play .icon { width: 12px; height: 12px; }
+.vb-dots { display: inline-flex; flex-wrap: wrap; margin-left: 6px; }
+.vb-dot { position: relative; width: 16px; height: 18px; padding: 0; border: 0; border-radius: 50%; background: none; }
+.vb-dot::after { content: ''; position: absolute; left: 5px; top: 6px; width: 6px; height: 6px; border-radius: 50%; background: var(--line-strong); transition: transform var(--dur-2) var(--ease-out); }
+.vb-dot.seen::after { background: var(--accent); }
+.vb-dot.on::after { background: var(--accent-solid); transform: scale(1.7); }
+.vb-count { margin-left: auto; color: var(--quiet); font-size: 11.5px; white-space: nowrap; }
+.vb-caption { display: flex; align-items: flex-start; gap: 8px; min-height: 39px; margin-top: 8px; line-height: 1.5; }
+.vb-caption .vb-step-n { margin-top: 1px; }
+.vb-step-n { flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; background: var(--sheet); color: var(--ink-2); box-shadow: inset 0 0 0 1px var(--line-strong); font: 700 10.5px/1 var(--font-ui); }
+.vb-step-n.seen { background: var(--accent-tint); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.vb-step-n.now { background: var(--accent-solid); color: var(--on-accent); box-shadow: none; }
+/* Every caption, for a wide block (below). */
+.vb-step-list { display: none; margin: 8px -6px 0; padding: 0; list-style: none; }
+.vb-step-list button { display: flex; align-items: flex-start; gap: 8px; width: 100%; padding: 5px 6px; border: 0; border-radius: var(--r-2); background: none; color: var(--ink-2); font: inherit; line-height: 1.45; text-align: left; }
+.vb-step-list button:hover { color: var(--ink); }
+.vb-step-list button.on { background: var(--accent-tint); color: var(--ink); }
+.vb-step-list .vb-step-n { margin-top: 1px; }
+
+/* ---- flow ---- */
+.vb.of-flow .vb-body, .vb.of-walkthrough .vb-body, .vb.of-stats .vb-body, .vb.of-compare .vb-body, .vb.of-live .vb-body { padding: 0; }
+.vb-flow-box { position: relative; min-height: 120px; }
+.vb-flow .react-flow { --xy-background-color: transparent; --xy-edge-stroke: var(--quiet); --xy-controls-button-background-color: var(--sheet); --xy-controls-button-background-color-hover: var(--raise);
+  --xy-controls-button-color: var(--ink); --xy-controls-button-color-hover: var(--ink); --xy-controls-button-border-color: var(--line); --xy-attribution-background-color: transparent; }
+.vb-flow .react-flow__handle { opacity: 0; pointer-events: none; }
+/* height and background: the app's own .bottom (the bottom panel) would otherwise stretch React Flow's bottom panels. */
+.vb-flow .react-flow__panel { height: auto; background: none; }
+.vb-flow .react-flow__controls { margin: 8px; box-shadow: none; border: 1px solid var(--line); border-radius: 6px; background: var(--sheet); overflow: hidden; }
+.vb-flow .react-flow__controls-button { width: 22px; height: 22px; padding: 4px; }
+.vb-flow .react-flow__attribution { font-size: 9px; }
+.vb-flow .react-flow__attribution a { color: var(--quiet); }
+.vb-flow-wait { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+.vb-defs { position: absolute; width: 0; height: 0; }
+#vb-arrow path { fill: var(--quiet); }
+.vb-flow .react-flow__minimap { margin: 8px; border: 1px solid var(--line); border-radius: 6px; --xy-minimap-background-color: var(--sheet); --xy-minimap-node-background-color: var(--line-strong); --xy-minimap-mask-background-color: color-mix(in srgb, var(--sheet) 70%, transparent); }
+.vb-flow-box { background-image: radial-gradient(var(--line) 1px, transparent 1px); background-size: 18px 18px; }
+#vb-arrow-on path { fill: var(--accent); }
+.vb-edge .react-flow__edge-path { stroke: var(--quiet); stroke-width: 1.6; }
+.vb-edge[class*=' st-'] .react-flow__edge-path { stroke: var(--st); }
+.vb-edge.sel .react-flow__edge-path { stroke: var(--accent); stroke-width: 2.4; }
+.vb-edge.play .react-flow__edge-path { stroke: var(--accent); stroke-width: 2.6; stroke-dasharray: 7 5; animation: vb-run .5s linear infinite; }
+.vb-edge.ghost, .vb-edge.dim { opacity: .16; }
+@keyframes vb-run { to { stroke-dashoffset: -12; } }
+@media (prefers-reduced-motion: reduce) { .vb-edge.play .react-flow__edge-path { animation: none; } }
+.vb-token { fill: var(--accent); stroke: var(--sheet); stroke-width: 2; }
+.vb-edge-label { position: absolute; pointer-events: all; padding: 0 7px; border: 1px solid var(--line-strong); border-radius: var(--r-full); background: var(--sheet); color: var(--ink-2); font-size: 11px; line-height: 18px; white-space: nowrap; }
+.vb-edge-label[class*=' st-'] { border-color: var(--st); }
+.vb-edge-label.dot { width: 12px; height: 12px; padding: 0; }
+.vb-edge-label.dot.has::after { right: 2.5px; bottom: 2.5px; }
+.vb-edge-label.play { border-color: var(--accent); }
+.vb-edge-label.ghost { opacity: .16; }
+.vb-edge-label.vb-part:hover, .vb-edge-label.vb-part.sel { background-color: var(--sheet); border-color: var(--accent); }
+.vb-edge-label.has { padding-right: 14px; }
+.vb-lane { box-sizing: border-box; width: 100%; height: 100%; border: 1px dashed var(--line-strong); border-radius: 14px; background: color-mix(in srgb, var(--raise) 45%, transparent); }
+.vb-lane-name { position: absolute; top: 8px; left: 13px; color: var(--quiet); font-size: 10.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; }
+/* A box: what it is (the tile's icon and the outline), where it stands (the stripe and the chip on its top edge). */
+.vb-node { position: relative; isolation: isolate; box-sizing: border-box; display: flex; flex-direction: column; justify-content: center; gap: 1px; width: 100%; height: 100%; padding: 5px 10px 5px 9px; border: 1.5px solid var(--line-strong); border-radius: 12px; background: var(--sheet); color: var(--ink); font-size: 12.5px; line-height: 17px; box-shadow: var(--shadow-1); transition: box-shadow var(--dur-3) var(--ease-out), border-color var(--dur-3), opacity var(--dur-3); }
+.vb-node.vb-part:hover { background-color: var(--sheet); border-color: var(--accent); }
+.vb-node[class*=' st-'] { border-left: 5px solid var(--st); border-color: color-mix(in srgb, var(--st) 60%, var(--line-strong)); border-left-color: var(--st); background: color-mix(in srgb, var(--st) 5%, var(--sheet)); }
+.vb-node[class*=' st-'].vb-part:hover { background-color: color-mix(in srgb, var(--st) 9%, var(--sheet)); }
+.vb-node > .vb-st { position: absolute; z-index: 1; top: -10px; right: 10px; box-shadow: 0 0 0 2px var(--sheet); }
+.vb-node.vb-part.sel { outline: 2px solid var(--accent); outline-offset: 3px; background-color: color-mix(in srgb, var(--accent) 6%, var(--sheet)); }
+.vb-node.ghost { opacity: .2; border-style: dashed; box-shadow: none; }
+.vb-node.st-removed .vb-node-label { text-decoration: line-through; }
+.vb-node.st-missing, .vb-node.st-planned { border-style: dashed; border-left-style: solid; }
+.vb-node-top { display: flex; align-items: flex-start; gap: 7px; min-width: 0; }
+.vb-node-icon { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; margin-top: -1px; border-radius: 6px; background: color-mix(in srgb, var(--kc) 15%, var(--sheet)); color: var(--kc); }
+.vb-node-icon .icon { width: 13px; height: 13px; stroke-width: 2; }
+.vb-node { --kc: var(--ink-2); }
+.vb-node.k-service { --kc: var(--k-service); }
+.vb-node.k-job { --kc: var(--cat-5); }
+.vb-node.k-table { --kc: var(--k-table); }
+.vb-node.k-screen { --kc: var(--k-screen); }
+.vb-node.k-decision { --kc: var(--cat-3); }
+.vb-node-label { flex: 1; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: break-word; font-weight: 600; }
+.vb-node-note { padding-left: 27px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); font-size: 11.5px; }
+.vb-node-rules { margin: 4px 0 0; padding: 4px 0 0; border-top: 1px dashed var(--line-strong); color: var(--ink-2); font-size: 11px; list-style: none; }
+.vb-node-rules li { position: relative; padding-left: 11px; line-height: 16px; overflow-wrap: anywhere; }
+.vb-node-rules li::before { content: ''; position: absolute; left: 2px; top: 6px; width: 4px; height: 4px; border-radius: 50%; background: var(--st, var(--line-strong)); }
+.vb-node-ref { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; margin-top: 2px; color: var(--quiet); font: 11px/17px var(--font-mono); }
+.vb-node-where { display: inline-flex; min-width: 0; padding: 0; font: inherit; white-space: nowrap; }
+.vb-node-file { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.vb-node.play { border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-tint), var(--shadow-2); }
+/* What a box is, by its outline: a table has a header band, a screen a title bar, an outside system a dashed edge,
+   a job a second sheet behind it, a decision point six corners. */
+.vb-node.k-table { border-radius: 4px; border-top-width: 5px; }
+.vb-node.k-screen { border-top-width: 7px; border-top-style: double; }
+.vb-node.k-external { border-style: dashed; border-radius: 20px; }
+.vb-node.k-job { box-shadow: 4px 4px 0 -1.5px var(--sheet), 4px 4px 0 0 var(--line-strong); }
+.vb-node.k-job.play { box-shadow: 4px 4px 0 -1.5px var(--sheet), 4px 4px 0 0 var(--accent), 0 0 0 4px var(--accent-tint); }
+.vb-node.k-decision, .vb-node.k-decision[class*=' st-'], .vb-node.k-decision.vb-part:hover, .vb-node.k-decision.vb-part.sel { border-color: transparent; background: none; box-shadow: none; padding-left: 22px; padding-right: 22px; }
+.vb-node.k-decision::before, .vb-node.k-decision::after { content: ''; position: absolute; z-index: -1; clip-path: polygon(13px 0, calc(100% - 13px) 0, 100% 50%, calc(100% - 13px) 100%, 13px 100%, 0 50%); }
+.vb-node.k-decision::before { inset: -1.5px; background: var(--st, var(--line-strong)); }
+.vb-node.k-decision::after { inset: 0; right: 0; bottom: 0; width: auto; height: auto; border-radius: 0; opacity: 1; background: color-mix(in srgb, var(--st, var(--sheet)) 5%, var(--sheet)); }
+.vb-node.k-decision.play::before { inset: -3.5px; background: var(--accent); }
+
+/* ---- walkthrough ---- */
+.vb-walk { display: grid; grid-template-columns: minmax(0, 1fr); }
+.vb-walk-code { min-width: 0; }
+.vb-walk-file { display: flex; align-items: center; gap: 8px; min-height: 31px; padding: 2px 6px 2px 12px; border-bottom: 1px solid var(--line); }
+.vb-walk-file button { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; white-space: nowrap; }
+.vb-walk-file button .icon { width: 12px; height: 12px; }
+.vb-walk-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); font: 11.5px var(--font-mono); }
+.vb-walk-note { padding: 7px 12px; border-bottom: 1px solid var(--line); background: var(--brand-tint); color: var(--ink); font-size: 12px; }
+.vb pre.vb-code { margin: 0; padding: 8px 0; max-height: 340px; overflow: auto; border: 0; border-radius: 0; background: var(--code-bg); font: 12px/1.6 var(--font-mono); }
+.vb-ln { display: block; padding-right: 12px; border-left: 3px solid transparent; white-space: pre; transition: background var(--dur-3); }
+.vb-ln i { display: inline-block; width: 4.2ch; margin-right: 12px; color: var(--quiet); font-style: normal; text-align: right; user-select: none; }
+.vb-ln.on { border-left-color: var(--brand-edge); background: color-mix(in srgb, var(--brand) 17%, transparent); }
+/* Wide enough: the steps sit beside the code or the flow, all of them listed. */
+@container vbbody (min-width: 720px) {
+  .vb-walk, .vb-flow.stepped { display: grid; grid-template-columns: minmax(0, 3fr) minmax(230px, 2fr); }
+  .vb-walk > .vb-player, .vb-flow > .vb-player { border-top: 0; border-left: 1px solid var(--line); }
+  .vb-step-list { display: block; }
+  .vb-caption, .vb-dots { display: none; }
+}
+
+/* ---- states and marks: an icon and a word; the colour repeats them ---- */
+.vb-mk { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 50%; }
+.vb-mk .icon { width: 12px; height: 12px; stroke-width: 2.4; }
+.vb-mk.t-ok { background: var(--ok-tint); color: var(--ok); }
+.vb-mk.t-now { background: var(--accent-tint); color: var(--accent); }
+.vb-mk.t-wait { background: var(--raise); color: var(--quiet); }
+.vb-mk.t-bad { background: var(--bad-tint); color: var(--bad); }
+.vb-word { color: var(--quiet); font-size: 10.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; white-space: nowrap; }
+.vb-word.t-ok { color: var(--ok); }
+.vb-word.t-now { color: var(--accent); }
+.vb-word.t-bad { color: var(--bad); }
+
+/* ---- callout: a rule down the side, no frame of its own ---- */
+.vb.of-callout { border: 0; border-radius: 0; background: none; overflow: visible; }
+.vb.of-callout .vb-body { padding: 0; }
+.vb.of-callout { box-shadow: none; }
+.vb.of-callout .vb-foot { border: 0; padding: 2px 4px 0; }
+.vb.of-callout .vb-drawer { margin-top: 6px; border: 1px solid var(--line); border-radius: var(--r-2); }
+.vb-corner { position: absolute; z-index: 3; top: 5px; right: 5px; border-radius: var(--r-2); background: var(--sheet); opacity: 0; transition: opacity var(--dur-2); }
+.vb:hover > .vb-corner, .vb-corner:focus-within { opacity: 1; }
+.vb-callout { display: grid; gap: 2px; padding: 10px 14px 11px 14px; border: 1px solid var(--line); border-left: 4px solid var(--tone); border-radius: 2px var(--r-2) var(--r-2) 2px; background: var(--sheet); }
+.vb-callout-kind { display: inline-flex; align-items: center; gap: 6px; font-size: 10.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.vb-callout-kind .icon { width: 13px; height: 13px; stroke-width: 2.1; }
+.vb-callout-title { font-size: 13.5px; }
+.vb-callout-text { color: var(--ink-2); }
+.vb-callout.k-finding { --tone: var(--accent); }
+.vb-callout.k-warning { --tone: var(--brand-edge); }
+.vb-callout.k-decision { --tone: var(--ok); }
+.vb-callout.k-note { --tone: var(--line-strong); }
+.vb-callout.k-finding .vb-callout-kind { color: var(--accent); }
+.vb-callout.k-warning .vb-callout-kind { color: var(--brand-ink); }
+.vb-callout.k-decision .vb-callout-kind { color: var(--ok); }
+.vb-callout.k-note .vb-callout-kind { color: var(--quiet); }
+
+/* ---- numbers ---- */
+.vb-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(138px, 1fr)); overflow: hidden; }
+.vb-stat { padding: 12px 14px 13px; border-radius: 0; box-shadow: 1px 0 0 var(--line), 0 1px 0 var(--line); }
+.vb-stat > .vb-st { position: absolute; top: 10px; right: 12px; }
+.vb-stat-label { color: var(--quiet); font-size: 12px; }
+.vb-stat-value { margin-top: 1px; font-size: 25px; font-weight: 650; line-height: 1.2; letter-spacing: -.01em; }
+.vb-stat-unit { margin-left: 4px; color: var(--quiet); font-size: 13px; font-weight: 500; letter-spacing: 0; }
+.vb-stat-change { display: flex; align-items: center; gap: 4px; margin-top: 5px; font-size: 12px; font-weight: 650; }
+.vb-stat-change .icon { width: 12px; height: 12px; stroke-width: 2.4; }
+.vb-stat-change.good { color: var(--ok); }
+.vb-stat-change.bad { color: var(--bad); }
+.vb-stat-change.flat { color: var(--quiet); }
+.vb-stat-verdict { font-weight: 500; }
+.vb-stat-verdict::before { content: '· '; }
+.vb-stat-was { color: var(--quiet); font-size: 11.5px; }
+
+/* ---- timeline and checklist ---- */
+.vb-timeline, .vb-steps ul, .vb-changemap ul, .vb-pie-legend { margin: 0; padding: 0; list-style: none; }
+.vb-tl { padding: 4px 6px 12px 38px; }
+.vb-tl:last-child { padding-bottom: 4px; }
+.vb-tl > .vb-mk { position: absolute; left: 6px; top: 4px; }
+.vb-tl::before { content: ''; position: absolute; left: 15px; top: 27px; bottom: 1px; width: 2px; border-radius: 1px; background: var(--line); }
+.vb-tl:last-child::before { display: none; }
+.vb-tl-head { display: flex; align-items: center; gap: 8px; min-height: 20px; }
+.vb-tl-at { color: var(--quiet); font: 11.5px var(--font-mono); }
+.vb-tl-title { font-weight: 600; }
+.vb-tl-detail, .vb-step-detail { color: var(--ink-2); font-size: 12.5px; }
+.vb-step { min-height: 20px; padding: 4px 6px 5px 36px; }
+.vb-step > .vb-mk { position: absolute; left: 6px; top: 4px; }
+.vb-step-title { display: flex; align-items: baseline; gap: 8px; line-height: 20px; }
+.vb-step-title > :first-child { min-width: 0; }
+
+/* ---- tables: comparison, and a chart shown as a table ---- */
+.vb table { width: 100%; border: 0; border-collapse: collapse; background: none; }
+.vb th, .vb td { padding: 8px 14px; border: 0; border-bottom: 1px solid var(--line); color: var(--ink); font-size: 12.5px; text-align: left; vertical-align: top; }
+.vb tbody tr:last-child > * { border-bottom: 0; }
+.vb-compare thead th { min-width: 118px; font-size: 13px; font-weight: 650; vertical-align: bottom; }
+.vb-compare tbody th { width: 24%; min-width: 104px; color: var(--ink-2); font-weight: 500; }
+.vb-compare .rec { background: color-mix(in srgb, var(--accent) 6%, transparent); }
+.vb-compare thead .rec { box-shadow: inset 0 3px 0 var(--accent); }
+.vb-opt-name { display: block; }
+.vb-compare .vb-suggests { margin-top: 5px; }
+.vb-mark { display: inline-flex; align-items: center; gap: 5px; font-weight: 650; }
+.vb-mark .icon { width: 13px; height: 13px; stroke-width: 2.5; }
+.vb-mark.m-yes { color: var(--ok); }
+.vb-mark.m-no { color: var(--bad); }
+.vb-mark.m-partial { color: var(--brand-ink); }
+.vb-mark.m-na { color: var(--quiet); }
+.vb-cell-text { display: block; margin-top: 2px; color: var(--ink-2); font-size: 12px; }
+.vb-note { padding: 9px 14px 11px; border-top: 1px solid var(--line); color: var(--ink-2); font-size: 12.5px; }
+.vb-table td, .vb-table thead th { text-align: right; font-variant-numeric: tabular-nums; }
+.vb-table thead th { font-weight: 650; }
+.vb-table tbody th { font-weight: 500; }
+
+/* ---- change map ---- */
+.vb-cm-total { display: flex; align-items: baseline; gap: 10px; margin-bottom: 10px; }
+.vb-cm-lines { display: inline-flex; gap: 7px; font: 600 11.5px var(--font-mono); white-space: nowrap; }
+.vb-cm-lines .add { color: var(--ok); }
+.vb-cm-lines .del { color: var(--bad); }
+.vb-changemap section + section { margin-top: 12px; }
+.vb-cm-area { display: flex; align-items: baseline; gap: 8px; padding-bottom: 4px; border-bottom: 1px solid var(--line); }
+.vb-cm-name { font-size: 12px; font-weight: 650; }
+.vb-cm-n { flex: 1; color: var(--quiet); font-size: 11.5px; }
+.vb-cm-row { display: grid; grid-template-columns: minmax(0, 1fr) 84px 76px; align-items: center; gap: 10px; margin: 0 -6px; padding: 4px 6px; border-radius: var(--r-1); }
+.vb-cm-row .vb-cm-lines { justify-content: flex-end; }
+.vb-cm-path { display: flex; align-items: center; min-width: 0; overflow: hidden; white-space: nowrap; font: 12px var(--font-mono); }
+.vb-cm-path .vb-st { margin-left: 8px; }
+.vb-cm-row.has::after { display: none; }
+.vb-cm-dir { color: var(--quiet); }
+.vb-cm-bar { display: flex; gap: 2px; height: 8px; }
+.vb-cm-bar i { display: block; height: 100%; border-radius: 2px; }
+.vb-cm-bar .add { background: var(--diff-add-edge); }
+.vb-cm-bar .del { background: var(--diff-del-edge); }
+
+/* ---- chart ---- */
+.vb-plot { position: relative; border-radius: var(--r-1); }
+.vb-svg { display: block; overflow: visible; }
+.vb-axis { color: var(--quiet); fill: currentColor; font: 11px var(--font-ui); font-variant-numeric: tabular-nums; }
+.vb-axis.on { color: var(--ink); font-weight: 600; }
+.vb-axis.noted { text-decoration: underline dotted; }
+.vb-plot { cursor: pointer; }
+.vb-legend-item.vb-part { padding: 1px 6px; border-radius: var(--r-full); }
+.vb-value { color: var(--ink-2); fill: currentColor; font: 600 11px var(--font-ui); font-variant-numeric: tabular-nums; }
+.vb-grid { stroke: var(--line); }
+.vb-base { stroke: var(--line-strong); }
+.vb-hover { fill: var(--raise); }
+.vb-hover.line { fill: var(--line-strong); }
+.vb-hit { fill: transparent; }
+/* A series' colour, by its place in the block. 0: the "before" of a before and after pair. */
+.vb-c0 { --c: var(--line-strong); }
+.vb-c1 { --c: var(--chart-1); }
+.vb-c2 { --c: var(--chart-2); }
+.vb-c3 { --c: var(--chart-3); }
+.vb-c4 { --c: var(--chart-4); }
+.vb-c5 { --c: var(--chart-5); }
+.vb-c6 { --c: var(--chart-6); }
+.vb-bar, .vb-slice, .vb-glyph, .vb-area { fill: var(--c); }
+.vb-glyph { stroke: var(--sheet); stroke-width: 2; }
+.vb-glyph.hollow { fill: var(--sheet); stroke: var(--c); stroke-width: 2.5; }
+.vb-line { fill: none; stroke: var(--c); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.vb-area { opacity: .12; }
+.vb-slice { stroke: var(--sheet); stroke-width: 2; transition: opacity var(--dur-2); }
+.vb-pie:has(.vb-slice.on) .vb-slice:not(.on) { opacity: .45; }
+.vb-key { flex: none; width: 12px; height: 12px; }
+.vb-key .vb-glyph { stroke: none; }
+.vb-key .vb-glyph.hollow { stroke: var(--c); }
+.vb-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 6px; color: var(--ink-2); font-size: 12px; }
+.vb-legend-item { display: inline-flex; align-items: center; gap: 6px; }
+.vb-tip { position: absolute; z-index: 2; min-width: 128px; padding: 7px 10px; border: 1px solid var(--line); border-radius: var(--r-2); background: var(--sheet); box-shadow: var(--shadow-2); font-size: 12px; pointer-events: none; transform: translateX(12px); }
+.vb-tip[data-side='left'] { transform: translateX(calc(-100% - 12px)); }
+.vb-tip-x { margin-bottom: 3px; color: var(--quiet); font-size: 11px; }
+.vb-tip-row { display: flex; align-items: center; gap: 7px; white-space: nowrap; }
+.vb-tip-row span { flex: 1; color: var(--ink-2); }
+.vb-tip-row b { font-variant-numeric: tabular-nums; }
+.vb-tip-row.total { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--line); }
+.vb-pie { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 20px; }
+.vb-pie-total { color: var(--ink); fill: currentColor; font: 650 21px var(--font-ui); }
+.vb-pie-legend { flex: 1; min-width: 190px; font-size: 12.5px; }
+.vb-pie-legend li { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto 46px; align-items: center; gap: 8px; padding: 3px 6px; border-radius: var(--r-1); }
+.vb-pie-legend li.on { box-shadow: inset 0 0 0 1px var(--line-strong); }
+.vb-pie-legend b { font-variant-numeric: tabular-nums; }
+.vb-pie-share { color: var(--quiet); text-align: right; font-variant-numeric: tabular-nums; }
+
+/* ---- mermaid: shown as a picture ---- */
+.vb-mermaid { max-height: 560px; overflow: auto; text-align: center; }
+.vb-mermaid img { max-width: 100%; height: auto; vertical-align: top; }
+
+/* ---- a live visual: the session's own page, in its sealed frame ---- */
+.vb-live-frame { display: block; width: 100%; border: 0; background: transparent; }
+.vb-live-note, .vb-live-cut { padding: 8px 12px; border-top: 1px solid var(--line); background: var(--brand-tint); color: var(--ink); font-size: 12px; }

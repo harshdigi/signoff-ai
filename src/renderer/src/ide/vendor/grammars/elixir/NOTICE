@@ -1,0 +1,6 @@
+These files come from elixir-lsp/vscode-elixir-ls (ElixirLS: Elixir support and debugger 0.31.1), commit e3590494deed42cb38879ee190539d1a4331ae65:
+https://github.com/elixir-lsp/vscode-elixir-ls/tree/e3590494deed42cb38879ee190539d1a4331ae65
+Licence: MIT, see LICENSE (the repository's LICENSE).
+
+- elixir.json: syntaxes/elixir.json, unchanged
+- language-configuration.json: elixir-language-configuration.json, unchanged

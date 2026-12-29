@@ -10,7 +10,7 @@ import { checkLook, gateLook, HOUSE_CHECKS, HOUSE_DISTINCT, HOUSE_OVERLAYS, hous
 // SIGNOFF-61: the house keeps the keys. A look that would blur a card, Approve, Decline or the always-ask line is
 // refused, with the failing pairs. The stylesheets are read from disk here; the app bundles the same text.
 const assets = join(__dirname, '../../renderer/src/assets')
-const FILES = ['main.css', 'ide.css', 'looks.css'].map((file) => ({ file, css: readFileSync(join(assets, file), 'utf8') }))
+const FILES = ['main.css', 'ide.css', 'looks.css', 'visuals.css'].map((file) => ({ file, css: readFileSync(join(assets, file), 'utf8') }))
 const house = houseOf(FILES)
 const look = (tokens: { dark?: Record<string, string>; light?: Record<string, string> }, over: Record<string, unknown> = {}): string =>
   JSON.stringify({ look: 1, name: 'Test', base: 'both', tokens, ...over })
@@ -76,6 +76,7 @@ describe('the look gate', () => {
     expect(refused(look({ dark: { ok: '#2F6B4A' } }))).toEqual([
       '"Done" text on a card is 2.3:1 in the dark theme; needs 4.5:1',
       '"Done" text on its tint is 2.2:1 in the dark theme; needs 4.5:1',
+      'The "live" status chip of a visual is 2.1:1 in the dark theme; needs 4.5:1', // a visual block's "live" takes the same green
       '"ok" text on "page" is 2.6:1 in the dark theme; needs 4.5:1 (used by .stamp)',
       '"ok" text on "desk" is 2.8:1 in the dark theme; needs 4.5:1 (used by .stamp)',
       '"ok" text on "raise" is 2.0:1 in the dark theme; needs 4.5:1 (used by .tally-item.done)'

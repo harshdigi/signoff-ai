@@ -1,0 +1,18 @@
+# Totals for a cart.
+type Item {
+  name: String!
+  price: Float!
+}
+
+"""A cart and what it costs."""
+type Cart {
+  items(first: Int = 10): [Item!]!
+  total: Float! @deprecated(reason: "use totals")
+}
+
+query CartTotal($id: ID!) {
+  cart(id: $id) {
+    total
+    items(first: 5) { name price }
+  }
+}

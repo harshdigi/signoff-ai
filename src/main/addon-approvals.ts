@@ -1,10 +1,11 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { createHash } from 'crypto'
-import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'fs'
+import { existsSync, readFileSync, statSync } from 'fs'
 import { dirname, join } from 'path'
 import { manifestKey, programLine } from './addon-manifest'
 import { commandOnPath } from './program-path'
+import { writeJsonAtomically } from './json-file'
 import { isDataOnly } from '../shared/addon-kind'
 import type { AddonManifest, AddonPermission, AddonStatus, LanguageServerSpec } from '../shared/addon-api'
 import type { Signer } from './signer'
@@ -32,10 +33,9 @@ export type AddonApproval = {
   trustChanges: boolean
   at: string
 }
-// asked: per add-on, the folder hash the app last asked about by itself (it asks once per version; Review asks again).
-export type ApprovalData = { approvals: Record<string, AddonApproval>; asked: Record<string, string> }
+export type ApprovalData = { approvals: Record<string, AddonApproval> }
 export type ApprovalStore = { read(): ApprovalData; write(next: ApprovalData): void }
-const EMPTY: ApprovalData = { approvals: {}, asked: {} }
+const EMPTY: ApprovalData = { approvals: {} }
 
 export const approvalsFile = (addonsDir: string): string => join(dirname(addonsDir), APPROVALS_FILE)
 
@@ -75,19 +75,13 @@ export function fileApprovals(file: string): ApprovalStore {
       if (!existsSync(file)) return structuredClone(EMPTY)
       try {
         const r = JSON.parse(readFileSync(file, 'utf8')) as Partial<ApprovalData>
-        return { approvals: plain(r.approvals) ? r.approvals as ApprovalData['approvals'] : {}, asked: plain(r.asked) ? r.asked as ApprovalData['asked'] : {} }
+        return { approvals: plain(r.approvals) ? r.approvals as ApprovalData['approvals'] : {} }
       } catch (e) {
         console.error(`add-on approvals: ${file} cannot be read, so nothing counts as approved:`, (e as Error).message)
         return structuredClone(EMPTY)
       }
     },
-    // Written whole, then renamed: a read at the same moment never sees half a file.
-    write: (next) => {
-      mkdirSync(dirname(file), { recursive: true })
-      const tmp = `${file}.${process.pid}.tmp`
-      writeFileSync(tmp, JSON.stringify(next, null, 2) + '\n', { mode: 0o600 })
-      renameSync(tmp, file)
-    }
+    write: (next) => writeJsonAtomically(file, next)
   }
 }
 const plain = (v: unknown): boolean => !!v && typeof v === 'object' && !Array.isArray(v)
@@ -161,7 +155,7 @@ export function approvalNeed(m: AddonManifest, hash: string, approval: AddonAppr
 
 // A valid add-on's status: a code add-on waits for you until you allowed exactly this content.
 export function addonStatus(m: AddonManifest, hash: string, disabled: string[], approval: AddonApproval | undefined, path: string): {
-  status: Exclude<AddonStatus, 'invalid'>; need: ApprovalNeed; adds: AddonPermission[]; addsPrograms: string[]
+  status: Exclude<AddonStatus, 'invalid' | 'built-in'>; need: ApprovalNeed; adds: AddonPermission[]; addsPrograms: string[]
 } {
   const need = approvalNeed(m, hash, approval)
   const approved = approval?.permissions ?? []
@@ -177,38 +171,65 @@ export function approvalReason(need: ApprovalNeed, adds: string[], programs: str
   return `needs approval: ${[why, ...parts].join('; ')}`
 }
 
-export const PERMISSION_WORDS: Record<AddonPermission, string> = {
-  'files.read': 'Read files in the folder you have open',
-  'process.spawn': 'Start the programs listed below on this Mac',
-  'board.read': 'See session titles, the paths of files you open, and what your decision cards say'
+// What a permission lets an add-on do, as one bullet of the dialog. process.spawn has none of its own: its bullet
+// names the programs (below).
+export const PERMISSION_WORDS: Record<Exclude<AddonPermission, 'process.spawn'>, string> = {
+  'board.read': 'See session titles, the paths of files you open, and what your decision cards say.',
+  'files.read': 'Read files in the folder you have open.'
 }
+export const TRUST_CHANGES_LABEL = 'Trust changes: load new versions of this add-on without asking'
 
 export type ProgramFound = { spec: LanguageServerSpec; found: { path: string; sha256: string } | null }
-export type ApprovalQuestion = { message: string; detail: string; checkbox: string | null; yes: string; no: string }
+// detail: what you read first. details: everything technical, shown only after "Details…" (ipc-addons.ts).
+export type ApprovalQuestion = { message: string; detail: string; details: string; checkbox: string | null; yes: string; no: string }
 
-// The words of the macOS dialog. Everything the approval covers is in it: nothing else is stored.
-export function approvalQuestion(m: AddonManifest, need: ApprovalNeed, programs: ProgramFound[]): ApprovalQuestion {
-  const lines = [
-    `${m.name} (${m.id}), version ${m.version}`,
-    m.description.trim() || 'It gives no description.',
-    '',
-    need === 'changed' ? 'Its files changed since you allowed it.' : need === 'manifest' ? 'Its addon.json changed since you allowed it.' : 'It has not run on this Mac yet.',
-    'It runs its own code in a closed frame inside Signoff AI. It can add commands, shortcuts, a side view, icons, editor colours and lines of text on decision cards (shown under its name). It cannot reach the app\'s window, your terminals, Claude\'s permission requests or the network, and it is told nothing of your sessions, files or cards unless you allow that below.',
-    '',
-    m.permissions.length ? 'It asks to:' : 'It asks for no extra permission.',
-    ...m.permissions.map((p) => `• ${PERMISSION_WORDS[p]} (${p})`)
+// "What it can do": one to four plain bullets, from the permissions it asks for.
+export function whatItCanDo(permissions: AddonPermission[], programs: ProgramFound[]): string[] {
+  const [sessions, files] = [permissions.includes('board.read'), permissions.includes('files.read')]
+  const cannot = !sessions && !files ? 'It cannot see your sessions, files or the network.'
+    : !sessions ? 'It cannot see your sessions or the network.'
+      : !files ? 'It cannot see your files or the network.' : 'It cannot reach the network.'
+  const first = `Add commands, icons and a side panel inside the app. ${cannot}`
+  const installed = programs.filter((p) => p.found)
+  return [
+    first,
+    ...(['board.read', 'files.read'] as const).filter((p) => permissions.includes(p)).map((p) => PERMISSION_WORDS[p]),
+    ...(installed.length ? [`Run ${installed.map((p) => p.spec.command).join(' and ')} on this Mac for ${[...new Set(installed.flatMap((p) => p.spec.languages))].join(', ')} files. It runs as you, like any program you start.`] : [])
   ]
-  for (const { spec, found } of programs) {
-    lines.push(found
-      ? `• Run ${[found.path, ...spec.args].join(' ')}\n   for ${spec.languages.join(', ')} files (file fingerprint ${found.sha256.slice(0, 16)})`
-      : `• ${programLine(spec)} is not installed, so it is NOT allowed now. Install it and review this add-on again.`)
-  }
-  if (programs.length) lines.push('', 'A program runs with your account\'s full access, outside the frame. Allow it only if you know it. If the program file or this add-on changes, you are asked again.')
+}
+
+// The words of the macOS dialog. Everything the approval covers is in it (the technical part under Details):
+// nothing else is stored.
+export function approvalQuestion(m: AddonManifest, need: ApprovalNeed, programs: ProgramFound[], hash: string): ApprovalQuestion {
+  const missing = programs.filter((p) => !p.found)
+  const offerTrust = !programs.length
+  const detail = [
+    m.description.trim().split('\n')[0] || 'It gives no description.',
+    '',
+    ...(need === 'changed' ? ['Its files changed since you allowed it.', ''] : need === 'manifest' ? ['What it asks for changed since you allowed it.', ''] : []),
+    'What it can do:',
+    ...whatItCanDo(m.permissions, programs).map((b) => `• ${b}`),
+    ...(missing.length ? ['', `Not installed, so not allowed now: ${missing.map((p) => p.spec.command).join(', ')}. Install ${missing.length > 1 ? 'them' : 'it'} and review this add-on again.`] : [])
+  ]
+  const details = [
+    `${m.name} (${m.id}), version ${m.version}`,
+    `Folder hash: ${hash}`,
+    `Permissions: ${m.permissions.length ? m.permissions.join(', ') : 'none'}`,
+    ...programs.map(({ spec, found }) => (found
+      ? `Program ${spec.id}: ${[found.path, ...spec.args].join(' ')}\n   for ${spec.languages.join(', ')} files, file hash (SHA-256) ${found.sha256}`
+      : `Program ${spec.id}: ${programLine(spec)} is not installed`)),
+    '',
+    'It runs its own code in a closed frame inside Signoff AI. It cannot reach the app\'s window, your terminals, Claude\'s permission requests or the network. Lines it adds to a decision card are shown under its name.',
+    ...(programs.length ? ['A program it names runs outside the frame, with your account\'s full access. Allow it only if you know it.'] : []),
+    ...(offerTrust ? ['Trust changes: Customize Signoff changes this add-on, and so can anything else that writes its folder. You are still asked when addon.json changes.'] : []),
+    'If the add-on or a program file changes, you are asked again.'
+  ]
   return {
     message: `Allow the add-on "${m.name}"?`,
-    detail: lines.join('\n'),
+    detail: detail.join('\n'),
+    details: details.join('\n'),
     // Offered only when no program is involved: a program's approval is tied to the add-on's exact content.
-    checkbox: programs.length ? null : 'Trust changes to this add-on: load new versions of its code without asking (Customize Signoff changes it; so can anything else that writes its folder). Asks again when addon.json changes.',
+    checkbox: offerTrust ? TRUST_CHANGES_LABEL : null,
     yes: 'Allow',
     no: 'Not now'
   }

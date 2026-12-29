@@ -15,20 +15,35 @@ import * as tk from '../shared/tickets'
 import { search } from '../shared/memory'
 import { syncBoard } from '../main/store/import-board'
 import { getSettings } from '../main/settings'
-import { addedLines, match, rulesFor, unlabelled, type Hit } from '../shared/sensitive'
+import { addedLines, labelledPoints, match, rulesFor, unlabelled, type Hit } from '../shared/sensitive'
 import { GRAPH_FILE, graphBrief, graphifyBin, hasGraph, impactOf, refresh, safeEnv } from '../shared/graph'
 import { acceptByClaude, autonomyBrief, delegate, DISCUSS_BRIEF, getAutonomy, getDiscuss, CHAT_SETTLED_NEEDS_CARD, latestPlan, PLAN_ITEM, whyNotSelfAnswer, type Signed } from '../shared/autonomy'
 import { startMonitor } from '../shared/monitors'
 import { repoOfFolder } from '../main/monitor-setup'
 import { anchorsFor, docsBrief, findDocs, indexDocs, touchedDocs, verifyDocs } from '../main/flows'
 import { protocolParts } from '../main/protocol'
-import { finishPiece, passPiece, proposeSplit, proposeTeam, setupLines, teamBrief, leadWith } from '../shared/team'
-import { addRun, customRuns, removeRun } from '../main/runs'
+import { checkHandOver, finishPiece, gateApplies, passPiece, piecesOf, proposeSplit, proposeTeam, setupLines, teamBrief, leadWith } from '../shared/team'
+import { addRun, customRuns, gateCommands, GROUPS, removeRun } from '../main/runs'
+import { gateCandidates, sourceProblem } from '../main/gate-candidates'
+import { postGateSetup } from '../shared/gate-setup'
+import { GATE_GROUP, gateLine, redGateText, type GateFact, type GateRun } from '../shared/gate'
+import { addFinding, answerFinding, closeFinding, findingLines, findingPlace, MAX_ROUNDS, reopenFinding, sendFindings, withdrawFinding } from '../shared/review-findings'
+import { repoRootOf } from '../main/gate-runner'
+import { runGit } from '../main/git-run'
+import { cardsToCheck, eventLines, reviewerLensLines, verifierBriefFor, jobBrief, jobEvents, jobLines, jobOf, jobView, postUnverified, startJob, whyNoJob } from '../shared/jobs'
 import { addCase, cases, planOf, setCase, type CaseStatus } from '../shared/testplan'
+import { approvedRequirements, postRequirement, requirementVersions, standingLines, standingOf, tieCase, whyNotSigned, type SignedRequirement } from '../shared/requirement'
+import { postResult } from '../shared/delivery'
+import { costTable } from '../shared/session-cost'
+import { sessionCostOf, ticketCostOf } from '../main/cost-facts'
+import { ownStatusLine } from '../main/statusline'
+import { TranscriptCopies } from '../main/transcript-copies'
 import { openComments, replyComment } from '../shared/comments'
+import { visualAnchor } from '../shared/visual-comments'
 import type { TaskGroup } from '../main/tasks'
 import { runAsk } from './ask'
 import { checkAddon, listAddons } from '../main/addon-check'
+import { nowBuiltIn, SHIPPED_ADDONS } from '../main/first-party-addons'
 import { settingsTableState } from '../main/addon-state'
 import { corePaths, coreStatusLines, pendingCoreBuild, requestCoreBuild, settingsTableCore } from '../main/core-state'
 import { hasCopy, MINE } from '../main/core-copy'
@@ -37,7 +52,7 @@ import { nodeRunner } from '../main/node-runner'
 import { askToSettle, lastPromptAtFile, settle, staleDecisions } from '../shared/stale'
 import { PERMISSION_WAIT_MS } from '../shared/approvals'
 import { claimsAnswer, onlyTheUserAnswers, recordedByClaude, type ProofKind, type Who } from '../shared/proof'
-import type { AddonsReply, AnswerReply, PermissionReply, WhoReply } from '../shared/cli-wire'
+import type { AddonsReply, AnswerReply, DeliveryReply, GateReply, GateSealsReply, PermissionReply, WhoReply } from '../shared/cli-wire'
 import { askApp } from './app-client'
 import { addLink, addTrace, findEntity, foundAt, getGodMode, GOD_MODE_BRIEF, KINDS, mapLines, NEAR, readMap, repoKey, setProperty, upsertEntity, type Kind } from '../shared/project-map'
 
@@ -49,6 +64,13 @@ const USAGE = `signoff <command> [options]   (session id defaults to $CLAUDE_COD
             [--base REF: Files changed diffs against this ref; --base auto goes back to the automatic pick]
   autonomy                       what this session may settle itself, and what waits for the user
   plan      --ticket K --id Dn --file PLAN [--question Q]   Plan first: the whole plan as one approval card
+  require   --ticket K --id Dn --goal G --criterion C [--criterion ...] [--out-of-scope X]...   the requirement card: what done
+            means, as short checkable criteria. Only the user approves it. A change later is a new card (a new --id)
+  requirement [--ticket K]       the signed requirement and where each criterion stands (met, not met, not verified)
+  deliver   --ticket K --id Dn --built-file FILE   the result card: the app works out the report against the signed
+            requirement. FILE: what you built, as points "- [verified file:line] ..." or "- [inferred] ...". Only the user accepts it
+  cost      [--ticket K]         time, turns, tokens and cost (USD) of this session, or of a ticket with a line per session.
+            Only what was recorded; a missing number reads "not recorded"
   monitor   [--window MIN] [--every MIN]   start the monitor on this branch's PR (only when after.monitor is handed over)
   status    [--state starting|working|waiting|done] [--note N] [--description D]
   post      --ticket K --id Dn --question Q [--context C]... [--option "Label :: what happens"]... [--recommend "Label :: why"]
@@ -65,23 +87,43 @@ const USAGE = `signoff <command> [options]   (session id defaults to $CLAUDE_COD
             inside a session: for a decision whose --item is handed to you (signoff autonomy). Never a plan, an
             approval, a terminal action or an always-ask item. Otherwise it prints what to do instead
   withdraw  --ticket K --id Dn --reason R | --review R-n --reason R   (a review you posted that no longer applies)
-  propose   --ticket K --title T --patch FILE [--summary S | --summary-file FILE] [--file NAME]
+  propose   --ticket K --title T --patch FILE [--summary S | --summary-file FILE] [--file NAME] [--review R-n]
             [--sensitive REASON ...]   summary points: "- [verified file:line] ..." or "- [inferred] ..."
   review    --id R-n
   review-reply --id R-n --change Cn --text T | --text-file FILE
   recall    <words> [--ticket K] [--limit N]   earlier decisions, reviews and chats about a topic
+  visuals                        the visual blocks the app draws in chat, plans and docs: every shape, its limits, an example
   graph     query|explain|path|affected ...    asks this repo's code graph (Graphify), updated first
   split     --ticket K --id Dn --piece "Title :: what to do" [--piece ...] [--role R]   a team lead proposes child sessions
-  done      --summary S   a team member finished its piece (tells the lead and the reviewers)
+  done      --summary S   a team member finished its piece. A piece that edits code must be committed; the app runs the
+            repo's gate commands on that commit first. Green or no gate set: the lead and the reviewers are told. Red: nobody
+            is told, and you get the failing output
+  finding   add --of SESSION --at FILE[:LINE] --text T [--elsewhere WHY] | send --of SESSION | close --id N | reopen --id N --text T
+            | withdraw --id N --text T   the reviewer: findings on an implementer's piece, sent to it as one message
+            | answer --id N --fixed "what changed" | --disagree "why"   the implementer answers one
+            | list [--of SESSION]   two rounds at most; what is not agreed after that goes to the user as one card
   team      list | use --workflow ID | propose --ticket K --id Dn --name N [--description D] --role "role :: count|N :: what it does"... [--reads-only ROLE]...
             [--good-for G]... [--not-for N]...   team setups: list them, lead one from this session, or propose a new one
             (the user approves it on the board; it is saved in Workflows and this session leads it)
   comment   reply --id N --text T | --text-file FILE | list   answer a review comment (#cN) so the reply shows by the code; list: unanswered ones
-  test      add --title T [--steps S] [--expected E] | set --idx N --status pending|pass|fail|blocked [--evidence E] | list
-            the test plan of this session's ticket (or this session): draft cases, then verify them with evidence
-  run       add --label L --command C [--group launch|console|test|seed|other] [--folder F] | list [--folder F] | remove --label L [--folder F]
+  test      add --title T [--steps S] [--expected E] [--criterion N] | set --idx N [--status pending|pass|fail|blocked] [--evidence E]
+            [--criterion N] | list   the test plan of this session's ticket (or this session): draft cases, then verify them
+            with evidence. --criterion N: the criterion of the signed requirement the case proves
+  run       add --label L --command C [--group launch|console|test|seed|other|gate] [--folder F] | list [--folder F] | remove --label L [--folder F]
             run commands the app's Run panel shows for a repo (F: the repo, default the current folder)
-  pass      --of SESSION [--summary S]   the reviewer passed an implementer's piece (tells the lead to merge it)
+            group gate: the repo's own checks, run by the app before a team hand-over. Set from your own terminal only:
+            inside a Claude session it is refused (signoff gate propose)
+  gate      suggest [--folder F] | propose --ticket K --id Dn --command "label :: command" [--command ...] --found "label :: path:line" [--found ...]
+            [--skipped "command :: why it is left out"]... [--context C]... [--folder F]
+            a repo's gate: its own checks (tests, lint, types, build). suggest: the checks its files name, each with the
+            place that names it; nothing is run. propose: one card with the commands and where each was found. Only the
+            user approves it, and only then does the app save them. A command no file names, or one that always passes, is refused
+  pass      --of SESSION [--summary S]   the reviewer passed an implementer's piece (tells the lead to merge it). Refused
+            while a finding is open, fixed but not closed, or disputed, or the gate is not green on the piece's commit
+  job       [--ticket K] | events [--ticket K] | unverified --ticket K --id Dn --criterion N [--criterion M] --reason R
+            a factory job (a team setup with stages): each stage as done, current or to come, what it waits for, and what
+            you run next. Nobody sets the stage: the app works it out. events: its log. unverified: asks the user to accept
+            criteria nobody can verify here
   subtask   add --ticket K --title T [--decision Dn]... [--jira KEY] | set --ticket K --idx N [--status S] [--jira KEY] | list --ticket K
   docs      for <file> | find <words> | touched | verify   flow docs (Settings): docs anchored on a file, docs by name or heading,
             docs anchored on this repo's changed files, anchors that no longer hold
@@ -93,6 +135,7 @@ const USAGE = `signoff <command> [options]   (session id defaults to $CLAUDE_COD
   core      status | build [--no-wait] | log [--lines N]   your private copy of the app (Customize Signoff): where it stands; ask the
             running app to build it (waits and prints the result; exit 1 on failure); the last build's log
   hook      session-start [--terminal] | permission | stop [--terminal] | activity <Event>   (Claude Code hook input on stdin; --terminal: a session in your own terminal)
+            | statusline   the status line of a session the app started (Claude Code's status line JSON on stdin): records its cost estimate and plan limits
   ask       <question> [--skill S] [--folder F] [--model M]   a short spoken-style answer (for Siri / Shortcuts)
   import-prototype <board.json>   copy the prototype board's sessions, decisions and reviews in (switch-over)
   mcp       permission-prompt MCP server for chat sessions (needs $DECISION_IDE_SESSION; run with your own Node)`
@@ -182,6 +225,13 @@ function coreCmd(args: string[]): number {
 
 // signoff addon check <id> | list (SIGNOFF-59 step 3). check prints each problem on its own line and exits 1.
 // The syntax check needs a Node: yours, found on PATH (main/node-runner.ts). The app's binary no longer runs as Node.
+// The long form of the protocol's Visuals section (resources/visuals-reference.md), printed on request so it costs
+// no context until a session wants it. The resources folder: as for addon check below.
+function visualsCmd(): number {
+  console.log(readFileSync(join(process.env.DECISION_IDE_RESOURCES || join(__dirname, '../../resources'), 'visuals-reference.md'), 'utf8').trimEnd())
+  return 0
+}
+
 // list: which approvals count is the app's to say (it signs them, main/addon-approvals.ts), so the lines come from
 // the running app. Not running: nothing can be checked, and every code add-on reads as not allowed yet.
 async function addonCmd(args: string[]): Promise<number> {
@@ -190,7 +240,7 @@ async function addonCmd(args: string[]): Promise<number> {
   if (more.length) throw new Usage('signoff addon check <id> | list')
   if (sub === 'list' && !id) {
     const fromApp = await askApp<AddonsReply>({ op: 'addons' })
-    console.log((fromApp?.lines ?? listAddons(addonsDir(), settingsTableState(openStore(dbPath())).read(), {}, process.env.PATH ?? '')).join('\n'))
+    console.log((fromApp?.lines ?? listAddons(addonsDir(), settingsTableState(openStore(dbPath())).read(), {}, process.env.PATH ?? '', (id) => nowBuiltIn(id, join(addonsDir(), id), SHIPPED_ADDONS))).join('\n'))
     return 0
   }
   if (sub !== 'check' || !id) throw new Usage('signoff addon check <id> | list')
@@ -224,6 +274,7 @@ const ttyOf = (pid: string | null): string | null => {
 }
 
 class Usage extends Error {}
+const DISCUSS_POSTS_NOTHING = 'this session is in Discuss mode: nothing is posted. Talk it through in the chat; the user switches to Decide when it is time to act.'
 
 // Inside a Claude session (SIGNOFF-60). Two marks, either is enough:
 // - DECISION_IDE_APP: set by the app for every session it starts (main/protocol.ts protocolLaunch);
@@ -278,6 +329,37 @@ async function yourPlans(db: Store, sessions: (string | undefined)[]): Promise<S
   return (id) => yours.has(id)
 }
 
+// The gate of a team member's piece (shared/gate.ts), from the running app: it runs the commands and holds the key
+// that vouches for a run. run: run them now (signoff done); else where the gate stands (signoff pass).
+// null: the session's role reads only, or it is no team member: no gate, and nothing is asked.
+async function gateFromApp(db: Store, session: string, run: boolean): Promise<{ fact: GateFact; runs: GateRun[]; reused: boolean } | null> {
+  if (!gateApplies(db, session)) return null
+  const r = await askApp<GateReply>({ op: 'gate', session, run })
+  if (!r) throw new b.BoardError('Signoff AI is not running, and only the app runs the gate. Open it, then run this again.')
+  if ('refused' in r) throw new b.BoardError(r.refused)
+  return r
+}
+
+// The signed requirement of a plan (shared/requirement.ts): the newest version whose card carries the user's own
+// approval. Only the app can tell (it checks its signature), so with the app closed there is none to go by.
+const APP_CLOSED = 'Signoff AI is not running, and only the app can check the approval on a requirement. Open it, then run this again.'
+async function signedRequirementNow(db: Store, plan: string): Promise<SignedRequirement> {
+  const yours = new Set<string>()
+  for (const v of requirementVersions(db, plan)) {
+    if (!claimsAnswer(db, 'decision', v.decision)) continue
+    const r = await askApp<WhoReply>({ op: 'who', kind: 'decision', ref: v.decision })
+    if (!r) throw new b.BoardError(APP_CLOSED)
+    if (r.who === 'user') yours.add(v.decision)
+  }
+  const signed = approvedRequirements(db, plan, (id) => yours.has(id)).at(-1)
+  if (!signed) throw new b.BoardError(whyNotSigned(db, plan))
+  return signed
+}
+
+// Where a session's saved conversation is, for its time and tokens: Claude Code's file, else the copy the app keeps
+// (in the same folder the app uses). Saving is off here: it only locates and unpacks a copy.
+const costTranscripts = (): TranscriptCopies => new TranscriptCopies(join(dataDir(), 'transcripts'), () => false)
+
 // Hook input: Claude Code's JSON on stdin. Run by the app for a client, it comes in a file (main/cli-server.ts).
 const hookInput = (): string => readFileSync(process.env.SIGNOFF_STDIN_FILE || 0, 'utf8')
 
@@ -325,7 +407,7 @@ function protocolText(db: Store): string[] {
 
 async function hook(db: Store, event: string | undefined, terminal = false): Promise<number> {
   const input = JSON.parse(hookInput() || '{}') as {
-    session_id?: string; cwd?: string; stop_hook_active?: boolean; transcript_path?: string; source?: string
+    session_id?: string; cwd?: string; stop_hook_active?: boolean; transcript_path?: string; source?: string; agent_id?: string
     tool_name?: string; tool_input?: Record<string, unknown>; tool_use_id?: string
   }
   if (!input.session_id) throw new Usage('hook input has no session_id')
@@ -351,7 +433,8 @@ async function hook(db: Store, event: string | undefined, terminal = false): Pro
       const ds = decisionLines(db, ticket).slice(-40)
       lines.push(`Ticket: ${ticket}. Decisions on the board for it (cite them by id; do not re-ask settled ones):`, ds.join('\n') || '(none yet)')
     } else lines.push('Ticket: none (the branch has no issue key). Set one before posting: signoff register --ticket <KEY>')
-    lines.push(...teamBrief(db, input.session_id))
+    // A factory job adds to the team brief: the stages for its lead, the verifier's task, the reviewer's lenses.
+    lines.push(...teamBrief(db, input.session_id), ...jobBrief(db, input.session_id), ...verifierBriefFor(db, input.session_id), ...reviewerLensLines(db, input.session_id))
     lines.push('', autonomyBrief(getAutonomy(db, input.session_id, getSettings(db).autonomy)))
     if (getDiscuss(db, input.session_id, getSettings(db).discuss)) lines.push('', DISCUSS_BRIEF)
     if (getGodMode(db, input.session_id, getSettings(db).betaGodMode)) lines.push('', GOD_MODE_BRIEF)
@@ -377,6 +460,9 @@ async function hook(db: Store, event: string | undefined, terminal = false): Pro
   if (event === 'stop') {
     // Claude Code runs Stop hooks again after a block; without this guard the session could never stop.
     if (input.stop_hook_active) return 0
+    // Inside a helper agent (Claude Code names it in agent_id): board messages are the session's own, so they wait
+    // for it. Handing them to the helper would make it act on what the lead was told.
+    if (input.agent_id) return 0
     const msgs = b.popMessages(db, input.session_id, 'stop')
     if (msgs.length) {
       console.log(JSON.stringify({ decision: 'block', reason: 'Messages from the decision board (sent by the user):\n\n' + msgs.map((m) => m.text).join('\n') }))
@@ -422,6 +508,7 @@ async function main(argv: string[]): Promise<number> {
     await new Promise((r) => process.stdin.once('close', r))
     return 0
   }
+  if (cmd === 'visuals') return visualsCmd()
   if (cmd === 'graph') return graphCmd(rest)
   if (cmd === 'addon') return addonCmd(rest)
   if (cmd === 'core') return coreCmd(rest)
@@ -432,6 +519,11 @@ async function main(argv: string[]): Promise<number> {
       if (rest.includes('--terminal') && process.env.DECISION_IDE_APP) return 0
       // Status hooks normally run out/cli/hook-activity.cjs directly (bin/signoff); this path does the same.
       if (rest[0] === 'activity') return activityHook(rest[1], hookInput(), Date.now())
+      // The status line: the app answers it itself (main/cli-server.ts), as the signoff client asks; this path does the same.
+      if (rest[0] === 'statusline') {
+        console.log(await ownStatusLine(openStore(dbPath()), costTranscripts(), process.env.DECISION_IDE_SESSION || null, hookInput(), Date.now(), (line) => console.error(line)))
+        return 0
+      }
       return await hook(openStore(dbPath()), rest[0], rest.includes('--terminal'))
     } catch (e) {
       console.error(`signoff hook: ${(e as Error).message}`)
@@ -439,14 +531,14 @@ async function main(argv: string[]): Promise<number> {
     }
   }
   // subtask takes its action as the first word: signoff subtask add|set|list ...
-  const sub = cmd === 'subtask' || cmd === 'run' || cmd === 'test' || cmd === 'comment' || cmd === 'team' || cmd === 'map' ? rest.shift() : undefined
+  const sub = cmd === 'subtask' || cmd === 'run' || cmd === 'test' || cmd === 'comment' || cmd === 'team' || cmd === 'map' || cmd === 'finding' || cmd === 'gate' || (cmd === 'job' && !!rest[0] && !rest[0].startsWith('-')) ? rest.shift() : undefined
   const { values: o, positionals } = parseArgs({
     args: rest, allowPositionals: cmd === 'recall' || cmd === 'ask' || cmd === 'docs', strict: true,
     options: {
       session: { type: 'string' }, ticket: { type: 'string' }, title: { type: 'string' }, description: { type: 'string' }, parent: { type: 'string' }, cwd: { type: 'string' }, base: { type: 'string' },
       state: { type: 'string' }, note: { type: 'string' }, id: { type: 'string', multiple: true }, question: { type: 'string' },
       option: { type: 'string', multiple: true }, recommend: { type: 'string' }, evidence: { type: 'string', multiple: true },
-      ref: { type: 'string', multiple: true }, action: { type: 'string' }, command: { type: 'string' }, force: { type: 'boolean' },
+      ref: { type: 'string', multiple: true }, action: { type: 'string' }, command: { type: 'string', multiple: true }, found: { type: 'string', multiple: true }, skipped: { type: 'string', multiple: true }, force: { type: 'boolean' },
       review: { type: 'string' }, timeout: { type: 'string' }, interval: { type: 'string' }, open: { type: 'boolean' },
       text: { type: 'string' }, 'text-file': { type: 'string' }, done: { type: 'boolean' }, reason: { type: 'string' }, patch: { type: 'string' }, summary: { type: 'string' },
       'summary-file': { type: 'string' }, file: { type: 'string' }, change: { type: 'string' }, level: { type: 'string' }, item: { type: 'string' }, window: { type: 'string' }, every: { type: 'string' },
@@ -455,6 +547,8 @@ async function main(argv: string[]): Promise<number> {
       // assumption: still accepted so older sessions' commands do not fail; no longer used (the checks list was removed).
       assumption: { type: 'string', multiple: true }, sensitive: { type: 'string', multiple: true },
       context: { type: 'string', multiple: true }, 'if-wrong': { type: 'string' }, draft: { type: 'string' }, 'draft-file': { type: 'string' },
+      at: { type: 'string' }, elsewhere: { type: 'string' }, fixed: { type: 'string' }, disagree: { type: 'string' },
+      goal: { type: 'string' }, criterion: { type: 'string', multiple: true }, 'out-of-scope': { type: 'string', multiple: true }, 'built-file': { type: 'string' },
       kind: { type: 'string' }, line: { type: 'string' }, module: { type: 'string' }, about: { type: 'string' }, from: { type: 'string' }, to: { type: 'string' },
       entity: { type: 'string' }, key: { type: 'string' }, value: { type: 'string' }, options: { type: 'string' }, bind: { type: 'string' }, step: { type: 'string', multiple: true }, repo: { type: 'string' }, suggested: { type: 'boolean' }
     }
@@ -475,6 +569,12 @@ async function main(argv: string[]): Promise<number> {
     if (typeof v !== 'string' || !v) throw new Usage(`--${name} is required`)
     return v
   }
+  // --command repeats for signoff gate propose; every other command takes one (the last one given).
+  const command = (): string | undefined => o.command?.at(-1)
+  // Who runs a command whose role is checked (signoff done, pass, finding, a gate command): inside a Claude session
+  // it is that session (its environment), whatever --session says, as for selfAnswerBy. Elsewhere: --session.
+  const actingSession = (): string | undefined => (insideClaudeSession() ? process.env.DECISION_IDE_SESSION || process.env.CLAUDE_CODE_SESSION_ID : undefined) || o.session || globalSession || process.env.CLAUDE_CODE_SESSION_ID
+  const actor = (): string => actingSession() ?? sid() // sid() says that no session is known
   // --text-file keeps an answer's line breaks (points, paragraphs); --text is one shell argument.
   const text = (): string => (o['text-file'] ? readFileSync(o['text-file'], 'utf8') : req('text'))
 
@@ -484,8 +584,8 @@ async function main(argv: string[]): Promise<number> {
     : () => false
 
   // Discuss mode (SIGNOFF-35): nothing is posted while the user is discussing; the session talks in the chat instead.
-  if (['post', 'propose', 'plan', 'split'].includes(cmd ?? '') && db.prepare('SELECT 1 FROM sessions WHERE id = ?').get(sid()) && getDiscuss(db, sid(), getSettings(db).discuss)) {
-    throw new Usage('this session is in Discuss mode: nothing is posted. Talk it through in the chat; the user switches to Decide when it is time to act.')
+  if (['post', 'propose', 'plan', 'split', 'require', 'deliver'].includes(cmd ?? '') && db.prepare('SELECT 1 FROM sessions WHERE id = ?').get(sid()) && getDiscuss(db, sid(), getSettings(db).discuss)) {
+    throw new Usage(DISCUSS_POSTS_NOTHING)
   }
   switch (cmd) {
     case 'plan': {
@@ -498,6 +598,51 @@ async function main(argv: string[]): Promise<number> {
         context: ['Once approved, Claude implements inside this plan without asking. It stops for a surprise the plan does not cover, a failing test it cannot fix, or anything that always asks.']
       })
       console.log(id)
+      return 0
+    }
+    case 'require': {
+      // The requirement card (SIGNOFF-62): what done means. Only the user approves it, under any autonomy.
+      if (!o.id?.length) throw new Usage('--id is required')
+      const r = postRequirement(db, { ticket: req('ticket'), number: o.id[0], session: sid(), goal: req('goal'), criteria: o.criterion ?? [], outOfScope: o['out-of-scope'] })
+      console.log(r.decision)
+      console.log(`version ${r.version} of the requirement for ${r.plan}, ${r.criteria.length} ${r.criteria.length === 1 ? 'criterion' : 'criteria'}: waits for the user. Build nothing against it until they approve (signoff wait --ticket ${r.plan} --id ${r.decision.split('/')[1]})`)
+      return 0
+    }
+    case 'requirement': {
+      const plan = o.ticket?.toUpperCase() ?? planOf(db, sid())
+      const signed = await signedRequirementNow(db, plan)
+      console.log(standingLines(signed, standingOf(signed, requirementVersions(db, plan), cases(db, plan))).join('\n'))
+      return 0
+    }
+    case 'deliver': {
+      // The result card. The report is the app's: it checks the signature on the requirement and holds the spec runs.
+      // This command only hands over Claude's own points and posts what comes back.
+      if (!o.id?.length) throw new Usage('--id is required')
+      const plan = req('ticket').toUpperCase()
+      const built = readFileSync(req('built-file'), 'utf8')
+      const bare = unlabelled(built)
+      if (bare.length) throw new b.BoardError(`each point of what was built starts with [verified <file:line or test>] or [inferred]; not labelled:\n${bare.map((l) => '  ' + l).join('\n')}`)
+      if (!labelledPoints(built).length) throw new b.BoardError('the built file has no points; write what was built as "- [verified <file:line or test>] ..." or "- [inferred] ..." lines')
+      const r = await askApp<DeliveryReply>({ op: 'delivery', plan, session: sid(), built })
+      if (!r) throw new b.BoardError(APP_CLOSED)
+      if ('refused' in r) throw new b.BoardError(r.refused)
+      const id = postResult(db, { ticket: plan, number: o.id[0], session: sid(), version: r.version, built, delivery: r.delivery })
+      console.log(id)
+      console.log(`${r.delivery.verdict.line}. Waits for the user: only they accept a result (signoff wait --ticket ${plan} --id ${id.split('/')[1]})`)
+      return 0
+    }
+    case 'cost': {
+      // Time and cost (SIGNOFF-62 step 4): read where it was recorded, like the app's chip and ticket page.
+      const transcripts = costTranscripts()
+      if (o.ticket) {
+        const c = await ticketCostOf(db, o.ticket, transcripts)
+        if (!c.sessions.length) throw new b.BoardError(`no session is recorded for ${c.ticket}`)
+        console.log(costTable(`Time and cost of ${c.ticket}, ${c.sessions.length} ${c.sessions.length === 1 ? 'session' : 'sessions'}`, c.sessions, c.total).join('\n'))
+      } else {
+        console.log(costTable('Time and cost of this session', [await sessionCostOf(db, sid(), transcripts)], null).join('\n'))
+        const ticket = (db.prepare('SELECT ticket FROM sessions WHERE id = ?').get(sid()) as { ticket: string | null }).ticket
+        if (ticket) console.log(`Its ticket, with every session on it: signoff cost --ticket ${ticket}`)
+      }
       return 0
     }
     case 'monitor': {
@@ -544,7 +689,7 @@ async function main(argv: string[]): Promise<number> {
       const id = b.postDecision(db, {
         ticket: req('ticket'), number: (o.id || [])[0] || '', session: sid(), question: req('question'),
         options: o.option, recommend: o.recommend, evidence: o.evidence, refs: o.ref,
-        action: (o.action as 'consent' | 'terminal') || null, command: o.command, force: o.force, level: o.level as b.Level | undefined,
+        action: (o.action as 'consent' | 'terminal') || null, command: command(), force: o.force, level: o.level as b.Level | undefined,
         context: o.context, ifWrong: o['if-wrong'],
         draft: o['draft-file'] ? readFileSync(o['draft-file'], 'utf8') : o.draft,
         item: o.item ?? null, byClaude: d && 'by' in d ? d.by : null
@@ -567,8 +712,15 @@ async function main(argv: string[]): Promise<number> {
     case 'team': {
       if (sub === 'list') { console.log(setupLines(db).join('\n')); return 0 }
       if (sub === 'use') {
+        // One job per ticket (SIGNOFF-62): refused before anything changes when another session leads the ticket's job.
+        const taken = whyNoJob(db, sid(), req('workflow'))
+        if (taken) throw new b.BoardError(taken)
         const brief = leadWith(db, sid(), req('workflow'))
         console.log(brief.length ? brief.join('\n') : 'This session works solo now.')
+        // A setup with stages is a factory: its job starts here.
+        const job = startJob(db, sid(), `session ${sid()}`)
+        if (job) console.log(`Job ${job.id} started. Signoff AI works out its stage from what is recorded; run signoff job to see where it stands and what to run next.`)
+        else if (jobBrief(db, sid()).length) console.log('No job yet: this session has no ticket. Set one (signoff register --ticket <KEY>) and the job starts.')
         return 0
       }
       if (sub === 'propose') {
@@ -591,9 +743,79 @@ async function main(argv: string[]): Promise<number> {
       }
       throw new Usage('signoff team list | use --workflow ID | propose ...')
     }
-    case 'pass':
-      console.log(`told: ${passPiece(db, sid(), req('of'), o.summary ?? '')}`)
+    case 'pass': {
+      const of = req('of')
+      console.log(`told: ${passPiece(db, actor(), of, o.summary ?? '', (await gateFromApp(db, of, false))?.fact ?? null)}`)
       return 0
+    }
+    case 'finding': {
+      // The review loop (shared/review-findings.ts). Who may run each is checked there, from the store.
+      const one = (): number => {
+        const n = Number((o.id ?? [])[0]?.replace(/^#/, ''))
+        if (!Number.isInteger(n)) throw new Usage('--id is the finding number, e.g. 3 or #3')
+        return n
+      }
+      const toUser = (id: string): string => `not agreed after ${MAX_ROUNDS} rounds: put to the user as ${id}. Wait for the ruling (signoff wait --ticket ${id.split('/')[0]} --id ${id.split('/')[1]}); both of you are told what it is`
+      if (sub === 'add') {
+        // The files the piece changed: its branch against the branch it was cut from, read in its worktree.
+        const of = req('of')
+        const p = db.prepare('SELECT cwd, base_branch FROM sessions WHERE id = ?').get(of) as { cwd: string | null; base_branch: string | null } | undefined
+        const changed = p?.cwd && p.base_branch ? (await runGit(p.cwd, ['diff', '--name-only', `${p.base_branch}...HEAD`])).split('\n').filter(Boolean) : []
+        const f = addFinding(db, actor(), { of, at: req('at'), text: text(), elsewhere: o.elsewhere, changed })
+        console.log(`#${f.id} recorded on ${findingPlace(f)}; not sent yet (signoff finding send --of ${of})`)
+      } else if (sub === 'send') {
+        const r = sendFindings(db, actor(), req('of'))
+        console.log('escalated' in r ? toUser(r.escalated) : `sent to ${req('of')} alone, round ${r.round} of ${MAX_ROUNDS}: ${r.sent.map((f) => `#${f.id}`).join(', ')}`)
+      } else if (sub === 'close') console.log(`#${closeFinding(db, actor(), one()).id} closed`)
+      else if (sub === 'reopen') {
+        const r = reopenFinding(db, actor(), one(), text())
+        console.log(r.escalated ? toUser(r.escalated) : `#${r.finding.id} open again; it goes out with signoff finding send --of ${r.finding.piece}`)
+      } else if (sub === 'withdraw') console.log(`#${withdrawFinding(db, actor(), one(), text()).id} withdrawn`)
+      else if (sub === 'answer') {
+        const f = answerFinding(db, actor(), one(), { fixed: o.fixed, disagree: o.disagree })
+        console.log(`#${f.id} ${f.state}`)
+      } else if (sub === 'list') console.log(findingLines(db, actor(), o.of).join('\n') || 'no findings')
+      else throw new Usage('finding add | send | close | reopen | withdraw | answer | list')
+      return 0
+    }
+    case 'job': {
+      // A factory job (SIGNOFF-62). Reads only: the stage is worked out from the facts here, and only the app writes
+      // down what it saw. No word of this command moves a job.
+      const me = o.session || globalSession || process.env.CLAUDE_CODE_SESSION_ID || ''
+      if (!o.ticket && !me) throw new Usage('--ticket is required outside a session')
+      const ticket = (o.ticket ?? planOf(db, me)).toUpperCase()
+      if (sub === 'unverified') {
+        if (!o.id?.length) throw new Usage('--id is required')
+        if (me && db.prepare('SELECT 1 FROM sessions WHERE id = ?').get(me) && getDiscuss(db, me, getSettings(db).discuss)) throw new Usage(DISCUSS_POSTS_NOTHING)
+        const criteria = (o.criterion ?? []).map(Number)
+        if (criteria.some((n) => !Number.isInteger(n))) throw new Usage('--criterion is a number: a criterion of the signed requirement (signoff requirement lists them)')
+        const id = postUnverified(db, { ticket, number: o.id[0], session: sid(), criteria, reason: o.reason ?? '', signed: await signedRequirementNow(db, ticket) })
+        console.log(id)
+        console.log(`waits for the user: only they accept a criterion as not verified (signoff wait --ticket ${ticket} --id ${id.split('/')[1]})`)
+        return 0
+      }
+      if (sub && sub !== 'events') throw new Usage('signoff job [--ticket K] | events [--ticket K] | unverified --ticket K --id Dn --criterion N --reason R')
+      const job = jobOf(db, ticket)
+      if (!job) throw new b.BoardError(`no job for ${ticket}. A job starts when a session leads a team setup with stages: signoff team use --workflow <id> (signoff team list shows them)`)
+      if (sub === 'events') { console.log(eventLines(jobEvents(db, job.id)).join('\n')); return 0 }
+      // Which approvals are yours: only the app can tell (it checks its signature).
+      const yours = new Set<string>()
+      const ended = job.state === 'done' || job.state === 'stopped'
+      for (const card of ended ? [] : cardsToCheck(db, ticket)) {
+        const r = await askApp<WhoReply>({ op: 'who', kind: 'decision', ref: card })
+        if (!r) throw new b.BoardError(APP_CLOSED)
+        if (r.who === 'user') yours.add(card)
+      }
+      // Which gate runs are the app's own: only the app can tell (it sealed them).
+      const sealed = new Set<number>()
+      for (const p of ended ? [] : piecesOf(db, job.lead_session).filter((x) => x.editsCode)) {
+        const r = await askApp<GateSealsReply>({ op: 'gate-seals', session: p.id })
+        if (!r) throw new b.BoardError(APP_CLOSED)
+        for (const id of r.sealed) sealed.add(id)
+      }
+      console.log(jobLines(db, jobView(db, job, { signed: (id) => yours.has(id), sealed: (run) => sealed.has(run.id) }), me).join('\n'))
+      return 0
+    }
     case 'comment': {
       if (sub === 'reply') {
         // --id repeats for decisions, so it arrives as a list here too; a comment takes one.
@@ -602,33 +824,98 @@ async function main(argv: string[]): Promise<number> {
         if (!Number.isInteger(id)) throw new Usage('--id is the comment number, e.g. 12 or c12')
         const c = replyComment(db, id, text())
         console.log(`#c${c.id} answered`)
-      } else if (sub === 'list') for (const c of openComments(db, sid())) console.log(`#c${c.id} ${c.path}:${c.start_line}-${c.end_line} ${c.text.split('\n')[0]}`)
+      } else if (sub === 'list') for (const c of openComments(db, sid())) console.log(`#c${c.id} ${visualAnchor(c) ? `visual '${visualAnchor(c)!.title}' → '${visualAnchor(c)!.label}'` : `${c.path}:${c.start_line}-${c.end_line}`} ${c.text.split('\n')[0]}`)
       else throw new Usage('comment reply | list')
       return 0
     }
     case 'test': {
       const plan = planOf(db, sid())
-      const line = (c: { idx: number; status: string; title: string; verified_by: string | null }): string => `#${c.idx} [${c.status}${c.verified_by ? ` by ${c.verified_by}` : ''}] ${c.title}`
-      if (sub === 'add') console.log(line(addCase(db, plan, { title: req('title'), steps: o.steps, expected: o.expected })))
-      else if (sub === 'set') {
+      const line = (c: { idx: number; status: string; title: string; verified_by: string | null; criterion: number | null; criterion_version: number | null }): string =>
+        `#${c.idx} [${c.status}${c.verified_by ? ` by ${c.verified_by}` : ''}] ${c.title}${c.criterion === null ? '' : `  (criterion ${c.criterion} of requirement version ${c.criterion_version})`}`
+      // --criterion N: the criterion of the signed requirement this case proves. Refused when N is not one of them.
+      const criterion = o.criterion?.length ? Number(o.criterion[0]) : null
+      if (o.criterion?.length && (o.criterion.length > 1 || !Number.isInteger(criterion))) throw new Usage('--criterion is one number: a criterion of the signed requirement (signoff requirement lists them)')
+      const signedNow = criterion === null ? null : await signedRequirementNow(db, plan)
+      if (sub === 'add') {
+        console.log(line(db.transaction(() => {
+          const c = addCase(db, plan, { title: req('title'), steps: o.steps, expected: o.expected })
+          if (criterion !== null) tieCase(db, plan, c.idx, criterion, signedNow)
+          return cases(db, plan).find((x) => x.idx === c.idx)!
+        })()))
+      } else if (sub === 'set') {
         const idx = Number(req('idx'))
         if (!Number.isInteger(idx)) throw new Usage('--idx is a number')
-        console.log(line(setCase(db, plan, idx, { status: req('status') as CaseStatus, by: 'claude', evidence: o.evidence?.join('\n') ?? null })))
+        if (!o.status && criterion === null) throw new Usage('test set needs --status, --criterion or both')
+        console.log(line(db.transaction(() => {
+          if (criterion !== null) tieCase(db, plan, idx, criterion, signedNow)
+          // The session is recorded with the status, so the result can tell the builder's own check from another's.
+          // Inside a Claude session it is that session, whatever --session says: a builder cannot record a check as the verifier.
+          return o.status ? setCase(db, plan, idx, { status: o.status as CaseStatus, by: 'claude', session: actor(), evidence: o.evidence?.join('\n') ?? null }) : cases(db, plan).find((x) => x.idx === idx)!
+        })()))
       } else if (sub === 'list') for (const c of cases(db, plan)) console.log(line(c))
       else throw new Usage('test add | set | list')
       return 0
     }
     case 'run': {
-      const root = resolve(o.folder ?? process.cwd())
-      if (sub === 'add') addRun(db, root, { label: req('label'), command: req('command'), group: (o.group as TaskGroup | undefined) ?? 'other' })
+      let root = resolve(o.folder ?? process.cwd())
+      if (o.group && !GROUPS.includes(o.group as TaskGroup)) throw new Usage(`--group is one of ${GROUPS.join(', ')}`)
+      // A gate command belongs to the repo, not to one worktree of it: kept under the main checkout, where the app
+      // looks when it runs the gate.
+      // - No session sets or changes a gate, the lead included: it would be setting the check its own team must
+      //   pass. A session proposes it as a card (signoff gate propose) and the app saves what the user approves.
+      // - From your own terminal it works. A team member named there with --session is still refused.
+      const gate = sub === 'add' ? o.group === GATE_GROUP : sub === 'remove' && customRuns(db, root).concat(await repoRootOf(root).then((r) => customRuns(db, r), () => [])).some((r) => r.group === GATE_GROUP && r.label === o.label)
+      if (gate) {
+        if (insideClaudeSession()) throw new b.BoardError('a session does not set or change a repo\'s gate. Propose it as one card the user signs: signoff gate suggest, then signoff gate propose')
+        const me = actingSession() // none: your own terminal
+        const s = me ? db.prepare('SELECT role, parent_id FROM sessions WHERE id = ?').get(me) as { role: string | null; parent_id: string | null } | undefined : undefined
+        if (s?.role && s.parent_id) throw new b.BoardError('a team member does not change the gate its own piece must pass: the user sets the gate commands, or approves a gate card (signoff gate propose)')
+        root = await repoRootOf(root).catch(() => { throw new b.BoardError(`${root} is not inside a git repository: a gate command belongs to a repo`) })
+      }
+      if (sub === 'add') {
+        if (!command()) throw new Usage('--command is required')
+        addRun(db, root, { label: req('label'), command: command()!, group: (o.group as TaskGroup | undefined) ?? 'other' })
+      }
       else if (sub === 'remove') removeRun(db, root, req('label'))
       else if (sub !== 'list') throw new Usage('run add | list | remove')
       for (const r of customRuns(db, root)) console.log(`${r.group}\t${r.label}\t${r.command}`)
       return 0
     }
-    case 'done':
-      console.log(`told: ${finishPiece(db, sid(), req('summary')).join(', ')}`)
+    case 'gate': {
+      // A repo's gate is proposed, never set, by a session (shared/gate-setup.ts). Both read the repo's files only.
+      const folder = resolve(o.folder ?? process.cwd())
+      const repo = await repoRootOf(folder).catch(() => { throw new b.BoardError(`${folder} is not inside a git repository: a gate belongs to a repo`) })
+      const set = gateCommands(db, repo)
+      if (sub === 'suggest') {
+        const found = gateCandidates(repo)
+        console.log(set.length ? `Gate of ${repo} today: ${set.map((c) => `${c.label} (${c.command})`).join(', ')}` : `No gate is set for ${repo}.`)
+        if (!found.length) {
+          console.log('No check found: its package.json, Makefile, bin/, Gemfile, pyproject.toml, go.mod and CI files name no test, lint, type or build command. Propose nothing from a guess: ask the user how this repo is checked.')
+          return 0
+        }
+        console.log('Checks its files name (kind, label, command, where it is named). Nothing was run:')
+        for (const c of found) console.log(`${c.kind}\t${c.label}\t${c.command}\t${c.source}`)
+        console.log('Read the CI config and the repo\'s docs to confirm, then propose the ones that should gate a hand-over as one card:\n  signoff gate propose --ticket <KEY> --id D<n> --command "label :: command" --found "label :: path:line" [--command ... --found ...] [--skipped "command :: why it is left out"]')
+        return 0
+      }
+      if (sub !== 'propose') throw new Usage('gate suggest [--folder F] | propose --ticket K --id Dn --command "label :: command" --found "label :: path:line" ...')
+      if (!o.id?.length) throw new Usage('--id is required')
+      if (db.prepare('SELECT 1 FROM sessions WHERE id = ?').get(sid()) && getDiscuss(db, sid(), getSettings(db).discuss)) throw new Usage(DISCUSS_POSTS_NOTHING)
+      const id = postGateSetup(db, { ticket: req('ticket'), number: o.id[0], session: sid(), repo, commands: o.command ?? [], found: o.found ?? [], skipped: o.skipped, context: o.context }, sourceProblem)
+      console.log(id)
+      console.log(`waits for the user: only they approve a repo's gate, and Signoff AI saves it when they do (signoff wait --ticket ${id.split('/')[0]} --id ${id.split('/')[1]}). Until then the gate stays as it is${set.length ? '' : ': not set'}`)
       return 0
+    }
+    case 'done': {
+      // A piece that edits code goes through the gate first (shared/gate.ts): the app runs it on the piece's commit.
+      const summary = req('summary')
+      checkHandOver(db, actor(), summary)
+      const g = await gateFromApp(db, actor(), true)
+      if (g?.fact.state === 'red') throw new b.BoardError(redGateText(g.fact, g.runs))
+      console.log(`told: ${finishPiece(db, actor(), summary, g?.fact ?? null).join(', ')}`)
+      if (g) console.log(`${gateLine(g.fact)}${g.reused ? ' (already run on this commit, not run again)' : ''}`)
+      return 0
+    }
     case 'wait':
       return o.review ? await waitReview(db, sid(), o.review, o) : await waitDecisions(db, sid(), ids(), o)
     case 'inbox':
@@ -699,10 +986,11 @@ async function main(argv: string[]): Promise<number> {
       const top = run('git', ['-C', cwd, 'rev-parse', '--show-toplevel'])
       const graph = top ? impactOf(top, files) : { skipped: 'not in a git repo' as const }
       const impact = 'impact' in graph ? graph.impact : null
-      const r = b.addReview(db, { ticket: req('ticket'), session: sid(), title: req('title'), summary, patch, defaultFile: o.file, sensitive, checks: [], impact })
+      const r = b.addReview(db, { ticket: req('ticket'), session: sid(), title: req('title'), summary, patch, defaultFile: o.file, sensitive, checks: [], impact, updates: o.review })
       console.log(r.id)
-      for (const c of r.changes) console.log(`  ${c.id} ${c.file}` + (r.kept.includes(c.id) ? ' (accepted already: same diff as before)' : ''))
-      if (r.replaced.length) console.log(`replaces ${r.replaced.join(', ')} (closed; wait on ${r.id} instead)`)
+      for (const c of r.changes) console.log(`  ${c.id} ${c.file}` + (r.version > 1 && !r.updated.includes(c.id) ? ' (same diff as before)' : ''))
+      if (r.version > 1) console.log(`updates ${r.id} in place (version ${r.version}): it is still open, keep waiting on it`)
+      if (r.removed.length) console.log(`no longer in it: ${r.removed.join(', ')}`)
       // Said only when there is something to say: no graphify or no graph for this repo is the usual case, kept quiet.
       if (impact) console.log(`also affects ${impact.files.length + impact.more} file${impact.files.length + impact.more === 1 ? '' : 's'} outside the diff (code graph)`)
       else if ('failed' in graph) console.log(graph.failed)
@@ -714,6 +1002,8 @@ async function main(argv: string[]): Promise<number> {
         console.log(`sensitive (${sensitive.map((h) => h.area).join(', ')}): waits for the user`)
         return 0
       }
+      // A new version of a review that was put to the user stays the user's, whatever the autonomy is now.
+      if (r.version > 1) return 0
       const auto = delegate(db, sid(), 'impl.reviews', getSettings(db).autonomy, signed)
       if (auto && 'by' in auto) { acceptByClaude(db, r.id, auto.by); console.log(`accepted by ${auto.by}: apply it now, no need to wait`) }
       return 0
@@ -947,7 +1237,7 @@ async function waitReview(db: Store, s: string, rid: string, o: Opts): Promise<n
       const changes = db.prepare('SELECT change_id AS id, file, verdict, comment FROM review_changes WHERE review_id = ? ORDER BY rowid').all(rid) as Record<string, string>[]
       console.log(JSON.stringify(!open
         ? { type: 'review', id: rid, status: r.status, note: r.note, changes, ...(by ? { by } : {}) }
-        : { type: 'still_open', review: rid, questions: changes.filter((c) => c.verdict === 'question').map((c) => ({ id: c.id, file: c.file, question: c.comment })) }))
+        : { type: 'still_open', review: rid, changes_asked: changes.filter((c) => c.verdict === 'reject').map((c) => ({ id: c.id, file: c.file, change: c.comment })), questions: changes.filter((c) => c.verdict === 'question').map((c) => ({ id: c.id, file: c.file, question: c.comment })) }))
       return 0
     }
     if (Date.now() > deadline) {

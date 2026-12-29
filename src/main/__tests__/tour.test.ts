@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFil
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { answerFromBoard, setVerdict, submitReview } from '../../shared/board'
+import { answerFromBoard, submitReview } from '../../shared/board'
 import { readBoard } from '../board-state'
 import { getSettings, saveSettings } from '../settings'
 import { openStore, type Store } from '../store'
@@ -104,8 +104,7 @@ describe('sample decision and review', () => {
     expect(readFileSync(join(userData, SCRATCH_DIR, 'greeting.txt'), 'utf8')).toBe('Hello\n')
     expect(readFileSync(join(outside, 'greeting.txt'), 'utf8')).toBe('Hello\n')
     expect(readdirSync(root).sort()).toEqual(['App Data', 'my-repo'])
-    setVerdict(db, rid, 'C1', 'accept')
-    expect(submitReview(db, rid)).toBe('accepted')
+    expect(submitReview(db, rid, { version: 1 })).toBe('accepted')
     expect(clearTour(db, userData)).toEqual({ decisions: 0, reviews: 1 })
     expect(tourRows(db)).toEqual(NONE)
     expect(existsSync(join(userData, SCRATCH_DIR))).toBe(false)

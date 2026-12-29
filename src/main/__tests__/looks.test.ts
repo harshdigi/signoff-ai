@@ -17,7 +17,8 @@ import { applyLook, clearLook, type LookTargets } from '../../renderer/src/looks
 // sharing, which look shows, and how the window puts one on and takes it off.
 // The house from the stylesheets on disk: the text look-house.ts bundles (vitest reads a stylesheet import as '').
 const ASSETS = join(__dirname, '../../renderer/src/assets')
-const house = houseOf(['main.css', 'ide.css', 'looks.css'].map((f) => ({ file: f, css: readFileSync(join(ASSETS, f), 'utf8') })))
+const HOUSE_CSS = ['main.css', 'ide.css', 'looks.css', 'visuals.css']
+const house = houseOf(HOUSE_CSS.map((f) => ({ file: f, css: readFileSync(join(ASSETS, f), 'utf8') })))
 const theHouse = (): typeof house => house
 let data = ''
 let dir = ''
@@ -40,13 +41,13 @@ beforeEach(() => {
 afterEach(() => rmSync(data, { recursive: true, force: true }))
 
 describe('the house', () => {
-  it('is the tokens of main.css per theme, and the text-on-fill rules of the three stylesheets the app bundles', () => {
+  it('is the tokens of main.css per theme, and the text-on-fill rules of the four stylesheets the app bundles', () => {
     expect(house.tokens.dark['--page']).toBe('#1F1F1F')
     expect(house.tokens.light['--page']).toBe('#FFFFFF')
-    expect(new Set(house.fills.map((f) => f.file))).toEqual(new Set(['main.css', 'ide.css', 'looks.css']))
-    // look-house.ts names the same three files, and refuses to hand out a house with nothing in it.
+    expect(new Set(house.fills.map((f) => f.file))).toEqual(new Set(HOUSE_CSS))
+    // look-house.ts names the same four files, and refuses to hand out a house with nothing in it.
     const source = readFileSync(join(__dirname, '../look-house.ts'), 'utf8')
-    for (const f of ['main.css', 'ide.css', 'looks.css']) expect(source).toContain(`../renderer/src/assets/${f}?raw`)
+    for (const f of HOUSE_CSS) expect(source).toContain(`../renderer/src/assets/${f}?raw`)
     expect(source).toContain('were not bundled as text')
   })
 })

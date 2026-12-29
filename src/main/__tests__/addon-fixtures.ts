@@ -36,7 +36,7 @@ export const anySeal: ApprovalSeal = { sign: () => {}, holds: (_id, a) => isAppr
 export function allowsAll(dir: string): ApprovalStore {
   return {
     read: () => {
-      const data: ApprovalData = { approvals: {}, asked: {} }
+      const data: ApprovalData = { approvals: {} }
       for (const id of addonFolders(dir)) {
         const m = readManifest(join(dir, id), id)
         if (m.ok && !isDataOnly(m.manifest)) data.approvals[id] = approvalFor(m.manifest, folderHash(join(dir, id)), [], false, undefined, new Date(0))

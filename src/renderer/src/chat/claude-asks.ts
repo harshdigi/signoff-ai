@@ -4,21 +4,24 @@ import { PLAIN } from '../../../shared/plain-words'
 import type { Item } from './autonomy-choice'
 
 // "Claude asks": one control for how much Claude asks you.
-// - The three choices are the autonomy presets ask / planFirst / full, 1:1 (shared/autonomy.ts MODES). Nothing new is stored.
+// - The choices are the autonomy presets ask / planFirst / factory / full, 1:1 (shared/autonomy.ts MODES). Nothing new is stored.
 // - A choice that hands work to Claude only works while the chat's Claude Code permission mode is Auto
 //   (shared/autonomy.ts delegate). The app never switches that mode by itself: it asks once.
-export const ASK_CHOICES = ['ask', 'planFirst', 'full'] as const
+export const ASK_CHOICES = ['ask', 'planFirst', 'factory', 'full'] as const
 export type AskChoice = (typeof ASK_CHOICES)[number]
 
 export const ASK_DETAIL: Record<AskChoice, string> = {
   ask: 'Claude stops for every choice and every change.',
   planFirst: 'You approve the plan first. Then Claude writes code, fixes tests and commits on its own. It asks before pushing or opening a pull request.',
+  factory: 'For a factory job. Claude names, tests, splits, builds and commits inside the requirement you signed. Still waits for you: the requirement, behaviour, data and product choices, sensitive changes, pushing, and the result.',
   full: 'Claude plans, builds, pushes and opens the pull request without stopping.'
 }
 
 const isChoice = (mode: string): mode is AskChoice => (ASK_CHOICES as readonly string[]).includes(mode)
 // A preset's plain name; anything else (a mix made in Customize) is Custom.
 export const askLabel = (mode: string): string => (isChoice(mode) ? PLAIN.asks[mode] : PLAIN.asks.custom)
+// Just talk is on: the preset waits, so the chip says that instead of a choice that is not acting.
+export const TALKING = { chip: 'Just talking', note: 'Claude only talks for now: it changes no files and posts no questions.', off: 'Let it work' }
 export const chipLabel = (mode: string): string => `${PLAIN.asks.chip}: ${askLabel(mode)}`
 
 // ---- Auto mode --------------------------------------------------------------------------------------------------

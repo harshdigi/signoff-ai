@@ -9,6 +9,8 @@ import { EDITOR_OPTIONS, setEditorTheme, useEditorServices } from './editor-serv
 import { checkDisk, keepMine, openBuffer, reloadFromDisk, saveBuffer, useBufferState, type FileBuffer } from './file-buffers'
 import { serverSymbols, type ServerSymbol } from './lsp-monaco'
 import { symbolTrail } from './breadcrumbs'
+import { languageOf } from './languages'
+import { hideHelpBarForNow, useHelpBar } from './language-help'
 
 // A file opened from Search, the Files view or a code link, as an editor (SIGNOFF-59 step 4): scrolled to the line,
 // with that line marked. ⌘S saves it into the repo, and the edit shows in Changes like any other.
@@ -16,6 +18,8 @@ import { symbolTrail } from './breadcrumbs'
 // - A change on disk reloads a clean file; with unsaved edits a bar asks: Reload / Keep mine.
 // - ⌘-click or F12 goes to a definition, ⇧F12 lists references (go-to.ts): from a language server when one runs.
 // - Breadcrumbs: the path, and the symbol at the cursor when a language server gives symbols.
+// - A language server that is installed but not turned on yet is offered in one small bar (SIGNOFF-63): never a
+//   dialog by itself. Turn on opens the macOS dialog that allows the program; nothing in this page can allow it.
 const warnDisk = (e: unknown): void => console.warn('file view: could not check the file on disk', e)
 
 export default function FileView({ root, path, line, at, dark }: { root: string; path: string; line?: number; at?: number; dark: boolean }): React.JSX.Element {
@@ -29,6 +33,10 @@ export default function FileView({ root, path, line, at, dark }: { root: string;
   const nav = useGoTo()
   const theme = useEditorTheme(dark)
   const { dirty, conflict } = useBufferState(buf)
+  const help = useHelpBar(buf ? languageOf(path) : null)
+  const turnOnHelp = (language: string): void => {
+    window.api.languages.turnOn(language).then((r) => { if (r.asked && !r.allowed) hideHelpBarForNow(language) }, (e: unknown) => setErr(errText(e)))
+  }
   useEffect(() => {
     if (services !== 'ready') return
     let live = true
@@ -103,6 +111,14 @@ export default function FileView({ root, path, line, at, dark }: { root: string;
           <span>Changed on disk.</span>
           <button onClick={() => reloadFromDisk(buf)}>Reload</button>
           <button onClick={() => keepMine(buf)} title="Keep your edits; Save then writes over the file">Keep mine</button>
+        </div>
+      )}
+      {help && (
+        <div className="fv-help" role="status">
+          <span className="fv-help-text">{help.text}</span>
+          <button className="sm primary" onClick={() => turnOnHelp(help.language)}>Turn on</button>
+          <button className="sm" title="Hide this until the app is opened again" onClick={() => hideHelpBarForNow(help.language)}>Not now</button>
+          <button className="sm" title="Undo in Settings → General → Languages" onClick={() => void window.api.languages.setNever(help.language, true).catch((e: unknown) => setErr(errText(e)))}>{help.never}</button>
         </div>
       )}
       {err && <p className="err pad">{err}</p>}

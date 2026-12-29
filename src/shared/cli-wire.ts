@@ -1,5 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import type { Delivery } from './delivery'
+import type { GateFact, GateRun } from './gate'
 import type { ProofKind, Who } from './proof'
 
 // How the signoff command talks to the running app (SIGNOFF-61, finding H7): a unix socket in the app's data folder.
@@ -30,10 +32,25 @@ export type Request =
   | { op: 'answer'; id: string; text: string }
   // signoff addon list: one line per add-on. Only the app can tell which approvals are yours (it signs them).
   | { op: 'addons' }
+  // signoff deliver: the result report for a plan, worked out by the app (it holds the signing key and the spec runs).
+  // built: Claude's labelled points, as given.
+  | { op: 'delivery'; plan: string; session: string; built: string }
+  // The gate of a team member's piece (shared/gate.ts): only the app runs it and knows which runs are its own.
+  // run true (signoff done): run the repo's gate commands on the piece's commit. false (signoff pass): where it stands.
+  | { op: 'gate'; session: string; run: boolean }
+  // signoff job: which gate runs of a piece carry the app's seal (only the app holds the key).
+  | { op: 'gate-seals'; session: string }
 export type WhoReply = { who: Who | null }
 export type PermissionReply = { decision: Record<string, unknown> | null }
 export type AnswerReply = { answered: boolean }
 export type AddonsReply = { lines: string[] }
+// refused: why there is no report (no signed requirement), with what to run next.
+export type DeliveryReply = { version: number; delivery: Delivery } | { refused: string }
+// runs: the commands that ran for this request. reused: the commit was green already, so nothing ran again.
+// refused: why nothing ran (not committed, no folder), said to the session as it is.
+// sealed: the ids of that piece's gate runs the app sealed.
+export type GateSealsReply = { sealed: number[] }
+export type GateReply = { fact: GateFact; runs: GateRun[]; reused: boolean } | { refused: string }
 
 export function frame(kind: FrameKind, payload: Buffer | string): Buffer {
   const body = typeof payload === 'string' ? Buffer.from(payload, 'utf8') : payload

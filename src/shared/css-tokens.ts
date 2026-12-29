@@ -118,6 +118,9 @@ export const SURFACE_TEXT: readonly (readonly [selector: string, surfaces: reado
   ['.card .opt .opt-what', OPTION], ['.opt-why', OPTION], ['.opt-why b', OPTION], ['.card .opt .opt-key', OPTION],
   ['.card.settled .opt:not(.chosen) .opt-head, .card.settled .opt:not(.chosen) .opt-what', CARD], ['.opt.chosen .pill.answered', ['--ok-tint']],
   ['.code-sum', ['--well', '--raise']],
+  // A criterion's status word and a report's section titles: on a card's signed text, the Result page, the test plan.
+  ['.criterion-state.met', ['--sheet', '--page']], ['.criterion-state.not-met', ['--sheet', '--page']], ['.criterion-state.not-verified', ['--sheet', '--page']],
+  ['.md.report h2', ['--sheet', '--page']],
   // Lines an add-on adds to a card: the box sets its own fill and text (measured as a pair); this is its name line.
   ['.addon-card-from', ['--well']],
   // The status bar's tally.
@@ -134,8 +137,26 @@ export const SURFACE_TEXT: readonly (readonly [selector: string, surfaces: reado
   ['.composer textarea::placeholder', CARD], ['.composer-bar select', CARD], ['.composer-bar button:not(.primary)', CARD],
   // Just talk for now: a chip in the chat box's controls; off it reads as the other controls, on it is blue.
   ['.composer-bar button.just-talk.on, .composer-bar button.just-talk.on:hover:not(:disabled)', ['--accent-tint']],
-  ['button.ghost', ANYWHERE], ['button.danger', ANYWHERE]
+  ['button.ghost', ANYWHERE], ['button.danger', ANYWHERE],
+  // Visual blocks: the placeholder while a block arrives, and the line that stands in for a picture not shown.
+  ['.vb-skel-name', ANYWHERE], ['.md-img-note', ANYWHERE]
 ]
+
+// ---- visual blocks (SIGNOFF-61) --------------------------------------------------------------------------------------
+// Every rule of the blocks' own stylesheet that sets a text colour and no fill is measured, with no list to keep:
+// a block sits on a card-coloured sheet, so its text is measured there. The few parts on another surface are named.
+export const BLOCK_CSS = 'visuals.css'
+const BLOCK_SURFACES: Record<string, readonly string[]> = {
+  '.vb-ln i': ['--code-bg'] // line numbers beside the code
+}
+export function blockPairs(rules: CssRule[]): FillPair[] {
+  return rules.filter((r) => r.file === BLOCK_CSS && !r.media.some((m) => m.startsWith('@keyframes'))).flatMap((r) => {
+    const d = new Map(r.decls)
+    const text = d.get('color')
+    if (!text || d.has('background') || d.has('background-color')) return [] // with its own fill: fillPairs has it
+    return (BLOCK_SURFACES[r.selector] ?? ['--sheet']).map((surface) => ({ file: r.file, selector: r.selector, fill: `var(${surface})`, text }))
+  })
+}
 
 // The last value a rule with exactly this selector gives a property; undefined: no such rule sets it.
 // Rules inside a reduced-motion block are left out: they switch things off, they are not the rule's own look.

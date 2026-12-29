@@ -77,12 +77,20 @@ describe('add-on guide', () => {
     for (const c of [
       '## Where code add-ons run: a closed frame', 'There is no `window.api`', 'no network at all', 'must be plain data',
       'The user allows every code add-on in a macOS dialog before it runs the first time, also one with no permissions.',
-      'You cannot answer it, and nothing in this folder\n  or on the board can', 'unless they ticked "Trust changes"',
+      'You cannot answer it, and nothing in this folder or on the\n  board can', 'unless they ticked "Trust changes"',
       'The card shows text only, under your add-on\'s name', 'It needs cmd, ctrl or\n  alt', 'no `./relative` path, no\n  shell',
       'A data-only add-on has no `entry` and no permissions', 'board.read: be told session titles, the paths of files the user opens, and what decision cards say',
       'Session titles and file paths need the permission board.read', 'not from Signoff AI or Claude', '"contributes": {', 'It needs no approval and works with developer tools off.'
     ]) expect(guide, c).toContain(c)
     expect(guide).not.toMatch(/goes live as soon as you save|It runs in the app's window|approves it in the Add-ons view/)
+    // SIGNOFF-63: icons, the git grammars, file types and the usual language servers are in the app. The guide says
+    // so, and no longer tells Claude to build them as add-ons, or that the app asks by itself.
+    for (const c of [
+      '## Already in the app: do not build these as add-ons', 'Settings → Look → File icons', 'Settings → General → Languages →\n  File types',
+      'Do not write an add-on to run one of these.', 'TypeScript and JavaScript; Ruby; Python; Go; Rust;', '"Now built into Signoff AI"',
+      'The app never opens that dialog by itself.', 'Press Review on it in Settings → Advanced → Extensions & health.', 'only for a language the app does not already serve'
+    ]) expect(guide, c).toContain(c)
+    expect(guide).not.toMatch(/the app will ask them|when the app asks|useBuiltinTheme|"command": "typescript-language-server"/)
     // Core changes (step 6): only after a board decision, commits on mine only, build through the app, restart by the user.
     expect(guide).toContain('## Core changes (only when an add-on cannot do it)')
     expect(guide).toContain('signoff post --ticket ADDONS --id D<n> --level ask --question "Change the app itself: <what>?"')

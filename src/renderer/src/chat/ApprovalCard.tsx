@@ -1,12 +1,14 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import type { Approval } from '../board/types'
 import { errText } from '../ide/types'
 import { toolSummary } from './transcript'
-import { CodeDiff, CodePre, MdCode } from '../ide/CodeBlock'
+import { CodeDiff, CodePre } from '../ide/CodeBlock'
+import { MD_PARTS } from '../ide/md-parts'
+import { VisualScopeContext } from '../visuals/scope'
 import { languageForPath } from '../ide/languages'
 import { outsidePath } from './approval-scope'
 import { Flag, SignLine } from '../board/SignParts'
@@ -26,7 +28,7 @@ export default function ApprovalCard({ a, toTerminal, who, folder }: { a: Approv
   }
   if (a.tool_name === 'AskUserQuestion') return <QuestionCard a={a} questions={(input.questions as Question[]) ?? []} answer={answer} err={err} />
   if (a.outward) return <DraftCard a={a} input={input} answer={answer} err={err} />
-  if (a.tool_name === 'ExitPlanMode') return <PlanCard plan={String(input.plan ?? '')} answer={answer} err={err} />
+  if (a.tool_name === 'ExitPlanMode') return <PlanCard plan={String(input.plan ?? '')} session={a.session_id} answer={answer} err={err} />
   const edit = a.tool_name === 'Edit' && typeof input.old_string === 'string'
   const fileLanguage = typeof input.file_path === 'string' ? languageForPath(input.file_path) : null
   const outside = outsidePath(input, folder ?? null)
@@ -133,13 +135,15 @@ function DraftCard({ a, input, answer, err }: { a: Approval; input: Record<strin
 }
 
 // Plan mode: Claude's plan, approved before it starts changing things (Claude Code asks the same).
-function PlanCard({ plan, answer, err }: { plan: string; answer: (x: unknown) => void; err: string | null }): React.JSX.Element {
+// Visual blocks in the plan are drawn inside the plan's own area only; the flag, sign line and buttons stay the app's.
+function PlanCard({ plan, session, answer, err }: { plan: string; session: string | null; answer: (x: unknown) => void; err: string | null }): React.JSX.Element {
   const [note, setNote] = useState('')
+  const scope = useMemo(() => ({ session, source: plan, streaming: false, place: 'your plan' }), [session, plan])
   return (
     <div className="ccard warn plan">
       <Flag>Sign here</Flag>
       <div className="ccard-head"><b>Claude's plan</b> · approve it to let Claude start</div>
-      <div className="md plan-body"><Markdown remarkPlugins={[remarkGfm]} components={{ code: MdCode }}>{plan}</Markdown></div>
+      <VisualScopeContext.Provider value={scope}><div className="md plan-body"><Markdown remarkPlugins={[remarkGfm]} components={MD_PARTS}>{plan}</Markdown></div></VisualScopeContext.Provider>
       <SignLine stamp={null} />
       <div className="bar sign-acts">
         <button className="primary" onClick={() => answer({ allow: true, scope: 'once' })}>Approve plan</button>

@@ -33,12 +33,20 @@ describe('Settings sections', () => {
   it('places each setting where the plan says', () => {
     const where = (f: string): string | undefined => rowOf(f)?.section
     expect(['layout', 'showNeedNotices', 'speechLocale', 'speechAutoSend', 'keepSessionsOnQuit'].map(where)).toEqual(Array(5).fill('general'))
-    expect(where('look')).toBe('look')
+    expect(['look', 'fileIcons'].map(where)).toEqual(['look', 'look'])
+    // SIGNOFF-63: languages and file types are for everyone, in General (one row that opens the Languages page).
+    expect(['fileTypes', 'languageServersOff', 'languageServerChoice'].map((f) => rowOf(f)?.id)).toEqual(Array(3).fill('languages'))
+    expect(where('fileTypes')).toBe('general')
     expect(['profile', 'autonomy', 'defaultMode', 'discuss', 'preferences', 'defaultEngine', 'autoHandoff', 'handoffAt', 'idleSuspendMinutes', 'tidyDecisions', 'confirmBeforeSignOff'].map(where)).toEqual(Array(11).fill('claude'))
     expect(['askTicket', 'branching', 'branchTemplate'].map(where)).toEqual(Array(3).fill('tickets'))
     expect(['sensitiveRules', 'keepTranscriptCopies', 'removeDoneWorktrees'].map(where)).toEqual(Array(3).fill('safety'))
     expect(['pins', 'onOpen', 'nearbySkills', 'flowDocs', 'betaGodMode'].map(where)).toEqual(Array(5).fill('toolbox'))
     expect(['coreSource', 'coreBaseRef'].map(where)).toEqual(Array(2).fill('advanced'))
+  })
+  // SIGNOFF-62/D4: the switch for the status line that records Claude Code's own cost estimate and plan limits.
+  it('has "Cost and plan use" in Working with Claude, found by what it records', () => {
+    expect(rowOf('recordClaudeUsage')).toMatchObject({ id: 'costRecording', section: 'claude', title: 'Cost and plan use' })
+    expect([searchRows('cost', everyone), searchRows('plan use', everyone), searchRows('status line', everyone), searchRows('weekly limits', everyone)].map((rows) => rows.map((r) => r.id))).toEqual(Array(4).fill(['costRecording']))
   })
   it('hides Advanced and its rows unless developer mode is on', () => {
     expect(sectionsFor(everyone).map((s) => s.id)).toEqual(['general', 'look', 'claude', 'tickets', 'safety', 'toolbox'])
@@ -46,6 +54,8 @@ describe('Settings sections', () => {
     expect(rowsIn('advanced', everyone)).toEqual([])
     expect(rowsIn('advanced', dev).map((r) => r.id)).toEqual(['customize', 'extensions'])
     expect(rowsIn('general', everyone).map((r) => r.id)).toContain('health')
+    // Built-in language help and file icons are not developer tools.
+    expect([rowsIn('general', everyone).map((r) => r.id).includes('languages'), rowsIn('look', everyone).map((r) => r.id)]).toEqual([true, ['look', 'fileIcons']])
   })
   it('shows the developer switch to everyone, in General; it is not a stored setting', () => {
     expect(rowsIn('general', everyone).map((r) => r.id)).toContain('developerMode')
@@ -56,11 +66,13 @@ describe('Settings sections', () => {
     expect(searchRows('voice', everyone).map((r) => r.id)).toEqual(['voice', 'voiceCommands'])
     expect(searchRows('autonomy', everyone).map((r) => r.id)).toEqual(['asks'])
     expect(searchRows('TRUST folder', everyone).map((r) => r.id)).toEqual(['trusted'])
-    expect(searchRows('tickets branches', everyone).map((r) => r.id)).toEqual(['ticketAsk', 'branching'])
+    expect(searchRows('tickets branches', everyone).map((r) => r.id)).toEqual(['ticketAsk', 'branching', 'issueIntake'])
+    expect(searchRows('issue label', everyone).map((r) => r.id)).toEqual(['issueIntake'])
     expect(searchRows('add-ons', everyone).map((r) => r.id)).toEqual(['developerMode'])
     expect(searchRows('add-ons', dev).map((r) => r.id)).toEqual(['developerMode', 'extensions'])
     expect(searchRows('   ', dev)).toEqual([])
     expect(searchRows('no such thing', dev)).toEqual([])
+    expect([searchRows('language servers', everyone).map((r) => r.id), searchRows('file types', everyone).map((r) => r.id), searchRows('icons', everyone).map((r) => r.id)]).toEqual([['languages'], ['languages'], ['fileIcons']])
   })
   it('keeps internal names out of the titles everyone sees', () => {
     const seen = ROWS.filter((r) => r.section !== 'advanced').map((r) => r.title).join(' | ')

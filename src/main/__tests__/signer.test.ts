@@ -84,14 +84,13 @@ describe('who answered', () => {
     db.prepare("UPDATE reviews SET status = 'accepted', submitted_at = 't' WHERE id = ?").run(r1) // forged
     expect(who('review', r1)).toBe(null)
     const r2 = review()
-    setVerdict(db, r2, 'C1', 'accept')
-    setVerdict(db, r2, 'C2', 'reject', 'not this way')
-    db.transaction(() => { submitReview(db, r2, {}); signer.sign(db, 'review', r2, 'window') })()
+    setVerdict(db, r2, 'C2', 'question', 'why this way?')
+    db.transaction(() => { submitReview(db, r2, { version: 1 }); signer.sign(db, 'review', r2, 'window') })()
     expect(who('review', r2)).toBe('user')
-    // A rejected file flipped to accepted afterwards, or its diff swapped: no longer what was signed.
-    db.prepare("UPDATE review_changes SET verdict = 'accept' WHERE review_id = ? AND change_id = 'C2'").run(r2)
-    expect(who('review', r2)).toBe(null)
+    // A file's verdict flipped afterwards, or its diff swapped: no longer what was signed.
     db.prepare("UPDATE review_changes SET verdict = 'reject' WHERE review_id = ? AND change_id = 'C2'").run(r2)
+    expect(who('review', r2)).toBe(null)
+    db.prepare("UPDATE review_changes SET verdict = 'accept' WHERE review_id = ? AND change_id = 'C2'").run(r2)
     expect(who('review', r2)).toBe('user')
     db.prepare("UPDATE review_changes SET diff = '+rm -rf' WHERE review_id = ? AND change_id = 'C1'").run(r2)
     expect(who('review', r2)).toBe(null)
@@ -211,7 +210,7 @@ describe('the signing key', () => {
     const p = requestApproval(db, 's', 'Bash', { command: 'ls' }, undefined, () => false)
     answerApproval(db, p.id, { allow: true, scope: 'chat' })
     const r = review()
-    submitReview(db, r, { acceptRest: true })
+    submitReview(db, r, { version: 1 })
     const log: string[] = []
     // The store was at version 36 before this start; the key file does not exist yet.
     const { signer: s } = startSigner(db, join(dir, 'signing-key'), vault(), 36, (l) => log.push(l))

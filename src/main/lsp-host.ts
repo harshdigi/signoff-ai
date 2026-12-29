@@ -10,13 +10,16 @@ import { programLine } from './addon-manifest'
 import { approvedProgram, type AddonApproval } from './addon-approvals'
 import { insideRoot, readText } from './code-search'
 import { DEVELOPER_OFF } from './developer-mode'
+import { APP_SERVERS } from '../shared/language-servers'
 export { commandOnPath } from './program-path'
 
-// The language-server host (SIGNOFF-59 step 4): the one real use of an add-on's process.spawn permission.
-// - An add-on declares servers in addon.json (languageServers); main starts one on the first open of a matching file.
-// - One process per (add-on, server, repo root). It speaks LSP over stdin/stdout (vscode-jsonrpc).
+// The language-server host (SIGNOFF-59 step 4). Two owners of a server:
+// - the app itself (SIGNOFF-63, language-servers.ts): the servers it knows, for everyone; addonId is APP_SERVERS;
+// - an add-on, which declares servers in addon.json (languageServers): the one use of its process.spawn permission.
+// Either way main starts one on the first open of a matching file.
+// - One process per (owner, server, repo root). It speaks LSP over stdin/stdout (vscode-jsonrpc).
 // - Stopped after IDLE_MS without a message either way, and on quit. A server that exits on its own 3 times is not
-//   started again until its add-on changes (a new folder hash).
+//   started again until its add-on changes (a new folder hash), or for the app's own until the program file changes.
 // - Main does the handshake and answers the server's own requests; the window may send only the methods in shared/lsp.ts.
 // - What starts is the program you approved in the macOS dialog, by its absolute path (SIGNOFF-61, audit M8): the
 //   path, the arguments, the SHA-256 of the program file and the add-on's content hash must all be what you were
@@ -28,10 +31,12 @@ export const MAX_SPOTS = 200
 
 // program: what is started, as approved: an absolute path and its arguments.
 export type ApprovedStart = { path: string; args: string[] }
+// addonId: the add-on's id, or APP_SERVERS for the app's own. hash: the add-on's content hash, or the program file's.
 export type ServerRef = { addonId: string; hash: string; spec: LanguageServerSpec; program: ApprovedStart }
 export type SpawnServer = (program: ApprovedStart, root: string) => ChildProcessWithoutNullStreams
-// allowed: developer tools are on (developer-mode.ts); off, no server starts. Absent: always on.
-export type LspHostDeps = { onEvent: (e: LspEvent) => void; spawn?: SpawnServer; idleMs?: number; stopWaitMs?: number; allowed?: () => boolean }
+// allowed: whether this server may start now: an add-on's only while developer tools are on (developer-mode.ts); the
+// app's own always. Absent: every server may.
+export type LspHostDeps = { onEvent: (e: LspEvent) => void; spawn?: SpawnServer; idleMs?: number; stopWaitMs?: number; allowed?: (ref: ServerRef) => boolean }
 type Running = { key: string; ref: ServerRef; root: string; proc: ChildProcessWithoutNullStreams; conn: MessageConnection; ready: Promise<LspOpened>; idle: NodeJS.Timeout; stopping: boolean; stderr: string }
 
 // The server an add-on may run, by the host's own list: refused in safe mode, for an add-on that is not ready
@@ -67,7 +72,7 @@ export class LspHost {
 
   // Starts the server for this root if it is not running; resolves after the LSP handshake.
   open(ref: ServerRef, root: string): Promise<LspOpened> {
-    if (this.deps.allowed && !this.deps.allowed()) return Promise.reject(new Error(DEVELOPER_OFF))
+    if (this.deps.allowed && !this.deps.allowed(ref)) return Promise.reject(new Error(DEVELOPER_OFF))
     const key = LspHost.keyOf(ref, root)
     const have = this.servers.get(key)
     if (have && have.ref.hash === ref.hash && have.ref.program.path === ref.program.path && have.ref.program.args.join('\0') === ref.program.args.join('\0')) {
@@ -75,7 +80,7 @@ export class LspHost {
       return have.ready
     }
     if (have) void this.stop(key, 'its add-on changed')
-    if ((this.exits.get(`${key}#${ref.hash}`) ?? 0) >= MAX_EXITS) return Promise.reject(new Error(`${programLine(ref.spec)} stopped on its own ${MAX_EXITS} times; change or reload the add-on to try again`))
+    if ((this.exits.get(`${key}#${ref.hash}`) ?? 0) >= MAX_EXITS) return Promise.reject(new Error(`${programLine(ref.spec)} stopped on its own ${MAX_EXITS} times; ${ref.addonId === APP_SERVERS ? 'it is tried again after the app restarts' : 'change or reload the add-on to try again'}`))
     return this.start(key, ref, root).ready
   }
 
@@ -120,18 +125,29 @@ export class LspHost {
   }
 
   stopAll(reason: string): Promise<void> {
-    return Promise.all([...this.servers.keys()].map((k) => this.stop(k, reason))).then(() => undefined)
+    return this.stopThose(() => true, reason)
+  }
+
+  // Stops the servers `which` picks (a language switched off, a program that changed).
+  stopThose(which: (ref: ServerRef) => boolean, reason: string): Promise<void> {
+    return Promise.all([...this.servers.values()].filter((s) => which(s.ref)).map((s) => this.stop(s.key, reason))).then(() => undefined)
   }
 
   // On quit, when there is no time to wait: exit, and SIGTERM.
   killAll(): void {
-    for (const s of this.servers.values()) {
+    this.killThose(() => true)
+  }
+
+  // The same for the servers `which` picks (developer tools turned off: the add-ons' servers, not the app's own).
+  killThose(which: (ref: ServerRef) => boolean): void {
+    for (const s of [...this.servers.values()].filter((x) => which(x.ref))) {
       s.stopping = true
       clearTimeout(s.idle)
-      try { void s.conn.sendNotification('exit') } catch { /* gone already */ }
+      // The process is killed right after, so this message may find its pipe closed: there is nobody left to tell.
+      try { s.conn.sendNotification('exit').catch(() => {}) } catch { /* gone already */ }
       s.proc.kill('SIGTERM')
+      this.servers.delete(s.key)
     }
-    this.servers.clear()
   }
 
   private start(key: string, ref: ServerRef, root: string): Running {

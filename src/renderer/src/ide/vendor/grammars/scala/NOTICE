@@ -1,0 +1,6 @@
+These files come from scala/vscode-scala-syntax (Scala Syntax (official) 0.5.9), commit 672fa16c64e12b2cc8b98da011411463968de727:
+https://github.com/scala/vscode-scala-syntax/tree/672fa16c64e12b2cc8b98da011411463968de727
+Licence: MIT, see LICENSE (the repository's LICENSE.md).
+
+- Scala.tmLanguage.json: syntaxes/Scala.tmLanguage.json, unchanged
+- language-configuration.json: language-configuration.json, unchanged

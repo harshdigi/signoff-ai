@@ -1,12 +1,14 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { press } from './press'
 import { Fragment, memo, useEffect, useMemo, useRef, useState } from 'react'
 import { activityLine, forLater, forProduct, waitingOn, type BoardState } from '../board/types'
 import { base, errText, itemKey, type CatalogItem, type EditorTab, type Pin } from './types'
 import { SideHead } from './SideHead'
 import { Chev, Icon } from './icons'
 import { Menu } from './Menu'
-import { nestingOf, removedHere, sameRow, sessionsHere, statusChip, waitingBySession } from './session-list'
+import { matchesName, nestingOf, removedHere, sameRow, sessionsHere, statusChip, subtasksDone, ticketsWithoutSession, tidyable, TIDY_DAYS, waitingBySession } from './session-list'
+import { readFolded, readTicketsOpen, saveFolded, saveTicketsOpen } from './folded-sessions'
 import { StatusChip } from './StatusChip'
 import { EmptyState } from './EmptyState'
 import { tallyPick, type TallyKind } from './tally'
@@ -31,7 +33,7 @@ export function DecisionsSideView({ board, openSession, openAll }: { board: Boar
       <div className="side-group">Waiting on you</div>
       {waiting.length === 0 && <EmptyState art="signed" title="Nothing needs your sign-off" mark="sign-off" compact>Claude flags you here when it needs a choice.</EmptyState>}
       {waiting.map((s) => (
-        <div key={s.id} className="side-item needs-row" onClick={() => openSession(s.id)}>
+        <div key={s.id} className="side-item needs-row" {...press(() => openSession(s.id))}>
           <span className="name">{s.title || s.ticket || s.id.slice(0, 8)}</span><StatusChip chip={statusChip('waiting')} count={count(s.id)} />
         </div>
       ))}
@@ -39,7 +41,7 @@ export function DecisionsSideView({ board, openSession, openAll }: { board: Boar
         <>
           <div className="side-group">Waiting on product</div>
           {product.map((d) => (
-            <div key={d.id} className="side-item" onClick={openAll} title={d.product_note ?? ''}><span className="st pending">P</span><span className="name">{d.id}</span><span className="dir">{d.question}</span></div>
+            <div key={d.id} className="side-item" {...press(openAll)} title={d.product_note ?? ''}><span className="st pending">P</span><span className="name">{d.id}</span><span className="dir">{d.question}</span></div>
           ))}
         </>
       )}
@@ -47,7 +49,7 @@ export function DecisionsSideView({ board, openSession, openAll }: { board: Boar
         <>
           <div className="side-group">Later</div>
           {later.map((d) => (
-            <div key={d.id} className="side-item" onClick={openAll}><span className="st">L</span><span className="name">{d.id}</span><span className="dir">{d.question}</span></div>
+            <div key={d.id} className="side-item" {...press(openAll)}><span className="st">L</span><span className="name">{d.id}</span><span className="dir">{d.question}</span></div>
           ))}
         </>
       )}
@@ -81,13 +83,20 @@ export function SessionsView({ board, folder, current, pinned, openSession, newS
   // Always grouped: a session started by another (a team's members, a ticket's subtask sessions, a handoff) sits
   // under it, collapsible. There is no one-per-line view.
   // A tally pick narrows the same tree to the picked sessions and the ones they sit under; folds are opened for it.
-  const pick = filter ? tallyPick(here, waiting, filter) : null
+  // A typed name narrows it the same way, on its own or together with a tally pick.
+  const [query, setQuery] = useState('')
+  const typed = query.trim()
+  const pick = filter || typed ? tallyPick(here, waiting, filter, typed) : null
   // The one-per-line view is gone, and so is its remembered choice: the key an older build stored is cleared once.
   useEffect(() => {
     try { localStorage.removeItem('sessions-view') } catch { /* storage unavailable: nothing was stored to clear */ }
   }, [])
   const place = (cwd: string | null): string | null => (cwd && cwd !== folder ? worktreeLabel(cwd) : null) ?? subfolder(cwd, folder)
-  const [folded, setFolded] = useState<Set<string>>(new Set())
+  const [folded, setFoldedState] = useState<Set<string>>(() => readFolded(localStorage))
+  const setFolded = (f: Set<string>): void => {
+    setFoldedState(f)
+    saveFolded(localStorage, f, new Set(board.sessions.map((s) => s.id)))
+  }
   const byId = new Map(here.map((s) => [s.id, s]))
   const { roots, kids, under, parentsFor } = nestingOf(here)
   const nameOf = (x: (typeof here)[number]): string => x.title || x.ticket || x.id.slice(0, 8)
@@ -114,6 +123,20 @@ export function SessionsView({ board, folder, current, pinned, openSession, newS
   const tickets = board.tickets.filter((t) => t.folder === folder && !t.closed_at)
   const closed = board.tickets.filter((t) => t.folder === folder && t.closed_at)
   const plans = new Map(tickets.filter((t) => t.plan_session).map((t) => [t.plan_session!, { key: t.key, done: t.subtasks.filter((x) => x.status === 'done').length, total: t.subtasks.length }]))
+  // The other open tickets: one line under the sessions however many there are; the name filter opens it on its matches.
+  const [ticketsOpen, setTicketsOpen] = useState(() => readTicketsOpen(localStorage))
+  const loose = ticketsWithoutSession(tickets, new Set(byId.keys()))
+  const looseShown = typed ? loose.filter((t) => matchesName({ title: t.title, ticket: t.key }, typed)) : loose
+  const toggleTickets = (): void => { setTicketsOpen(!ticketsOpen); saveTicketsOpen(localStorage, !ticketsOpen) }
+  // Removed: the newest few first; the name filter narrows them too.
+  const [allRemoved, setAllRemoved] = useState(false)
+  const removedShown = typed ? removed.filter((s) => matchesName(s, typed)) : removed
+  const closedShown = typed ? closed.filter((t) => matchesName({ title: t.title, ticket: t.key }, typed)) : closed
+  const removedCount = removedShown.length + closedShown.length
+  // Tidy up: old idle sessions, moved to removed in one go. Their folders and branches stay; Restore brings one back.
+  const [openedAt] = useState(() => Date.now())
+  const old = tidyable(here, waiting, new Set([current, pinned, ...plans.keys()].filter((id): id is string => !!id)), openedAt)
+  const tidy = async (): Promise<void> => { for (const s of old) await window.api.sessions.remove(s.id) }
   // Its worktree can be added again from its parent's folder (main checks that folder is a git repo).
   const restorable = (s: (typeof here)[number]): boolean => {
     const parent = s.folderMissing ? board.sessions.find((x) => x.id === s.parent_id) : undefined
@@ -123,7 +146,9 @@ export function SessionsView({ board, folder, current, pinned, openSession, newS
   const addChild = (parent: string): void => {
     setMoveErr(null)
     window.api.chat.createChild(parent).then((id) => {
-      setFolded((f) => { const n = new Set(f); n.delete(parent); return n })
+      const open = new Set(folded)
+      open.delete(parent)
+      setFolded(open)
       openSession(id)
     }, (e: unknown) => setMoveErr(errText(e)))
   }
@@ -142,7 +167,7 @@ export function SessionsView({ board, folder, current, pinned, openSession, newS
   const tree = (s: (typeof here)[number], depth: number): React.JSX.Element => {
     const children = pick ? kids(s.id).filter((c) => pick.ids.has(c.id)) : kids(s.id)
     const shut = !pick && folded.has(s.id)
-    const fold = (): void => setFolded((f) => { const n = new Set(f); if (n.has(s.id)) n.delete(s.id); else n.add(s.id); return n })
+    const fold = (): void => { const n = new Set(folded); if (n.has(s.id)) n.delete(s.id); else n.add(s.id); setFolded(n) }
     return (
       <Fragment key={s.id}>
         <div className={'sess-tree' + (over === s.id ? ' drop-ok' : '') + (dragging === s.id ? ' dragging' : '')} style={{ paddingLeft: depth * 14 }}
@@ -167,13 +192,11 @@ export function SessionsView({ board, folder, current, pinned, openSession, newS
     <div className="side-body">
       {/* One action here, with its word: History. New session is the big button above the list (App.tsx). */}
       <SideHead title="SESSIONS" actions={[{ icon: 'clock', text: 'History', title: 'History: resume an earlier conversation in this folder', onClick: resume }]} />
-      {/* A ticket from Start ticket whose plan session is not in the list (removed, or another folder's): still reachable. */}
-      {tickets.filter((t) => !t.plan_session || !byId.has(t.plan_session)).map((t) => (
-        <div key={t.key} className="side-item" onClick={() => openTab({ kind: 'ticket', id: t.key })}>
-          <span className="pill key-pill">{t.key}</span><span className="name">{t.title ?? 'Ticket'}</span>
-          <span className="dir">{t.subtasks.filter((x) => x.status === 'done').length}/{t.subtasks.length}</span>
-        </div>
-      ))}
+      {(here.length + loose.length > FILTER_FROM || query) && (
+        <input className="sess-find" value={query} placeholder="Filter by name, ticket or branch" aria-label="Filter sessions" onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Escape' && query) { e.preventDefault(); setQuery('') } }} />
+      )}
+      {typed && pick?.picked === 0 && looseShown.length === 0 && <p className="empty">Nothing here matches &quot;{typed}&quot;{filter ? ' with this status' : ''}.</p>}
       {moveErr && <div className="err">{moveErr}</div>}
       {dragging && byId.get(dragging)?.parent_id && <div className={'drop-top' + (over === 'top' ? ' drop-ok' : '')} {...dropProps(null)}>Drop here to move to the top level</div>}
       {filter && (
@@ -184,27 +207,52 @@ export function SessionsView({ board, folder, current, pinned, openSession, newS
       )}
       {here.length === 0 && tickets.length === 0 && <EmptyState art="start" title="No sessions yet" mark="yet" compact>Press New session above to start one. Claude works, you sign off the choices.</EmptyState>}
       {(pick ? roots.filter((s) => pick.ids.has(s.id)) : roots).map((s) => tree(s, 0))}
-      {removed.length + closed.length > 0 && (
-        <>
-          <button className="link removed-toggle" onClick={() => setShowRemoved(!showRemoved)}>{showRemoved ? 'Hide removed' : `Show removed (${removed.length + closed.length})`}</button>
-          {showRemoved && closed.map((t) => (
+      {/* The quiet end of the list: what is old, without a session, or removed. One line each, however much is in it. */}
+      {(looseShown.length > 0 || removedCount > 0 || (!pick && old.length > 0)) && (
+        <div className="sess-foot">
+          {!pick && old.length > 0 && (
+            <div className="sess-tidy" title={old.map(nameOf).join('\n')}>
+              <span className="meta">{old.length} idle for over {TIDY_DAYS} days</span>
+              <ConfirmAct label="Tidy up" title="Moves them to Removed, below. Folders and branches stay, and Restore brings one back" ask={`Move ${old.length} to removed?`} yes="Move" no="Keep" className="row-act" run={tidy} />
+            </div>
+          )}
+          {looseShown.length > 0 && <FootFold label="Tickets without a session" count={looseShown.length} open={ticketsOpen || !!typed} locked={!!typed} title="Open tickets whose planning session is not in this list" toggle={toggleTickets} />}
+          {(ticketsOpen || typed) && looseShown.map((t) => (
+            <div key={t.key} className="side-item" title={t.title ?? t.key} {...press(() => openTab({ kind: 'ticket', id: t.key }))}>
+              <span className="pill key-pill">{t.key}</span><span className="name">{t.title}</span>
+              <span className="dir">{subtasksDone(t.subtasks)}</span>
+            </div>
+          ))}
+          {removedCount > 0 && <FootFold label="Removed" count={removedCount} open={showRemoved} title="Removed sessions and closed tickets: bring one back, or delete it for good" toggle={() => { setShowRemoved(!showRemoved); setAllRemoved(false) }} />}
+          {showRemoved && closedShown.map((t) => (
             <div key={t.key} className="side-item removed">
               <span className="pill key-pill">{t.key}</span><span className="name">{t.title ?? 'Closed ticket'}</span>
               <button className="row-act" onClick={() => void window.api.tickets.reopen(t.key)}>Reopen</button>
             </div>
           ))}
-          {showRemoved && removed.length > 1 && <ConfirmAct label={`Delete all ${removed.length} removed`} title={DELETE_FOR_GOOD} ask="Delete them all for good?" yes="Delete" no="Keep" className="row-act" labelClass="danger-text" run={() => window.api.sessions.delete(removed.map((s) => s.id))} />}
-          {showRemoved && removed.map((s) => (
+          {showRemoved && (allRemoved ? removedShown : removedShown.slice(0, REMOVED_FIRST)).map((s) => (
             <div key={s.id} className="side-item removed">
-              <span className="name">{s.title || s.ticket || s.id.slice(0, 8)}</span>
+              <span className="name" title={nameOf(s)}>{nameOf(s)}</span>
               <button className="row-act" onClick={() => void window.api.sessions.restore(s.id)}>Restore</button>
               <ConfirmAct label="Delete" title={DELETE_FOR_GOOD} ask="For good?" yes="Delete" no="Keep" className="row-act" labelClass="danger-text" run={() => window.api.sessions.delete([s.id])} />
             </div>
           ))}
-        </>
+          {showRemoved && (
+            <div className="foot-acts">
+              {!allRemoved && removedShown.length > REMOVED_FIRST && <button className="row-act" onClick={() => setAllRemoved(true)}>Show all {removedShown.length}</button>}
+              {/* Not while a name is typed: it deletes every removed session, not only the ones shown. */}
+              {!typed && removed.length > 1 && <ConfirmAct label={`Delete all ${removed.length}`} title={DELETE_FOR_GOOD} ask={`Delete all ${removed.length} for good?`} yes="Delete" no="Keep" className="row-act" labelClass="danger-text" run={() => window.api.sessions.delete(removed.map((s) => s.id))} />}
+            </div>
+          )}
+        </div>
       )}
     </div>
   )
+}
+
+// One folded line at the end of the Sessions list. locked: opened by the name filter, so it cannot be folded now.
+function FootFold({ label, count, open, locked = false, title, toggle }: { label: string; count: number; open: boolean; locked?: boolean; title: string; toggle: () => void }): React.JSX.Element {
+  return <button className="foot-fold" aria-expanded={open} disabled={locked} title={title} onClick={toggle}><Chev open={open} /><span className="grow">{label}</span><span className="n">{count}</span></button>
 }
 
 // Delete permanently (SIGNOFF-28/D3): asks once inline (ConfirmAct). The session, its chat and the decisions and
@@ -242,6 +290,10 @@ function useWaitClock(waiting: boolean): number {
   return now
 }
 
+// The name filter shows once the list is longer than this.
+const FILTER_FROM = 5
+// Removed sessions shown before Show all.
+const REMOVED_FIRST = 10
 // What the filter line shows for each tally pick: the same chip its sessions carry.
 const FILTER_CHIP = { 'needs-you': statusChip('waiting'), working: statusChip('working'), done: statusChip('done'), stuck: statusChip('stuck') } as const
 // What a row can do, by session id.
@@ -313,7 +365,7 @@ export const SessionRow = memo(function SessionRow({ s, label, where, restorable
     </div>
   )
   return (
-    <div className={'side-item session-row' + (active ? ' on' : '')} onClick={() => actions.open(s.id)} title={s.description || ''} data-tour={active ? 'active-session' : undefined}>
+    <div className={'side-item session-row' + (active ? ' on' : '')} {...press(() => actions.open(s.id))} title={s.description || ''} data-tour={active ? 'active-session' : undefined}>
       {/* Two quiet lines: the name, then one grey line with the issue key, where it runs and its team role. */}
       <span className="sess-text">
         <span className="name">{label}</span>
@@ -390,7 +442,7 @@ export function SkillsView({ catalog, run, pins, togglePin, created }: {
         <div key={title}>
           <div className="side-group">{title} ({items.length})</div>
           {items.map((c) => (
-            <div key={c.kind + c.name} className="side-item skill" onClick={() => run(c)} title={c.description}>
+            <div key={c.kind + c.name} className="side-item skill" {...press(() => run(c))} title={c.description}>
               <span className="name">{c.name}</span><span className="dir">{c.source}</span>
               <button className={'pin' + (pins.some((p) => p.key === itemKey(c)) ? ' on' : '')} onClick={(e) => { e.stopPropagation(); togglePin(c) }} title="Pin to the top bar">{pins.some((p) => p.key === itemKey(c)) ? 'Pinned' : 'Pin'}</button>
               <div className="desc">{c.description}</div>

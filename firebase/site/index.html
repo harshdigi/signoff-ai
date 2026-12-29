@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="origin">
+<title>Sign in to Signoff AI</title>
+<link rel="stylesheet" href="style.css">
+<script type="module" src="page.js"></script>
+</head>
+<body>
+<main>
+  <h1>Sign in to <span>Signoff AI</span></h1>
+  <p id="say" role="status">Loading…</p>
+  <div id="providers"></div>
+  <form id="password" hidden>
+    <label>Email <input name="email" type="email" autocomplete="username" required></label>
+    <label>Password <input name="password" type="password" autocomplete="current-password" minlength="6" required></label>
+    <div class="bar"><button class="primary" name="do" value="in">Sign in</button><button name="do" value="new">Create account</button></div>
+    <button type="button" class="link" id="forgot">Forgot password?</button>
+  </form>
+  <div id="confirm" hidden>
+    <button class="primary" id="confirmed">I clicked the link</button><button id="again">Send it again</button>
+  </div>
+  <p id="problem" role="alert"></p>
+</main>
+</body>
+</html>

@@ -1,5 +1,9 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { Children, isValidElement } from 'react'
+import { isVisualKind } from '../../../shared/visual-kinds'
+import { AsciiOffer } from '../visuals/MdUpgrades'
+import { VisualBlock } from '../visuals/VisualBlock'
 import { fenceLanguage, fencedLanguage } from './languages'
 import { useColoredLines } from './use-colored-lines'
 
@@ -41,8 +45,24 @@ export function CodeBlock({ code, fence }: { code: string; fence: string }): Rea
   return html ? <code className="hl">{lines.map((l, i) => <span key={i}><CodeLine html={html[i]} text={l} />{i < lines.length - 1 ? '\n' : ''}</span>)}</code> : <code>{code}</code>
 }
 
-// react-markdown's code renderer: fenced blocks with a language are coloured; inline code and the rest unchanged.
-export function MdCode({ className, children }: { className?: string; children?: React.ReactNode }): React.JSX.Element {
+// react-markdown's code renderer: a visual block is drawn (visuals/VisualBlock), other fenced blocks with a language
+// are coloured; inline code and the rest unchanged. node: where the block sits in the Markdown, from the parser.
+type MdNode = { position?: { start: { offset?: number }; end: { offset?: number } } }
+export function MdCode({ className, children, node }: { className?: string; children?: React.ReactNode; node?: MdNode }): React.JSX.Element {
   const fence = fencedLanguage(className)
-  return fence ? <CodeBlock code={String(children).replace(/\n$/, '')} fence={fence} /> : <code className={className}>{children}</code>
+  const code = String(children).replace(/\n$/, '')
+  if (isVisualKind(fence)) {
+    const [from, to] = [node?.position?.start.offset, node?.position?.end.offset]
+    return <VisualBlock kind={fence} source={code} span={from !== undefined && to !== undefined ? [from, to] : null} />
+  }
+  return fence ? <CodeBlock code={code} fence={fence} /> : <code className={className}>{children}</code>
+}
+
+// react-markdown wraps a fenced block in <pre>: a visual block is not code, so it gets none.
+export function MdPre({ children }: { children?: React.ReactNode }): React.JSX.Element {
+  const only = Children.toArray(children)[0]
+  const fence = isValidElement<{ className?: string }>(only) ? fencedLanguage(only.props.className) : null
+  if (isVisualKind(fence)) return <>{children}</>
+  // An ASCII box drawing keeps its text; the app only offers to have it redrawn (visuals/MdUpgrades.tsx).
+  return <><pre>{children}</pre>{isValidElement<{ className?: string; children?: React.ReactNode }>(only) && <AsciiOffer code={only.props.children} className={only.props.className} />}</>
 }

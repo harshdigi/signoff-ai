@@ -7,14 +7,16 @@ import { ago } from '../board/types'
 import { SideHead } from '../ide/SideHead'
 import { errText } from '../ide/types'
 import { ConfirmAct } from '../components/ConfirmAct'
+import { waitingLine } from './waiting'
 
 // Add-ons (left bar): your add-ons, their state and permissions, and what the host did with them.
 // - the switch turns one on or off; Undo goes back to its previous snapshot; Review opens the macOS dialog that
-//   allows a code add-on (nothing in this page can allow one);
+//   allows a code add-on (nothing in this page can allow one, and the app never opens that dialog by itself);
+// - an add-on whose work is now in the app itself is listed as built in, with Remove;
 // - Activity: loads, switch-offs, rollbacks, undos and approvals, newest first.
 // - Your build: your private copy of the app (build progress, a failed build, Restart to use your build).
 // - What changed: add-on versions that went live and what happened to your build, newest first.
-const STATUS: Record<AddonInfo['status'], string> = { ready: 'on', disabled: 'off', invalid: 'not loaded', 'needs-approval': 'waits for you' }
+const STATUS: Record<AddonInfo['status'], string> = { ready: 'on', disabled: 'off', invalid: 'not loaded', 'needs-approval': 'waits for your OK', 'built-in': 'not loaded' }
 
 export default function AddonsView({ state, core, reload, customize }: { state: AddonsState | null; core: CoreView | null; reload: () => void; customize: () => void }): React.JSX.Element {
   const [err, setErr] = useState<string | null>(null)
@@ -47,22 +49,24 @@ export default function AddonsView({ state, core, reload, customize }: { state: 
               <button className="row-act" onClick={() => void window.api.addons.restart(false)}>Restart normally</button>
             </div>
           )}
+          {waitingLine(state) && <div className="bg-hint addons-waiting" role="status"><b>{waitingLine(state)}.</b> Each stays off until you press Review on it.</div>}
           {!state.addons.length && <div className="bg-hint">No add-ons yet. They live in {state.dir}.</div>}
           {state.addons.map((a) => (
             <div key={a.id} className="bg-group">
               <div className="side-item bg-row plain" title={a.manifest?.description || a.id}>
                 <span className="name">{a.manifest?.name ?? a.id}</span>
                 <span className="dir">{a.manifest ? `v${a.manifest.version} · ` : ''}{STATUS[a.status]}</span>
-                {a.manifest && a.status !== 'needs-approval' && (
+                {a.manifest && a.status !== 'needs-approval' && a.status !== 'built-in' && (
                   <label className="inline" title={a.status === 'ready' ? 'Switch off' : 'Switch on'}>
                     <input type="checkbox" checked={a.status === 'ready'} disabled={busy === a.id} onChange={(e) => act(a.id, window.api.addons.setEnabled(a.id, e.target.checked))} />
                   </label>
                 )}
-                {(a.status === 'needs-approval' || !!a.addsPrograms?.length) && <button className="row-act" disabled={busy === a.id} title="Opens a macOS dialog that shows what it asks for" onClick={() => act(a.id, window.api.addons.review(a.id, false))}>Review…</button>}
-                {a.canUndo && <button className="row-act" disabled={busy === a.id} title="Go back to the previous snapshot" onClick={() => act(a.id, window.api.addons.undo(a.id))}>Undo</button>}
+                {(a.status === 'needs-approval' || !!a.addsPrograms?.length) && <button className="row-act" disabled={busy === a.id} title="Opens a macOS dialog that shows what it asks for" onClick={() => act(a.id, window.api.addons.review(a.id))}>Review…</button>}
+                {a.status === 'built-in' && <ConfirmAct label="Remove" title="Deletes this add-on's folder from your add-ons folder. Nothing else is touched." ask="Remove it?" yes="Remove" no="Keep" className="row-act" disabled={busy === a.id} run={() => act(a.id, window.api.addons.removeBuiltIn(a.id))} />}
+                {a.canUndo && a.status !== 'built-in' && <button className="row-act" disabled={busy === a.id} title="Go back to the previous snapshot" onClick={() => act(a.id, window.api.addons.undo(a.id))}>Undo</button>}
               </div>
               {a.reason && <div className="bg-hint">{a.reason}</div>}
-              {a.manifest && <div className="bg-hint">{a.dataOnly ? 'Data only: no code runs' : `Permissions: ${a.manifest.permissions.length ? a.manifest.permissions.join(', ') : 'none'}`}{a.trustChanges ? ' · its changes load without asking' : ''}{a.crashes ? ` · ${a.crashes} crash${a.crashes > 1 ? 'es' : ''}` : ''}</div>}
+              {a.manifest && a.status !== 'built-in' && <div className="bg-hint">{a.dataOnly ? 'Data only: no code runs' : `Permissions: ${a.manifest.permissions.length ? a.manifest.permissions.join(', ') : 'none'}`}{a.trustChanges ? ' · its changes load without asking' : ''}{a.crashes ? ` · ${a.crashes} crash${a.crashes > 1 ? 'es' : ''}` : ''}</div>}
               {a.lastError && <div className="bg-hint err">Last error: {a.lastError}</div>}
             </div>
           ))}

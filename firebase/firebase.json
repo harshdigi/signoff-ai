@@ -1,0 +1,9 @@
+{
+  "firestore": { "rules": "firestore.rules" },
+  "hosting": {
+    "public": "site",
+    "headers": [{ "source": "**", "headers": [
+      { "key": "X-Frame-Options", "value": "DENY" }, { "key": "Referrer-Policy", "value": "origin" }, { "key": "Cache-Control", "value": "no-cache" }
+    ] }]
+  }
+}

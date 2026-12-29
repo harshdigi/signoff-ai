@@ -73,10 +73,12 @@ function loadFont(f: IconFont): void {
 
 function fontsFor(view: IconView): void {
   if (view.kind !== 'glyph') return
-  for (const t of addonRegistry.list('iconThemes')) for (const f of t.theme.fonts) if (f.family === view.font) loadFont(f)
+  const themes = [...addonRegistry.list('iconThemes').map((t) => t.theme), ...(addonRegistry.appIconTheme() ? [addonRegistry.appIconTheme()!] : [])]
+  for (const t of themes) for (const f of t.fonts) if (f.family === view.font) loadFont(f)
 }
 
-// A file's icon from add-ons (their own icons, then an icon theme); `fallback` (the look each list had before) when none has one.
+// A file's icon: an add-on's own, then an add-on's icon theme, then the app's built-in Seti theme; `fallback` (each
+// list's plain mark) when none has one.
 export function FileIcon({ path, folder, fallback = null }: { path: string; folder?: boolean; fallback?: ReactNode }): React.JSX.Element | null {
   useAddonContributions()
   const view = fileIconView(addonRegistry, path, !!folder, { dark: matchMedia('(prefers-color-scheme: dark)').matches, languageOf })

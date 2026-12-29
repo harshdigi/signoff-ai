@@ -1,0 +1,6 @@
+These files come from ziglang/vscode-zig (Zig Language 0.6.11), commit 9c7bb7631f3af99331475b633aaf5b70345c6713:
+https://github.com/ziglang/vscode-zig/tree/9c7bb7631f3af99331475b633aaf5b70345c6713
+Licence: MIT, see LICENSE (the repository's LICENSE).
+
+- zig.tmLanguage.json: syntaxes/zig.tmLanguage.json, unchanged
+- language-configuration.json: language-configuration.json, unchanged

@@ -33,8 +33,10 @@ export type WatchEvents = {
 export const THREAD_EVERY_MS = 15 * 60_000
 
 // gh, optionally in a folder (then `gh pr view` with no number means that folder's current branch).
-export const ghIn = (cwd: string | undefined, args: string[]): Promise<string> => shellPathKnown().then(() => new Promise((resolve, reject) => {
-  execFile('gh', args, { cwd, timeout: 60_000, maxBuffer: 10 * 1024 * 1024 }, (err, out, errOut) => (err ? reject(new Error(`gh ${args.slice(0, 3).join(' ')}: ${(errOut || err.message).trim()}`)) : resolve(out)))
+// Stopped after timeoutMs with no answer; the error then says so instead of a bare "Command failed".
+export const GH_TIMEOUT_MS = 60_000
+export const ghIn = (cwd: string | undefined, args: string[], timeoutMs = GH_TIMEOUT_MS): Promise<string> => shellPathKnown().then(() => new Promise((resolve, reject) => {
+  execFile('gh', args, { cwd, timeout: timeoutMs, maxBuffer: 10 * 1024 * 1024 }, (err, out, errOut) => (err ? reject(new Error(`gh ${args.slice(0, 3).join(' ')}: ${(errOut || (err.killed ? `no answer in ${Math.round(timeoutMs / 1000)} s` : err.message)).trim()}`)) : resolve(out)))
 }))
 export const gh: Gh = (args) => ghIn(undefined, args)
 

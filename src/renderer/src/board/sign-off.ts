@@ -47,6 +47,27 @@ export function optionKey(k: { key: string; meta: boolean }, at: number, names: 
   return { select: names[at] }
 }
 
+// ---- approval cards ---------------------------------------------------------------------------------------------
+// The two answers of an approval card (action 'consent'), as its buttons say and send them.
+// - A requirement (kind 'requirement'): Approve, or Change with what should change.
+// - A result (kind 'result'): Accept, or Send back with what is missing.
+// - A repo's gate (kind 'gate-setup'): Approve, or Change with what should change.
+// - Any other approval: Approve or Decline, with no comment.
+// - A review disagreement (kind 'findings', SIGNOFF-62) is no approval: it has three options. Only its label is used.
+// label: the word the card carries so it is not taken for an ordinary approval; comment: what the box asks for.
+export type ConsentWords = { yes: string; no: string; label: string | null; comment: string | null }
+export const consentWords = (kind: string | null): ConsentWords =>
+  kind === 'requirement' ? { yes: 'Approve', no: 'Change', label: 'Requirement', comment: 'What should change? Claude posts a new version for you to approve.' }
+  : kind === 'result' ? { yes: 'Accept', no: 'Send back', label: 'Result', comment: 'What is missing or wrong? Claude continues from this.' }
+  : kind === 'gate-setup' ? { yes: 'Approve', no: 'Change', label: 'Gate', comment: 'What should change? Claude proposes the gate again for you to approve.' }
+  : kind === 'findings' ? { yes: 'Approve', no: 'Decline', label: 'Review findings', comment: null }
+  : { yes: 'Approve', no: 'Decline', label: null, comment: null }
+// An option that needs your words before it answers: "Neither" on a review disagreement opens the comment box, and
+// what you write there is the answer (your own ruling).
+export const asksComment = (kind: string | null, option: string): boolean => kind === 'findings' && /^neither$/i.test(option.trim())
+// The answer a comment sends: the word first, so it is never read as the other answer ("Send back: accept after ...").
+export const withComment = (word: string, text: string): string => `${word}: ${text.trim()}`
+
 // ---- context lines ----------------------------------------------------------------------------------------------
 // "[verified app/models/gift_card.rb:48] top_up! raises" and "[inferred] Support re-issues by hand" carry a tag.
 // A bare "[verified]" names no check, so it is not a tag.
@@ -74,7 +95,9 @@ export type Stamp = { kind: StampKind; word: string; who: string; at: string | n
 // Answers that turn a card down (Cards.tsx sends these exact words).
 export const DECLINE_ANSWERS: readonly string[] = ['Decline', 'Not now']
 
-type Settled = { status: string; level: string; answer: string | null; answered_at: string | null; answered_by: string | null }
+type Settled = { status: string; level: string; answer: string | null; answered_at: string | null; answered_by: string | null; kind?: string | null }
+// What a turned-down card is stamped: a requirement you want changed, a result you sent back, anything else declined.
+const TURNED_DOWN: Record<string, string> = { requirement: 'Changes asked', result: 'Sent back', 'gate-setup': 'Changes asked' }
 // Claude's own answer, never drawn as your signature (shared/proof.ts recordedByClaude): settled at posting (inform,
 // auto, or an item this session's autonomy hands over: "claude (...)"), or noted from the chat by the session ("chat").
 const byClaude = (d: Settled): boolean => d.level !== 'ask' || d.answered_by === 'chat' || /^claude \(/.test(d.answered_by ?? '')
@@ -82,8 +105,9 @@ const byClaude = (d: Settled): boolean => d.level !== 'ask' || d.answered_by ===
 export function decisionStamp(d: Settled): Stamp | null {
   if (d.status !== 'answered' && d.status !== 'applied') return null
   if (byClaude(d)) return { kind: 'claude', word: d.answered_by === 'chat' ? 'Settled in the chat' : 'Claude decided', who: 'Claude', at: d.answered_at }
-  const declined = !!d.answer && DECLINE_ANSWERS.includes(d.answer)
-  return { kind: declined ? 'declined' : 'signed', word: declined ? 'Declined' : 'Signed off', who: 'You', at: d.answered_at }
+  const no = consentWords(d.kind ?? null).no
+  const declined = !!d.answer && (DECLINE_ANSWERS.includes(d.answer) || (!!TURNED_DOWN[d.kind ?? ''] && (d.answer === no || d.answer.startsWith(`${no}:`))))
+  return { kind: declined ? 'declined' : 'signed', word: declined ? TURNED_DOWN[d.kind ?? ''] ?? 'Declined' : 'Signed off', who: 'You', at: d.answered_at }
 }
 // null: open, or replaced by a newer proposal.
 // A review Claude accepted itself (impl.reviews, autonomy.ts acceptByClaude) says so in its note: Claude's stamp.

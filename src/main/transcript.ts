@@ -5,6 +5,7 @@ import { homedir } from 'os'
 import { join } from 'path'
 import { BoundedMap } from '../shared/bounded-map'
 import { writtenDirs } from './shell-writes'
+import { newTally, tallyLine, tallyReply, type CostTally } from '../shared/session-cost'
 
 // Reads Claude Code's saved conversation (the session's transcript JSONL) for the chat panel.
 // - The format is Claude Code's own and not formally documented: everything that depends on it is in this file.
@@ -326,3 +327,23 @@ export const editedFiles = (path: string): string[] => [...factsOf(path).edited]
 export const sessionSince = (path: string): string | null => factsOf(path).since
 export const shellDirs = (path: string, home = homedir()): string[] =>
   [...factsOf(path).dirs].map((p) => (p.startsWith('~/') ? join(home, p.slice(2)) : p))
+
+// What time and cost need from a transcript (shared/session-cost.ts), kept per file and read on like the facts above.
+// - Turn ends and replies are counted as the chat lines they are.
+// - A helper agent's lines (isSidechain) are not chat lines, but their tokens were spent too: their usage is counted.
+export const KEEP_COST_TALLIES = 50
+type KeptTally = { offset: number; lines: number; tally: CostTally }
+const tallies = new BoundedMap<string, KeptTally>(KEEP_COST_TALLIES)
+export async function loadCostTally(path: string, stepBytes = READ_STEP_BYTES): Promise<CostTally> {
+  let k = tallies.get(path)
+  const size = existsSync(path) ? statSync(path).size : 0
+  if (!k || size < k.offset) k = { offset: 0, lines: 0, tally: newTally() } // new, or replaced: read from the start
+  tallies.set(path, k)
+  const kept = k
+  await readOnInTurns(path, kept, (lines) => {
+    for (const l of toChatLines(lines, kept.lines)) if ('at' in l) tallyLine(kept.tally, l)
+    for (const e of lines) if (e.isSidechain && e.type === 'assistant') tallyReply(kept.tally, e.message)
+    kept.lines += lines.length
+  }, stepBytes)
+  return kept.tally
+}

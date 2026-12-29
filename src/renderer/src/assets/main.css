@@ -61,6 +61,14 @@
   --cat-4: #4D6B00; /* lime */
   --cat-5: #A6420A; /* tangerine */
   --cat-6: #0A679C; /* sky */
+  /* Chart series (visual blocks), used in this order and never cycled. Neighbours stay apart for colour-blind readers
+     and each is 3:1 on a card; a look that changes them is held to the same 3:1 (look-gate.ts). */
+  --chart-1: #1F6FD0; /* blue */
+  --chart-2: #D9590F; /* orange */
+  --chart-3: #008F73; /* aqua */
+  --chart-4: #A87400; /* gold */
+  --chart-5: #D4497F; /* magenta */
+  --chart-6: #008A17; /* green */
   /* Shadows */
   --shadow-1: 0 1px 2px rgb(20 20 20 / .07);
   --shadow-2: 0 6px 20px rgb(20 20 20 / .10), 0 1px 2px rgb(20 20 20 / .06);
@@ -108,6 +116,15 @@
   --k-client: var(--ink-2); /* not --quiet: 4.2:1 on its own 15% tint in dark */
   --k-screen: var(--accent);
   --k-other: var(--ink-2);
+  /* Where a part of a visual block stands (visuals/card.tsx): each status has its own colour, icon and word. */
+  --st-live: var(--ok);
+  --st-branch: var(--accent);
+  --st-new: var(--cat-3);
+  --st-changed: var(--brand-ink);
+  --st-removed: var(--bad);
+  --st-missing: var(--parked);
+  --st-planned: var(--quiet);
+  --st-problem: var(--cat-5);
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -168,6 +185,13 @@
     --cat-4: #B8D94A;
     --cat-5: #FFA057;
     --cat-6: #62C6FF;
+    /* Chart series (visual blocks). */
+    --chart-1: #338CED;
+    --chart-2: #E76624;
+    --chart-3: #00A888;
+    --chart-4: #D28E05;
+    --chart-5: #E24D8B;
+    --chart-6: #0AAC23;
     /* Shadows */
     --shadow-1: 0 1px 2px rgb(0 0 0 / .45);
     --shadow-2: 0 6px 20px rgb(0 0 0 / .45), 0 0 0 1px rgb(255 255 255 / .04);

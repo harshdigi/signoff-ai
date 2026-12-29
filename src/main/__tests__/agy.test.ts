@@ -95,7 +95,7 @@ beforeEach(() => {
   writeFileSync(join(dir, 'session-prompt.md'), 'PROTOCOL TEXT')
   chat = new ChatManager(db, () => ({ args: ['--append-system-prompt-file', join(dir, 'session-prompt.md')], env: { DECISION_IDE_DB: 'x' }, decide: join(dir, 'bin', 'decide') }),
     {
-      settings: () => settings, files: () => [], attachments: join(dir, 'att'), host: tmux, copies: new TranscriptCopies(join(dir, 'copies'), () => settings.keepTranscriptCopies),
+      mayStart: () => {}, settings: () => settings, files: () => [], attachments: join(dir, 'att'), host: tmux, copies: new TranscriptCopies(join(dir, 'copies'), () => settings.keepTranscriptCopies),
       approvals: (desk = new ApprovalDesk(db, new Signer(randomBytes(32)), (line) => deskLog.push(line))), cli: () => Promise.reject(new Error('no CLI in this test'))
     }, terms)
 })

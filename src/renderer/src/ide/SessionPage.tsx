@@ -1,10 +1,15 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { press } from './press'
 import { lazy, useEffect, useRef, useState } from 'react'
 import { SessionView } from '../board/Views'
 import { label, waitingOn, type BoardState, type Session } from '../board/types'
 import BottomPanel from './BottomPanel'
 import TestPlan from './TestPlan'
+import Result from './Result'
+import ReviewLoop from './ReviewLoop'
+import { loopInputs } from './review-loop'
+import JobChip from './JobChip'
 import Ship from './Ship'
 import MonitorPanel from './MonitorPanel'
 import Story from './Story'
@@ -35,16 +40,19 @@ type Props = {
   ask: (text: string) => void  // send to this session's chat
   startTerminal: () => void // start (or attach) this session's Claude terminal
   showTerminal: (id: string, title: string) => void // show a terminal the app started (Map β: build the code graph)
+  folder: string | null // the open folder (permission prompts on the Questions tab)
   layout: Layout // simple: five tabs and More ▸ (SimpleTabs)
 }
 
-export default function SessionPage({ session: s, board, refresh, tab, setTab, chat, files, terms, term, setTerm, newShell, closeTerm, open, ask, startTerminal, showTerminal, layout }: Props): React.JSX.Element {
+export default function SessionPage({ session: s, board, refresh, tab, setTab, chat, files, terms, term, setTerm, newShell, closeTerm, open, ask, startTerminal, showTerminal, layout, folder }: Props): React.JSX.Element {
   const waiting = s ? waitingOn(board, s.id) : 0
   const children = s ? board.sessions.filter((c) => c.parent_id === s.id && !c.archived) : []
   const plan = s ? board.tests.filter((t) => t.plan === (s.ticket ?? s.id)) : []
   const running = terms.filter((t) => !t.exited).length
   const [err, setErr] = useState<string | null>(null)
   const god = useGodMode(s?.id ?? null)
+  // The tab row: the job chip measures it, to shorten before the row takes another line.
+  const tabRow = useRef<HTMLDivElement>(null)
   // Map β closes with God mode: the page goes back to Chat.
   const mapGone = tab === 'map' && !!god.mode && !(god.mode.beta && god.mode.on)
   useEffect(() => { if (mapGone) setTab('chat') }, [mapGone, setTab])
@@ -71,30 +79,31 @@ export default function SessionPage({ session: s, board, refresh, tab, setTab, c
     startTerminal()
   }, [tab, s, hasClaudeTerm, startTerminal])
   const tabs: [SessionTab, string, number | null][] = [
-    ['chat', 'Chat', null], ['files', 'Files changed', null], ['tests', 'Test plan', plan.length ? plan.filter((t) => t.status === 'pass').length : null], ['ship', 'Ship', null], ['monitor', 'Monitor', null], ['story', 'Story', null], ['decisions', 'Decisions', waiting || null],
+    ['chat', 'Chat', null], ['files', 'Files changed', null], ['tests', 'Test plan', plan.length ? plan.filter((t) => t.status === 'pass').length : null], ['result', 'Result', null], ['ship', 'Ship', null], ['monitor', 'Monitor', null], ['story', 'Story', null], ['decisions', 'Decisions', waiting || null],
     ['agents', 'Agents', children.length || null], ['terminals', 'Terminals', running || null],
     ...(god.mode?.beta && god.mode.on ? [['map', 'Map β', null] as [SessionTab, string, null]] : [])
   ]
   return (
     <div className="session-page">
-      <div className="subtabs session-tabs">
+      <div className="subtabs session-tabs" ref={tabRow}>
         {layout === 'simple' ? <SimpleTabs tab={tab} setTab={setTab} tabs={tabs} /> : tabs.map(([k, name, n]) => (
           <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{name}{n !== null && <span className={k === 'decisions' ? 'count' : 'n'}>{n}</span>}</button>
         ))}
-        {/* Both layouts: the project map switch (beta only) and how much Claude asks. */}
-        <span className="tabs-right"><GodModeSwitch {...god} /><ClaudeAsks session={s?.id ?? null} claudeMode={s?.mode ?? null} /></span>
+        {/* Both layouts: the ticket's factory job (when it has one), the project map switch (beta only) and how much Claude asks. */}
+        <span className="tabs-right">{s && <JobChip s={s} b={board} open={open} openDecisions={() => setTab('decisions')} row={tabRow} />}<GodModeSwitch {...god} /><ClaudeAsks session={s?.id ?? null} claudeMode={s?.mode ?? null} /></span>
         {err && <span className="err">{err}</span>}
       </div>
       <div className="session-body">
         <div className="session-pane" hidden={tab !== 'chat'}>{chat}</div>
         <div className="session-pane" hidden={tab !== 'files'}>{files}</div>
-        {tab === 'decisions' && (s ? <SessionView s={s} b={board} refresh={refresh} terminal={null} /> : <p className="empty pad">Decisions show here once the chat has started.</p>)}
+        {tab === 'decisions' && (s ? <SessionView s={s} b={board} refresh={refresh} terminal={null} folder={folder} /> : <p className="empty pad">Questions show here once the chat has started.</p>)}
         {tab === 'tests' && (s ? <TestPlan s={s} b={board} ask={ask} openChat={() => setTab('chat')} /> : <p className="empty pad">The test plan starts once the chat has.</p>)}
+        {tab === 'result' && (s ? <Result s={s} b={board} openDecisions={() => setTab('decisions')} /> : <p className="empty pad">The result starts once the chat has.</p>)}
         {tab === 'ship' && (s ? <Ship s={s} b={board} ask={ask} openChat={() => setTab('chat')} /> : <p className="empty pad">Nothing to ship yet.</p>)}
         {tab === 'monitor' && (s ? <div className="view"><MonitorPanel key={s.id} session={s.id} /></div> : <p className="empty pad">No session.</p>)}
         {tab === 'story' && (s ? <Story session={s.id} /> : <p className="empty pad">The story starts once the chat has.</p>)}
         {s && godOn && mapFor === s.id && <div className="session-pane" hidden={tab !== 'map'}><LazyPart key={s.id} name="The map"><ProjectMap session={s.id} visible={tab === 'map'} ask={ask} openChat={() => setTab('chat')} showTerminal={showTerminal} /></LazyPart></div>}
-        {tab === 'agents' && <AgentsTab s={s} subs={children} open={open} />}
+        {tab === 'agents' && <AgentsTab s={s} subs={children} open={open} loop={loopInputs(children, board.decisions)} />}
         {/* The session's Claude terminal plus shells opened for it; several can run at once. */}
         {tab === 'terminals' && <BottomPanel terms={terms} active={term} setActive={setTerm} close={closeTerm} newShell={s ? newShell : undefined}
           empty={s ? 'Starting this session\'s terminal…' : 'No terminal yet. It starts with the first message.'}
@@ -110,7 +119,7 @@ const touchesAgent = (e: { type?: string; message?: { content?: unknown } }): bo
     (b.type === 'tool_use' && (b.name === 'Agent' || b.name === 'Task')) || (e.type === 'user' && b.type === 'tool_result'))
 
 // Agents: helper agents Claude starts inside this session (Agent / Task tool calls), and child sessions.
-function AgentsTab({ s, subs, open }: { s: Session | null; subs: Session[]; open: (id: string) => void }): React.JSX.Element {
+function AgentsTab({ s, subs, open, loop }: { s: Session | null; subs: Session[]; open: (id: string) => void; loop: string }): React.JSX.Element {
   const [loaded, setAgents] = useState<{ session: string; rows: ToolRow[] } | null>(null)
   // Rows loaded for another session are not shown.
   const agents = s && loaded?.session === s.id ? loaded.rows : []
@@ -126,10 +135,11 @@ function AgentsTab({ s, subs, open }: { s: Session | null; subs: Session[]; open
     <div className="view">
       <h2>Child sessions ({subs.length})</h2>
       {subs.length ? subs.map((c) => (
-        <div key={c.id} className="side-item" onClick={() => open(c.id)}>
+        <div key={c.id} className="side-item" {...press(() => open(c.id))}>
           <span className={'pill ' + c.state}>{c.state}</span>{c.role && <span className="pill">{c.role}</span>}<span className="name">{label(c)}</span><span className="dir">{c.description || c.note || ''}</span>
         </div>
       )) : <p className="empty">None. Sessions this one hands work to show here.</p>}
+      {s && subs.some((c) => c.role) && <ReviewLoop lead={s.id} inputs={loop} open={open} />}
       <h2>Helper agents in this chat ({agents.length})</h2>
       {agents.length ? [...agents].reverse().map((a) => (
         <div key={a.id} className="side-item">

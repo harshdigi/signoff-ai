@@ -156,31 +156,85 @@ describe('reviews', () => {
     expect(b.splitPatch('--- a/x.ts\n+++ b/x.ts\n@@ -1 +1 @@\n-a\n+b\n--- a/y.ts\n+++ b/y.ts\n@@ -2 +2 @@\n-c\n+d').map((c) => c.file)).toEqual(['x.ts', 'y.ts'])
   })
 
-  it('submit needs every file settled unless accept-all', () => {
-    const r = b.addReview(db, { ticket: 'ABC-1', session: 's', title: 'PR 1', patch: PATCH, sensitive: [], checks: [], impact: null })
-    expect(r).toEqual({ id: 'R-1', changes: [{ id: 'C1', file: 'db/migrate/x_add_vat.rb' }, { id: 'C2', file: 'packs/billing/app/models/invoice.rb' }], replaced: [], kept: [] })
-    b.setVerdict(db, 'R-1', 'C1', 'reject', 'use a generator')
-    expect(() => b.submitReview(db, 'R-1')).toThrow(/still pending: C2/)
+  const propose = (over: Partial<Parameters<typeof b.addReview>[1]> = {}): b.Proposed =>
+    b.addReview(db, { ticket: 'ABC-1', session: 's', title: 'PR 1', patch: PATCH, sensitive: [], checks: [], impact: null, ...over })
+  const FILES = [{ id: 'C1', file: 'db/migrate/x_add_vat.rb' }, { id: 'C2', file: 'packs/billing/app/models/invoice.rb' }]
+  const rows = (id: string): unknown[] => db.prepare('SELECT change_id AS id, verdict, comment, version FROM review_changes WHERE review_id = ? ORDER BY rowid').all(id)
+
+  it('one sign-off accepts every file, also one with an open question; no file is accepted on its own', () => {
+    expect(propose()).toEqual({ id: 'R-1', version: 1, changes: FILES, updated: [], removed: [] })
+    expect(() => b.setVerdict(db, 'R-1', 'C1', 'accept' as 'reject')).toThrow('a file is not accepted on its own')
     expect(() => b.setVerdict(db, 'R-1', 'C2', 'question', ' ')).toThrow('write the question')
-    expect(b.submitReview(db, 'R-1', { acceptRest: true })).toBe('changes_requested')
-    expect(() => b.setVerdict(db, 'R-1', 'C2', 'accept')).toThrow('R-1 is already changes_requested')
+    expect(() => b.setVerdict(db, 'R-1', 'C2', 'reject')).toThrow('write what should change')
+    b.setVerdict(db, 'R-1', 'C2', 'question', 'why?')
+    expect(b.submitReview(db, 'R-1', { version: 1 })).toBe('accepted')
+    expect(rows('R-1')).toEqual([{ id: 'C1', verdict: 'accept', comment: null, version: 1 }, { id: 'C2', verdict: 'accept', comment: 'why?', version: 1 }])
+    expect(() => b.setVerdict(db, 'R-1', 'C2', 'reject', 'late')).toThrow('R-1 is already accepted')
   })
 
-  it('a new review replaces the open one for the same session and ticket, keeping accepted unchanged files', () => {
-    b.addReview(db, { ticket: 'ABC-1', session: 's', title: 'PR 1', patch: PATCH, sensitive: [], checks: [], impact: null })
-    b.setVerdict(db, 'R-1', 'C1', 'accept')
-    b.setVerdict(db, 'R-1', 'C2', 'accept')
-    const changed = PATCH.replace('customer_vat :string', 'customer_vat :text')
-    const r2 = b.addReview(db, { ticket: 'abc-1', session: 's', title: 'PR 1 v2', patch: changed, sensitive: [], checks: [], impact: null })
-    expect(r2).toEqual({ id: 'R-2', changes: [{ id: 'C1', file: 'db/migrate/x_add_vat.rb' }, { id: 'C2', file: 'packs/billing/app/models/invoice.rb' }], replaced: ['R-1'], kept: ['C1'] })
-    const rows = db.prepare('SELECT id, status, note FROM reviews ORDER BY rowid').all()
-    expect(rows).toEqual([{ id: 'R-1', status: 'replaced', note: 'Replaced by R-2' }, { id: 'R-2', status: 'open', note: null }])
-    expect(db.prepare("SELECT change_id, verdict FROM review_changes WHERE review_id = 'R-2' ORDER BY change_id").all())
-      .toEqual([{ change_id: 'C1', verdict: 'accept' }, { change_id: 'C2', verdict: 'pending' }])
-    expect(db.prepare("SELECT who, text FROM review_thread WHERE review_id = 'R-2'").all())
-      .toEqual([{ who: 'board', text: 'You accepted this in R-1; the diff is unchanged.' }])
-    // Another ticket, or another session, is left alone.
-    expect(b.addReview(db, { ticket: 'XYZ-9', session: 's', title: 'other', patch: PATCH, sensitive: [], checks: [], impact: null }).replaced).toEqual([])
+  it('a change you ask for reaches the session at once, the review stays open, and the new version lands on it', () => {
+    propose()
+    expect(b.setVerdict(db, 'R-1', 'C2', 'reject', 'use text')).toBe('s')
+    const [told] = b.popMessages(db, 's').map((m) => m.text)
+    expect(told).toContain('The user asks for a change in R-1 C2 (packs/billing/app/models/invoice.rb, in "PR 1"): use text')
+    expect(told).toContain('signoff propose --review R-1')
+    expect(() => b.submitReview(db, 'R-1', { version: 1 })).toThrow('R-1 waits for a change you asked for')
+    expect(propose({ title: 'PR 1 v2', patch: PATCH.replace(':string', ':text') })).toEqual({ id: 'R-1', version: 2, changes: FILES, updated: ['C2'], removed: [] })
+    expect(db.prepare('SELECT id, status, title, version FROM reviews').all()).toEqual([{ id: 'R-1', status: 'open', title: 'PR 1 v2', version: 2 }])
+    expect(rows('R-1')).toEqual([{ id: 'C1', verdict: 'pending', comment: null, version: 1 }, { id: 'C2', verdict: 'pending', comment: null, version: 2 }])
+    // The conversation stays with the file.
+    expect(db.prepare("SELECT change_id, who, text FROM review_thread WHERE review_id = 'R-1'").all()).toEqual([{ change_id: 'C2', who: 'you', text: 'use text' }])
+  })
+
+  it('a version you have not seen is never signed', () => {
+    propose()
+    propose({ patch: PATCH.replace(':string', ':text') })
+    expect(() => b.submitReview(db, 'R-1', { version: 1 })).toThrow('Claude updated R-1 just now (version 2). Nothing was signed')
+    expect(db.prepare("SELECT status FROM reviews WHERE id = 'R-1'").get()).toEqual({ status: 'open' })
+    expect(b.submitReview(db, 'R-1', { version: 2 })).toBe('accepted')
+  })
+
+  it('a request comes back to you when the new version leaves the file as it was, or Claude answers in words', () => {
+    propose()
+    b.setVerdict(db, 'R-1', 'C1', 'reject', 'use a generator')
+    propose({ patch: PATCH.replace(':string', ':text') })
+    expect(rows('R-1')[0]).toEqual({ id: 'C1', verdict: 'pending', comment: 'use a generator', version: 1 })
+    b.setVerdict(db, 'R-1', 'C1', 'reject', 'please')
+    expect(b.askedForChanges(db, 'R-1')).toBe(true)
+    b.reviewReply(db, 'R-1', 'C1', 's', 'It has to stay: the table exists already')
+    expect([b.askedForChanges(db, 'R-1'), rows('R-1')[0]]).toEqual([false, { id: 'C1', verdict: 'pending', comment: 'please', version: 1 }])
+  })
+
+  it('taking a request back frees the sign-off and tells the session', () => {
+    propose()
+    b.setVerdict(db, 'R-1', 'C1', 'reject', 'use a generator')
+    b.popMessages(db, 's')
+    expect(b.setVerdict(db, 'R-1', 'C1', 'pending')).toBe('s')
+    expect(b.popMessages(db, 's').map((m) => m.text)).toEqual(['The user took back the change they asked for in R-1 C1 (db/migrate/x_add_vat.rb, in "PR 1"). Leave that file as it was proposed.'])
+    expect(b.submitReview(db, 'R-1', { version: 1 })).toBe('accepted')
+  })
+
+  it('a new version can add and drop files: ids stay, a new file gets the next one, a dropped one is listed', () => {
+    propose()
+    b.setVerdict(db, 'R-1', 'C1', 'question', 'needed?')
+    const next = propose({ patch: '# packs/billing/app/models/invoice.rb  (annotation)\n+#  customer_vat :string\n\n# app/new.rb  (new)\n+z\n' })
+    expect(next).toEqual({ id: 'R-1', version: 2, changes: [FILES[1], { id: 'C3', file: 'app/new.rb' }], updated: ['C3'], removed: ['db/migrate/x_add_vat.rb'] })
+    expect(db.prepare("SELECT removed FROM reviews WHERE id = 'R-1'").get()).toEqual({ removed: '["db/migrate/x_add_vat.rb"]' })
+  })
+
+  it('a change that shares no file is its own review, unless the open one is named; other tickets and sessions are left alone', () => {
+    propose()
+    const other = '# app/other.rb  (new)\n+x\n'
+    expect(propose({ patch: other }).id).toBe('R-2')
+    expect(propose({ patch: '# app/third.rb  (new)\n+x\n', updates: 'r-2' })).toMatchObject({ id: 'R-2', version: 2, removed: ['app/other.rb'] })
+    expect(propose({ ticket: 'XYZ-9' }).id).toBe('R-3')
+    b.touchSession(db, 'else', {})
+    expect(propose({ session: 'else' }).id).toBe('R-4')
+    expect(() => propose({ session: 'else', updates: 'R-1' })).toThrow('R-1 was posted by another session')
+    expect(() => propose({ updates: 'R-3' })).toThrow('R-3 is on XYZ-9, not ABC-1')
+    b.submitReview(db, 'R-1', { version: 1 })
+    expect(() => propose({ updates: 'R-1' })).toThrow('R-1 is already accepted')
+    expect(propose().id).toBe('R-5') // a signed review is never reopened by a proposal
   })
 
   it('dismiss closes an open review and tells its session', () => {
@@ -200,17 +254,15 @@ describe('reviews', () => {
     expect(() => b.withdrawReview(db, 'R-1', 's', 'again')).toThrow('R-1 is already dismissed')
   })
 
-  it('a question on a file and the submitted result reach the session', () => {
+  it('a question on a file and the sign-off reach the session', () => {
     b.addReview(db, { ticket: 'ABC-1', session: 's', title: 'PR 1', patch: PATCH, sensitive: [], checks: [], impact: null })
-    expect(b.setVerdict(db, 'R-1', 'C1', 'accept')).toBeNull()
-    expect(b.popMessages(db, 's')).toEqual([])
     expect(b.setVerdict(db, 'R-1', 'C2', 'question', 'why a new column?')).toBe('s')
     expect(b.popMessages(db, 's').map((m) => m.text)).toEqual([
       'The user asks about R-1 C2 (packs/billing/app/models/invoice.rb, in "PR 1"): why a new column?\nAnswer in the file\'s thread as short points, one per line ("- ..."), written to a file: signoff review-reply --id R-1 --change C2 --text-file <file>. Do not apply the file until the review is submitted.'
     ])
-    expect(b.submitReview(db, 'R-1')).toBe('changes_requested')
+    expect(b.submitReview(db, 'R-1', { version: 1 })).toBe('accepted')
     expect(b.popMessages(db, 's').map((m) => m.text)).toEqual([
-      'The user submitted R-1 ("PR 1"): changes requested. See it with: signoff review --id R-1\nApply only the accepted files; rework the others from their comments and propose again.'
+      'The user signed off R-1 ("PR 1"): all files accepted. See it with: signoff review --id R-1\nApply exactly that version.'
     ])
   })
 })

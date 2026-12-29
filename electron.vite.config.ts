@@ -1,6 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { execFileSync } from 'child_process'
+import { existsSync, readFileSync } from 'fs'
 import { resolve } from 'path'
 import { defineConfig } from 'electron-vite'
 import react from '@vitejs/plugin-react'
@@ -18,8 +19,20 @@ const git = (args: string[]): string | null => {
 }
 const coreBuild = { commit: git(['rev-parse', 'HEAD']), source: git(['config', '--get', 'remote.origin.url']), dirty: !!git(['status', '--porcelain']) }
 
+// The account service of the released app (SIGNOFF-68): release-access.json, kept out of git. It holds no secret, but a
+// copy built by someone else must not check in with it. No file: the app has no sign-in and sends nothing.
+const ACCESS_FIELDS = ['firebaseKey', 'firebaseProject']
+const accessService = ((): Record<string, string> | null => {
+  const file = resolve('release-access.json')
+  if (!existsSync(file)) return null
+  const c = JSON.parse(readFileSync(file, 'utf8')) as Record<string, string>
+  for (const k of ACCESS_FIELDS) if (typeof c[k] !== 'string' || !c[k]) throw new Error(`release-access.json has no ${k}`)
+  return Object.fromEntries(ACCESS_FIELDS.map((k) => [k, c[k]]))
+})()
+console.log(accessService ? `account service: ${accessService.firebaseProject}` : 'account service: none (no release-access.json)')
+
 export default defineConfig({
-  main: { define: { __CORE_BUILD__: JSON.stringify(coreBuild) } },
+  main: { define: { __CORE_BUILD__: JSON.stringify(coreBuild), __ACCESS_SERVICE__: JSON.stringify(accessService) } },
   preload: {},
   renderer: {
     resolve: {

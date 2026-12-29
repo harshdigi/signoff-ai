@@ -53,7 +53,8 @@ describe('nearby skill folders', () => {
     const { home, project } = tree()
     const { dirs } = skillDirs(project, home, all)
     const l = protocolLaunch({ resources: join(__dirname, '../../../resources'), db: 'd', settings: DEFAULTS, promptFile: join(project, 'session-prompt.md'), addDirs: dirs })
-    expect(l.args.slice(4)).toEqual(['--add-dir', join(project, 'svc'), '--add-dir', join(project, 'web/packages/ui')])
+    // After them: the status line setting (protocol.test.ts).
+    expect(l.args.slice(4, 8)).toEqual(['--add-dir', join(project, 'svc'), '--add-dir', join(project, 'web/packages/ui')])
     expect(readCatalog(project, home, dirs).map((c) => [c.name, c.source])).toEqual([
       ['personal', 'user'], ['start-ticket', 'svc'], ['ui-review', 'ui'], ['workspace-skill', 'project']
     ])

@@ -1,0 +1,10 @@
+These files come from haskell/vscode-haskell-syntax-highlighting (Haskell Syntax Highlighting 3.8.0), commit d83f1791036f8347d5013e984299738149c0a791:
+https://github.com/haskell/vscode-haskell-syntax-highlighting/tree/d83f1791036f8347d5013e984299738149c0a791
+Licence: BSD-3-Clause, see LICENSE (the repository's LICENSE).
+
+- haskell.YAML-tmLanguage: syntaxes/haskell.YAML-tmLanguage, unchanged
+- language-configuration.json: haskell-configuration.json, unchanged
+- literateHaskell.YAML-tmLanguage: syntaxes/literateHaskell.YAML-tmLanguage, unchanged
+- literate-haskell-configuration.json: literate-haskell-configuration.json, unchanged
+- haskell.json: converted from haskell.YAML-tmLanguage (YAML to JSON), as the extension's own build does
+- literateHaskell.json: converted from literateHaskell.YAML-tmLanguage (YAML to JSON), as the extension's own build does

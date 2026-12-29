@@ -4,7 +4,7 @@ import { PLAIN } from '../../../shared/plain-words'
 
 // The tabs a session page can show. Kept here, not in SessionPage.tsx, so plain modules and tests can use it
 // without pulling in the React page.
-export type SessionTab = 'chat' | 'files' | 'tests' | 'ship' | 'monitor' | 'story' | 'decisions' | 'agents' | 'terminals' | 'map'
+export type SessionTab = 'chat' | 'files' | 'tests' | 'result' | 'ship' | 'monitor' | 'story' | 'decisions' | 'agents' | 'terminals' | 'map'
 // The side views. Kept here, not in Sidebar.tsx, for the same reason as SessionTab.
 export type View = 'decisions' | 'sessions' | 'files' | 'search' | 'run' | 'mcps' | 'workflows' | 'skills'
 // A side view an add-on added: addon:<add-on id>:<view id>.

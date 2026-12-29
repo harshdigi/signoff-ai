@@ -203,6 +203,19 @@ describe('looks.css', () => {
   })
 })
 
+// The end of the Sessions list: matching quiet lines, not links in two styles, and never the whole of a long list.
+describe('the end of the Sessions list', () => {
+  const list = src('ide/Sidebar.tsx')
+  it('draws both folded lines the same way', () => {
+    expect(list.match(/<FootFold /g)).toHaveLength(2)
+    expect(list).not.toMatch(/removed-toggle|loose-tickets/)
+  })
+  it('shows a few removed sessions first, and offers Delete all only while no name is typed', () => {
+    expect(list).toContain('(allRemoved ? removedShown : removedShown.slice(0, REMOVED_FIRST))')
+    expect(list).toContain('{!typed && removed.length > 1 && <ConfirmAct label={`Delete all')
+  })
+})
+
 // "Just talk for now": a whole line with a sentence took too much room, so it is a chip in the row of controls.
 describe('the Just talk chip', () => {
   const view = src('chat/JustTalkToggle.tsx')

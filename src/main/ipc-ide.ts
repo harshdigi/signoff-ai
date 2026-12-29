@@ -1,12 +1,15 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { signerGateSeal } from './gate-runner'
+import { ticketCostOf } from './cost-facts'
+import { costReportLines } from '../shared/session-cost'
 import { agentEvents, chatPoints } from './chat-digest'
 import { execFile } from 'child_process'
 import { runGit } from './git-run'
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { chmodSync, existsSync, mkdirSync, rmSync, statSync, writeFileSync } from 'fs'
 import { homedir } from 'os'
-import { join } from 'path'
+import { basename, join } from 'path'
 import { leaveToTerminal, type Answer } from '../shared/approvals'
 import type { ApprovalDesk } from './approval-desk'
 import type { Signer } from './signer'
@@ -35,7 +38,7 @@ import { syncBoard } from './store/import-board'
 import { resetStore } from './store'
 import { evidenceSnippet } from './evidence'
 import { addCase, removeCase, setCase, type CaseStatus } from '../shared/testplan'
-import { addComment, editComment, removeComment, sendComments } from '../shared/comments'
+import { addComment, editComment, removeComment, sendComments, addVisualComment } from '../shared/comments'
 import { editedFiles, loadTranscriptFacts, sessionSince, listConversations, shellDirs } from './transcript'
 import type { TranscriptCopies } from './transcript-copies'
 import { deleteWorkflow, getWorkflow, listWorkflows, saveWorkflow, teamLine, type WorkflowInput } from './workflows'
@@ -55,12 +58,16 @@ import type { Teams } from './teams'
 import { adoptTeam } from '../shared/team'
 import { closeTicket, reopenTicket, updateSubtask, type SubtaskState } from '../shared/tickets'
 import { detectFramework, listSpecs, relatedSpecs, type TestRunner } from './testing'
+import { gatherDelivery, resultView, type DeliverySources, type Gathered, type SpecChecks } from './delivery-facts'
+import { diffStatOf } from './story'
+import { isTest } from '../shared/spec-runs'
 import { inUserShell, type TerminalManager } from './terminals'
 import { getWorkspace, gitAllowed, isTrusted, openFolder, review, rootsOf, setFileDiff, setTrust, TRUST_FIRST, tryGit, worktreeChanges, type ChangeSet, type DiffMode, type Review, type SessionBase } from './workspace'
 import { markReviewed, scoped, SCOPES as REVIEW_SCOPES, type Scope as ReviewScope, type Scoped } from './scopes'
 import { sendTo } from './window-send'
 import { showLayoutInMenu } from './layout-menu'
 import { registerMapIpc } from './ipc-map'
+import { registerVisualsIpc } from './ipc-visuals'
 import { openExternalSafely } from './security'
 
 // The IDE channels: folder, changes, diffs, tasks, skills catalog, chat and permission answers.
@@ -68,7 +75,17 @@ import { openExternalSafely } from './security'
 // What the review list shows: whose changes (session or the open folder), which scope, and for Commit, which one.
 type View = { session: string | null; scope: ReviewScope; commit?: string | null }
 
-export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalManager, tests: TestRunner, pipeline: Pipeline, teams: Teams, copies: TranscriptCopies, window: () => BrowserWindow | null, proof: { signer: Signer; desk: ApprovalDesk }): () => void {
+// reportsFor: handed the function that works out a plan's result report, for signoff deliver (cli-server.ts).
+export type ReportFor = (plan: string, session: string, built: string) => Promise<Gathered>
+// Nearby folders whose skills load with --add-dir (Settings: nearbySkills).
+const nearbySkillDirs = (db: Store): string[] => {
+  const f = getWorkspace(db).current
+  return f && getSettings(db).nearbySkills ? skillDirs(f).dirs : []
+}
+// Whether the catalog of the open folder has a skill for a role (start-ticket, create-pr).
+export const hasCatalogRole = (db: Store, role: string): boolean => readCatalog(getWorkspace(db).current, undefined, nearbySkillDirs(db)).some((c) => c.role === role)
+
+export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalManager, tests: TestRunner, pipeline: Pipeline, teams: Teams, copies: TranscriptCopies, window: () => BrowserWindow | null, proof: { signer: Signer; desk: ApprovalDesk }, reportsFor: (report: ReportFor) => void = () => {}): () => void {
   const folder = (): string => {
     const w = getWorkspace(db)
     if (!w.current) throw new Error('open a folder first')
@@ -117,6 +134,12 @@ export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalMana
   })
   // Code comments (review): drafts are saved here; send types them into the session's chat as one message.
   ipcMain.handle('comments:add', (_e, c: Parameters<typeof addComment>[1]) => addComment(db, c))
+  // A comment on a part of a visual block: stored like a code comment and sent to the session at once.
+  ipcMain.handle('comments:addVisual', async (_e, c: Parameters<typeof addVisualComment>[1]) => {
+    const made = addVisualComment(db, c)
+    await chat.send(c.session, sendComments(db, c.session, [made.id]))
+    return made
+  })
   ipcMain.handle('comments:edit', (_e, id: number, text: string) => editComment(db, id, text))
   ipcMain.handle('comments:remove', (_e, id: number) => removeComment(db, id))
   ipcMain.handle('comments:send', (_e, session: string, ids: number[]) => chat.send(session, sendComments(db, session, ids)))
@@ -347,17 +370,47 @@ export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalMana
     return tests.start(root, fw, files)
   })
   ipcMain.handle('tests:runs', () => tests.list())
-  // Ticket pipeline (IDE/D16 C). Your own start-ticket / create-pr skills are used when present.
-  // Nearby folders whose skills load with --add-dir (Settings: nearbySkills).
-  const nearby = (): string[] => {
-    const f = getWorkspace(db).current
-    return f && getSettings(db).nearbySkills ? skillDirs(f).dirs : []
+  // The result report (SIGNOFF-62): what it reads outside the store (delivery-facts.ts).
+  // - Spec files: the ticket's changed files that its repo's framework treats as specs, the same list the Test plan's
+  //   Specs part shows. Runs: the ones this app made. Not listed (the folder is not trusted, git failed): null, and
+  //   the report says "not read".
+  const specChecks = async (session: string): Promise<SpecChecks | null> => {
+    try {
+      const specs: SpecChecks['specs'] = []
+      for (const g of (await scopedFor({ session, scope: 'ticket' })).groups) {
+        const framework = detectFramework(g.root)
+        const known = new Set(framework ? await listSpecs(g.root, framework) : [])
+        for (const f of g.files) if (f.status !== 'deleted' && isTest(f.path) && (!framework || known.has(f.path))) specs.push({ repo: basename(g.root), root: g.root, file: f.path, framework })
+      }
+      return { specs, runs: tests.list() }
+    } catch (e) {
+      console.error(`result report: the changed spec files could not be listed for ${session}:`, e)
+      return null
+    }
   }
-  const hasRole = (role: string): boolean => readCatalog(getWorkspace(db).current, undefined, nearby()).some((c) => c.role === role)
+  const deliverySources: DeliverySources = {
+    who: (decision) => proof.signer.who(db, 'decision', decision), specChecks, diffStat: diffStatOf,
+    sealed: signerGateSeal(proof.signer, db).sealed,
+    // A transcript that cannot be read must not stop the report: the section then says so.
+    costLines: async (plan) => {
+      try {
+        return costReportLines(await ticketCostOf(db, plan, copies))
+      } catch (e) {
+        console.log(`result report: time and cost of ${plan} could not be read: ${(e as Error).message}`)
+        return ['- Not read: the time and cost could not be worked out.']
+      }
+    }
+  }
+  ipcMain.handle('result:get', (_e, session: string) => resultView(db, session, deliverySources))
+  reportsFor((plan, session, built) => gatherDelivery(db, plan, session, deliverySources, built))
+  // Ticket pipeline (IDE/D16 C). Your own start-ticket / create-pr skills are used when present.
+  const nearby = (): string[] => nearbySkillDirs(db)
+  const hasRole = (role: string): boolean => hasCatalogRole(db, role)
   ipcMain.handle('ticket:start', (_e, key: string, title: string, description: string) =>
     pipeline.start(trusted(), key, { title, description, hasStartSkill: hasRole('start-ticket') }))
   ipcMain.handle('ticket:startSubtask', (_e, key: string, idx: number) => {
     trusted()
+    chat.needAccess()
     return pipeline.startSubtask(key, idx)
   })
   ipcMain.handle('ticket:openPr', (_e, key: string, idx: number) => pipeline.openPr(key, idx, hasRole('create-pr')))
@@ -401,14 +454,22 @@ export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalMana
   })
   ipcMain.handle('code:reveal', async (_e, root: string, path: string) => shell.showItemInFolder(await repoPath(trusted(), root, path)))
   // A code reference in a message: looked up in the session's own repo or worktree first, then the folder's repos.
+  const cwdOf = (session: string | null): string | null =>
+    (session ? (db.prepare('SELECT cwd FROM sessions WHERE id = ?').get(session) as { cwd: string | null } | undefined)?.cwd : null) ?? null
+  // Where a session's files may be read: the open folder's repos and worktrees, the session's own first.
+  const sessionRoots = async (open: string, session: string | null): Promise<string[]> => {
+    const cwd = cwdOf(session)
+    const own = cwd ? await tryGit(cwd, ['rev-parse', '--show-toplevel']) : null
+    const roots = own ? await rootsWith(open, own) : await allowedRoots(open) // its worktree may be a moment old
+    return own && roots.includes(own) ? [own, ...roots.filter((r) => r !== own)] : roots
+  }
   ipcMain.handle('code:resolve', async (_e, ref: string, session: string | null) => {
     const open = gitFolder()
     if (!open) return null // not trusted yet: the reference stays plain text
-    const cwd = session ? (db.prepare('SELECT cwd FROM sessions WHERE id = ?').get(session) as { cwd: string | null } | undefined)?.cwd : null
-    const own = cwd ? await tryGit(cwd, ['rev-parse', '--show-toplevel']) : null
-    const roots = own ? await rootsWith(open, own) : await allowedRoots(open) // its worktree may be a moment old
-    return resolveRef(own && roots.includes(own) ? [own, ...roots.filter((r) => r !== own)] : roots, ref)
+    return resolveRef(await sessionRoots(open, session), ref)
   })
+  // Visual blocks: the file:line they cite and the local pictures they show, from the same roots.
+  registerVisualsIpc({ folder: gitFolder, cwdOf, roots: async (session) => { const open = gitFolder(); return open ? sessionRoots(open, session) : [] } })
   // First-run setup (IDE/D16 H). Each action runs in a visible terminal tab, only when the user clicks.
   ipcMain.handle('setup:check', () => checkSetup())
   ipcMain.handle('setup:installClaude', () => {
@@ -541,6 +602,7 @@ export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalMana
   })
   // Your approval in the app: recorded by teams.start (or adoptTeam below), then signed (signer.ts).
   ipcMain.handle('split:start', async (_e, decision: string, keep: number[]) => {
+    chat.needAccess()
     const started = await teams.start(decision, keep)
     proof.signer.sign(db, 'decision', decision, 'window')
     return started

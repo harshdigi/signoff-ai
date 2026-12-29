@@ -11,7 +11,10 @@ import { TerminalManager } from './terminals'
 import { registerTerminalIpc } from './ipc-terminals'
 import { protocolLaunch } from './protocol'
 import { ChatManager } from './chat'
-import { registerIdeIpc } from './ipc-ide'
+import { hasCatalogRole, registerIdeIpc, type ReportFor } from './ipc-ide'
+import { registerCostIpc } from './ipc-cost'
+import { ownStatusLine } from './statusline'
+import { registerIntakeIpc } from './ipc-intake'
 import { TestRunner } from './testing'
 import { Pipeline } from './pipeline'
 import { Teams } from './teams'
@@ -20,7 +23,7 @@ import { ensureUtf8Locale, loadShellPath, withShellPath } from './shell-env'
 import { holdIpcUntilShellPath } from './ipc-shell-path'
 import { ensureBrewDirsOnPath } from './setup'
 import { changes, getWorkspace, isTrusted, TRUST_FIRST } from './workspace'
-import { getSettings, saveSettings } from './settings'
+import { adoptFileTypes, getSettings, saveSettings } from './settings'
 import { skillDirs } from './skilldirs'
 import { appFiles, cliClient, pinUserData } from './paths'
 import { DEEP_LINK_SCHEMES, parseDeepLink, type DeepLink } from './deeplink'
@@ -50,7 +53,7 @@ const COPY_BACKFILL_DELAY_MS = 30_000 // the start-up pass over conversation cop
 import icon from '../../resources/icon.png?asset'
 import { sendTo } from './window-send'
 import { SpeechInput } from './speech'
-import { deployWorkflowOf, gh, MonitorWatcher } from './monitor-watch'
+import { deployWorkflowOf, gh, ghIn, MonitorWatcher } from './monitor-watch'
 import { registerMonitorIpc } from './ipc-monitor'
 import { registerStoryIpc } from './ipc-story'
 import { writeStory } from './story'
@@ -65,7 +68,11 @@ import { appPage, denyPermissions, guardIpc, hardenWindow, lockDataDir } from '.
 import { ActivityNotifier } from './activity-notify'
 import type { Notice } from '../shared/need-notice'
 import { onStoreChange } from './db-watch'
+import { registerJobsIpc } from './ipc-jobs'
+import { registerGateIpc } from './ipc-gate'
 import { addWalkthroughToHelp, registerTourIpc } from './ipc-tour'
+import { dailyCounts } from './daily-counts'
+import { openAccessDesk, registerAccessIpc } from './ipc-access'
 import { addLayoutToView } from './layout-menu'
 import { clearTour } from './tour'
 import { TranscriptCopies } from './transcript-copies'
@@ -76,6 +83,10 @@ import { approvalDialog, registerAddonIpc, registerAddonSchemePrivileges } from 
 import { approvalsFile, fileApprovals, signerSeal } from './addon-approvals'
 import { AddonBroker } from './addon-broker'
 import { registerLspIpc } from './ipc-lsp'
+import { registerLanguagesIpc } from './ipc-languages'
+import { fileServerApprovals, LanguageServers, serverApprovalsFile, signerServerSeal } from './language-servers'
+import { FILE_TYPES_ADDON } from './first-party-addons'
+import { APP_SERVERS } from '../shared/language-servers'
 import { LspHost } from './lsp-host'
 import { allowedRoots, readCode } from './code-search'
 import { checkOptionKey, safeModeFlag } from './safe-mode'
@@ -98,6 +109,8 @@ import { copyDaysLabel } from '../shared/copy-retention'
 import { KEY_FILE, NOT_COUNTED, startSigner, whoOrOpenAgain } from './signer'
 import { ApprovalDesk } from './approval-desk'
 import { cliEnv, CliServer, runCliToEnd } from './cli-server'
+import { GateRunner, signerGateSeal } from './gate-runner'
+import { applySignedAnswer } from './signed-answers'
 import { startCliChild } from './cli-child'
 import { calledAsNode } from './not-node'
 import { nodeRunner } from './node-runner'
@@ -241,20 +254,26 @@ app.whenReady().then(() => {
   createWindow()
   // Your answers are signed by the app (signer.ts); the key file is encrypted through the macOS Keychain.
   // A key that cannot be read is said in a dialog once the window shows (below): answers then count for this run only.
-  const { signer, problem: signerProblem } = startSigner(store, join(userData, KEY_FILE), {
-    available: () => safeStorage.isEncryptionAvailable(), encrypt: (t) => safeStorage.encryptString(t), decrypt: (d) => safeStorage.decryptString(d)
-  }, storeWas, (line) => console.log(line))
+  const keychain = { available: () => safeStorage.isEncryptionAvailable(), encrypt: (t: string) => safeStorage.encryptString(t), decrypt: (d: Buffer) => safeStorage.decryptString(d) }
+  const { signer, problem: signerProblem } = startSigner(store, join(userData, KEY_FILE), keychain, storeWas, (line) => console.log(line))
   const approvals = new ApprovalDesk(store, signer, (line) => console.log(line))
   // The signoff command (cli-server.ts): Claude sessions and hooks reach the app over a socket in the data folder.
   const socketPath = join(userData, SOCKET_NAME)
   let addonLines = (): string[] => { throw new Error('add-ons are still starting; try again in a moment') }
+  let reportFor: ReportFor = async () => { throw new Error('Signoff AI is still starting; try again in a moment') }
   const startCli = startCliChild(files.cli)
+  // The gate of a team member's piece (gate-runner.ts): run by the app, each run sealed with the signing key.
+  const gateSeal = signerGateSeal(signer, store)
+  const gate = new GateRunner(store, gateSeal)
+  ipcMain.handle('team:reviewLoop', (_e, lead: string) => gate.reviewLoop(lead))
   const commandEnv = (client: Record<string, string>, clientPid: number): Record<string, string> =>
     cliEnv(withShellPath({ ...process.env }), client, { DECISION_IDE_DB: dbPath, DECISION_IDE_RESOURCES: files.resources, SIGNOFF_SOCK: socketPath, ...(clientPid > 0 ? { SIGNOFF_CLIENT_PID: String(clientPid) } : {}) })
   const cliStdin = join(userData, 'cli-input')
   const cliServer = new CliServer(socketPath, {
     start: startCli, env: commandEnv, stdinDir: cliStdin, log: (line) => console.log(line),
     activity: (event, stdin, atMs) => void runActivityHook(store, event, stdin, atMs),
+    // The status line of a session the app started: Claude Code's own numbers are recorded, and the app's line answered.
+    statusline: (startedAs, stdin, atMs) => ownStatusLine(store, copies, startedAs, stdin, atMs, (line) => console.log(line)),
     permission: async (ask, until, alive) => {
       const a = await approvals.wait(approvals.request(ask.session, ask.tool, ask.input, ask.toolUseId), until, alive)
       return a.status === 'terminal' ? null : (JSON.parse(a.result!) as Record<string, unknown>)
@@ -267,6 +286,11 @@ app.whenReady().then(() => {
     }),
     // signoff addon list: the add-on host is made further down; it answers once it is there.
     addons: () => addonLines(),
+    // signoff deliver: the report is worked out where the signing key and the spec runs are (ipc-ide.ts); it answers once that is up.
+    delivery: (plan, session, built) => reportFor(plan, session, built),
+    // signoff done runs the gate; signoff pass asks where it stands.
+    gate: (session, run) => (run ? gate.handOver(session) : gate.now(session)),
+    gateSeals: (session) => gate.sealedRuns(session),
     // signoff answer from your own terminal: nothing is recorded until you confirm it here.
     confirmAnswer: async (id, text) => {
       const d = store.prepare('SELECT question, status FROM decisions WHERE id = ?').get(id) as { question: string; status: string } | undefined
@@ -275,15 +299,18 @@ app.whenReady().then(() => {
       const options = { type: 'question' as const, message: `Answer ${id} from the terminal?`, detail: `${d.question}\n\nAnswer: ${text}\n\nA signoff answer command asked for this. Confirm only if you ran it yourself.`, buttons: ['Answer', 'Cancel'], defaultId: 1, cancelId: 1 }
       const r = mainWindow ? await dialog.showMessageBox(mainWindow, options) : await dialog.showMessageBox(options)
       if (r.response !== 0) return false
-      store.transaction(() => {
+      // A review disagreement put to you, or a gate card, is applied with the answer, as on its card (ipc-board.ts).
+      const told = store.transaction(() => {
         answerDecision(store, id, text, 'terminal')
         signer.sign(store, 'decision', id, 'dialog')
+        return applySignedAnswer(store, signer, id)
       })()
+      for (const s of told) try { chat.wake(s) } catch (e) { console.error(`could not wake session ${s}:`, e) } // the message waits on the board
       return true
     }
   })
   void cliServer.start().catch((e: unknown) => console.error('the signoff command is not served; sessions cannot reach the app:', e))
-  app.on('before-quit', () => cliServer.stop())
+  app.on('before-quit', () => { gate.stop(); cliServer.stop() })
   // After a rename or a move (Decision IDE.app -> Signoff AI.app), Terminal integration still points into the old app.
   // Packaged builds only: a dev run must not take over your terminal's decide.
   if (app.isPackaged) {
@@ -306,8 +333,13 @@ app.whenReady().then(() => {
   // How long copies are kept is recorded once: 90 days, or forever when this install already has copies (copy-retention.ts).
   const firstKeep = settleCopyRetention(store, copies.size() > 0)
   if (firstKeep !== null) console.log(`conversation copies are kept ${copyDaysLabel(firstKeep).toLowerCase()} (Settings → Saved conversations changes it)`)
+  // Sign-in, locks and update notices (SIGNOFF-68); a build without the account service allows everything.
+  const access = openAccessDesk(userData, keychain, () => (getSettings(store).sendDailyCounts ? dailyCounts(store) : []), () => sendTo(mainWindow, 'access:changed', null))
+  registerAccessIpc(access)
+  app.on('before-quit', access.start())
   const chat = new ChatManager(store, (cwd) => ({ ...claude(cwd), decide: join(files.resources, 'decision-protocol/bin/decide') }), {
     settings: () => getSettings(store),
+    mayStart: access.need,
     files: async (cwd) => (await changes(cwd)).files.map((f) => f.path),
     attachments: join(app.getPath('userData'), 'attachments'),
     host: tmux,
@@ -527,8 +559,9 @@ app.whenReady().then(() => {
   }
   const stopCoreWatch = onStoreChange(store, takeBuildRequest)
   app.on('before-quit', () => { stopCoreWatch(); core.cancel() })
-  // Language servers add-ons declare (lsp-host.ts): started on demand, stopped when idle and here on quit.
-  const lsp = new LspHost({ onEvent: (e) => sendTo(mainWindow, 'lsp:event', e), allowed: () => developer.on() })
+  // Language servers (lsp-host.ts): started on demand, stopped when idle and here on quit. The app's own are for
+  // everyone (language-servers.ts); an add-on's only while developer tools are on.
+  const lsp = new LspHost({ onEvent: (e) => sendTo(mainWindow, 'lsp:event', e), allowed: (ref) => ref.addonId === APP_SERVERS || developer.on() })
   // What developer tools run in the background. Started at launch when they are on, and when you turn them on.
   // - The private copy: start-up checks, then a waiting build request.
   // - The add-ons folder: set up and watched. The Customize Signoff session's guide is rewritten after the folder is
@@ -552,10 +585,11 @@ app.whenReady().then(() => {
       addonsChanged()
     }, (e: unknown) => console.error('add-ons folder could not be set up; no add-ons this run:', e))
   }
-  // Turned off: a running build and every language server stop, the folder is no longer watched.
+  // Turned off: a running build and the add-ons' language servers stop, the folder is no longer watched. The app's
+  // own language servers keep running.
   const stopDeveloperTools = (): void => {
     core.cancel()
-    lsp.killAll()
+    lsp.killThose((ref) => ref.addonId !== APP_SERVERS)
     addons.close()
   }
   if (developer.on()) startDeveloperTools()
@@ -567,17 +601,40 @@ app.whenReady().then(() => {
     addonsChanged()
   })
   app.on('before-quit', () => addons.close())
-  registerLspIpc(addons, lsp, async () => {
+  const trustedRoots = async (): Promise<string[]> => {
     const folder = getWorkspace(store).current
     return folder && isTrusted(store, folder) ? allowedRoots(folder) : [] // not trusted yet: no git there (M5)
-  }, developer)
+  }
+  registerLspIpc(addons, lsp, trustedRoots, developer)
+  // The app's own language help (SIGNOFF-63), for everyone. Nothing of it runs at launch: the window asks when a file
+  // opens. A program starts only as you allowed it in the macOS dialog; that record is signed like an add-on approval,
+  // under its own kind. Your "never" and "which server" choices are plain settings.
+  const languageServers = new LanguageServers({
+    approvals: fileServerApprovals(serverApprovalsFile(userData)), seal: signerServerSeal(signer, store),
+    choices: () => { const s = getSettings(store); return { never: s.languageServersOff, picked: s.languageServerChoice } },
+    saveChoices: (c) => void saveSettings(store, { languageServersOff: c.never, languageServerChoice: c.picked }),
+    path: () => process.env.PATH ?? '', onChanged: () => sendTo(mainWindow, 'languages:changed'), log: (line) => console.log(line)
+  })
+  registerLanguagesIpc(languageServers, lsp, trustedRoots, approvalDialog(() => mainWindow))
+  // Once: the file type choices the vscode-languages add-on kept become the app's own setting (settings.ts).
+  try {
+    const adopted = adoptFileTypes(store, settingsTableState(store).read().settings[FILE_TYPES_ADDON]?.extensions)
+    if (adopted) console.log(adopted)
+  } catch (e) {
+    console.error('file types: the add-on\'s choices could not be taken over; the defaults are used:', e)
+  }
   app.on('before-quit', () => lsp.killAll())
   app.on('before-quit', () => clearInterval(watchTimer))
-  const stopIde = registerIdeIpc(store, chat, terminals, new TestRunner(terminals), pipeline, new Teams(store, chat), copies, () => mainWindow, { signer, desk: approvals })
+  const stopIde = registerIdeIpc(store, chat, terminals, new TestRunner(terminals), pipeline, new Teams(store, chat), copies, () => mainWindow, { signer, desk: approvals }, (report) => { reportFor = report })
+  // Factory jobs (SIGNOFF-62): looked at when the store changes. Looking never starts a session (job-watch.ts).
+  app.on('before-quit', registerJobsIpc(store, { who: (decision) => signer.who(store, 'decision', decision), sealed: gateSeal.sealed, runs: (s) => chat.runsAnywhere(s), log: (line) => console.log(line) }))
   app.on('before-quit', () => {
     stopIde()
     chat.closeForQuit()
   })
+  registerCostIpc(store, copies)
+  registerGateIpc(store, chat)
+  app.on('before-quit', registerIntakeIpc(store, pipeline, ghIn, () => hasCatalogRole(store, 'start-ticket'), () => mainWindow))
   // Once, a while after start so it does not compete with opening: copies of board conversations missing or older.
   const backfillTimer = setTimeout(() => {
     const sessions = store.prepare("SELECT id, transcript FROM sessions WHERE transcript IS NOT NULL AND engine IS NOT 'antigravity' ORDER BY updated_at DESC").all() as { id: string; transcript: string }[]

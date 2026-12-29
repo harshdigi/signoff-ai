@@ -1,6 +1,6 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { existsSync, mkdirSync, readFileSync, rmSync } from 'fs'
+import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync } from 'fs'
 import { dirname, join } from 'path'
 import { runGit } from './git-run'
 import { addonFolders, folderHash, programLine, readManifest } from './addon-manifest'
@@ -13,6 +13,7 @@ import {
 import { RepoWatch } from './repo-watch'
 import { NEEDS_FIX } from './addon-upkeep'
 import { listAddons } from './addon-check'
+import { NOW_BUILT_IN, nowBuiltIn, SHIPPED_ADDONS } from './first-party-addons'
 import { DEVELOPER_OFF } from './developer-mode'
 import { addonKindAllowed, CODE_ADDONS_NEED_DEVELOPER_TOOLS, isDataOnly } from '../shared/addon-kind'
 import type { AddonActivity, AddonChange, AddonInfo, AddonManifest, AddonsState, LoadedContributions } from '../shared/addon-api'
@@ -27,6 +28,9 @@ export { folderHash }
 // - code add-ons run in their own frame, only after you allowed exactly that content in a macOS dialog (review());
 //   while developer tools are off they are not listed and every change to them is refused;
 // - data-only add-ons (no entry) are listed and applied either way: nothing of theirs runs.
+// An add-on whose work moved into the app (first-party-addons.ts) is listed as built in: never loaded, never asked
+// about, and removable (removeBuiltIn).
+// The app never opens the approval dialog by itself (SIGNOFF-63): review() runs only from a click on Review.
 export const MAX_CRASHES = 3
 export const MAX_CHANGES = 20
 // Commits are the host's own: no signing prompt, none of your hooks, a fixed author.
@@ -35,7 +39,7 @@ const SKIP = (file: string): boolean => /(^|\/)\.git(\/|$)/.test(file)
 
 // The macOS dialog (ipc-addons.ts): what was asked, and what you answered. trust: the "trust changes" box.
 export type ConfirmApproval = (q: ApprovalQuestion) => Promise<{ ok: boolean; trust: boolean }>
-export type ReviewOutcome = { asked: boolean; approved: boolean }
+export type ReviewOutcome = { approved: boolean }
 
 export type AddonHostDeps = {
   state: AddonStateStore
@@ -52,6 +56,8 @@ export type AddonHostDeps = {
   allowed?: () => boolean
   // PATH for finding language server programs. Absent: this process's PATH.
   path?: () => string
+  // The add-on versions now built into the app, by id. Absent: the ones the app knows (SHIPPED_ADDONS).
+  shipped?: Readonly<Record<string, readonly string[]>>
   now?: () => Date
 }
 export type CrashPhase = 'activate' | 'runtime' | 'abuse'
@@ -141,33 +147,32 @@ export class AddonHost {
 
   // The one way a code add-on is allowed (SIGNOFF-61, audit C1 and M8): you are asked in a macOS dialog, and what is
   // stored is exactly what the dialog showed: the folder's hash, and each program's path, arguments and file hash.
-  // - auto: the app asks by itself, once per add-on version; a version already asked about is skipped (Review asks again).
+  // - Only from your click on Review: the app never asks by itself, at start or later.
   // - The folder is read again after you answer. If it changed while the dialog was open, nothing is approved.
   // - One dialog at a time; the add-on queue is not held while it is open.
-  review(id: string, confirm: ConfirmApproval, auto = false): Promise<ReviewOutcome> {
-    const run = this.dialogs.then(() => this.reviewNow(id, confirm, auto), () => this.reviewNow(id, confirm, auto))
+  review(id: string, confirm: ConfirmApproval): Promise<ReviewOutcome> {
+    const run = this.dialogs.then(() => this.reviewNow(id, confirm), () => this.reviewNow(id, confirm))
     this.dialogs = run.catch(() => undefined)
     return run
   }
 
-  private async reviewNow(id: string, confirm: ConfirmApproval, auto: boolean): Promise<ReviewOutcome> {
+  private async reviewNow(id: string, confirm: ConfirmApproval): Promise<ReviewOutcome> {
     this.requireAllowed()
     const read = (): { manifest: AddonManifest; hash: string } => {
       const m = readManifest(join(this.dir, id), id)
       if (!m.ok) throw new Error(`cannot review ${id}: ${m.reason}`)
       if (isDataOnly(m.manifest)) throw new Error(`${id} has no code: there is nothing to allow`)
+      if (this.builtIn(id)) throw new Error(`${id} is now built into Signoff AI: there is nothing to allow. You can remove it.`)
       return { manifest: m.manifest, hash: folderHash(join(this.dir, id)) }
     }
     const shown = read()
     const before = this.approvals()
     const need = approvalNeed(shown.manifest, shown.hash, before.approvals[id])
-    if (auto && (need === 'none' || before.asked[id] === shown.hash)) return { asked: false, approved: need === 'none' }
-    this.deps.approvals.write({ ...before, asked: { ...before.asked, [id]: shown.hash } })
     const programs: ProgramFound[] = (shown.manifest.languageServers ?? []).map((spec) => ({ spec, found: resolveProgram(spec, this.path()) }))
-    const answer = await confirm(approvalQuestion(shown.manifest, need === 'none' ? 'changed' : need, programs))
+    const answer = await confirm(approvalQuestion(shown.manifest, need === 'none' ? 'changed' : need, programs, shown.hash))
     if (!answer.ok) {
       this.update((s) => withActivity(s, event(id, 'declined', `version ${shown.manifest.version}`)))
-      return { asked: true, approved: false }
+      return { approved: false }
     }
     const after = read()
     if (after.hash !== shown.hash) throw new Error(`${id} changed while you were deciding, so nothing was allowed. Review it again.`)
@@ -180,7 +185,7 @@ export class AddonHost {
     this.keep(id, approval, 'dialog')
     const what = [...shown.manifest.permissions, ...approval.programs.map((p) => `run ${[p.path, ...p.args].join(' ')}`)].join(', ') || 'no permissions'
     this.update((s) => withActivity(s, event(id, 'approved', `${what}${approval.trustChanges ? '; its changes are trusted' : ''}`)))
-    return { asked: true, approved: true }
+    return { approved: true }
   }
 
   // For the main process's own checks of a frame's call (addon-broker.ts): the add-on as it is on disk now, and what
@@ -206,12 +211,12 @@ export class AddonHost {
   // One line per add-on for `signoff addon list` (cli-server.ts asks: only this process can check the signatures).
   lines(): string[] {
     this.requireAllowed()
-    return listAddons(this.dir, this.deps.state.read(), this.approvals().approvals, this.path())
+    return listAddons(this.dir, this.deps.state.read(), this.approvals().approvals, this.path(), (id) => this.builtIn(id))
   }
 
   // The approvals that count: read from the file, and only those the app signed exactly as they stand.
   // One that does not hold (written by something else, changed, or an older signed copy put back) is dropped, and
-  // noted once in Activity. `asked` is not signed: forging it can only keep the app from asking by itself.
+  // noted once in Activity.
   private approvals(): ApprovalData {
     const raw = this.deps.approvals.read()
     const approvals: ApprovalData['approvals'] = {}
@@ -229,7 +234,7 @@ export class AddonHost {
       console.error(`add-on ${id}: its approval in the approvals file was not made in the app, so it is ignored`)
       this.update((s) => withActivity(s, event(id, 'refused', 'an approval that was not made in the app\'s dialog was ignored')))
     }
-    return { approvals, asked: raw.asked }
+    return { approvals }
   }
 
   // Signs an approval and writes it. Signed first: if the file write fails, the old record no longer holds and
@@ -237,7 +242,7 @@ export class AddonHost {
   private keep(id: string, approval: AddonApproval, origin: 'dialog' | 'standing'): void {
     const before = this.approvals() // read first: once signed, the record it replaces no longer holds
     this.deps.seal.sign(id, approval, origin)
-    this.deps.approvals.write({ approvals: { ...before.approvals, [id]: approval }, asked: before.asked })
+    this.deps.approvals.write({ approvals: { ...before.approvals, [id]: approval } })
   }
 
   // A call the main process refused (addon-broker.ts), for the Activity list.
@@ -281,6 +286,32 @@ export class AddonHost {
     })
   }
 
+  // Removes an add-on that is now built into the app: only its own folder inside the add-ons folder, and only while
+  // it still is exactly a shipped version. Anything else is refused. Its stored settings are left as they are.
+  removeBuiltIn(id: string): Promise<void> {
+    return this.serial(id, async () => {
+      if (!addonFolders(this.dir).includes(id)) throw new Error(`no add-on ${id}`)
+      const folder = join(this.dir, id)
+      // A link would make "its folder" some other place.
+      if (lstatSync(folder).isSymbolicLink()) throw new Error(`${id} is a link, not a folder: remove it yourself`)
+      if (!this.builtIn(id)) throw new Error(`${id} is not one of the add-ons built into Signoff AI, so the app does not remove it`)
+      const tracked = await this.inHead(id)
+      rmSync(folder, { recursive: true })
+      if (tracked) {
+        await runGit(this.dir, ['add', '-A', '--', id])
+        await this.git(['commit', '-q', '-m', `remove: ${id} (now built into Signoff AI)`, '--', id])
+      }
+      const before = this.deps.approvals.read()
+      if (before.approvals[id]) this.deps.approvals.write({ approvals: without(before.approvals, id) })
+      this.update((s) => withActivity({ ...s, disabled: s.disabled.filter((x) => x !== id), crashes: without(s.crashes, id), lastError: without(s.lastError, id) }, event(id, 'removed', 'now built into Signoff AI')))
+    })
+  }
+
+  // Whether this folder is exactly a shipped version of an add-on whose work is in the app now.
+  private builtIn(id: string): boolean {
+    return nowBuiltIn(id, join(this.dir, id), this.deps.shipped ?? SHIPPED_ADDONS)
+  }
+
   setSetting(id: string, key: string, value: unknown): Promise<void> {
     return this.serial(id, async () => {
       if (typeof key !== 'string' || !key || key.length > 100) throw new Error('a setting needs a key of at most 100 characters')
@@ -299,9 +330,11 @@ export class AddonHost {
     const m = readManifest(folder, id)
     if (!developerOn && !(m.ok && addonKindAllowed(m.manifest, false))) return null
     const base = { id, settings: s.settings[id] ?? {}, crashes: s.crashes[id] ?? 0, lastError: s.lastError[id] ?? null }
-    if (!m.ok) return { ...base, status: 'invalid', reason: m.reason, manifest: null, hash: null, entryUrl: null, frameUrl: null, dataOnly: false, ask: false, trustChanges: false, granted: [], adds: [], addsPrograms: [] }
+    if (!m.ok) return { ...base, status: 'invalid', reason: m.reason, manifest: null, hash: null, entryUrl: null, frameUrl: null, dataOnly: false, trustChanges: false, granted: [], adds: [], addsPrograms: [] }
     const hash = folderHash(folder)
     const dataOnly = isDataOnly(m.manifest)
+    // Its work is in the app now: no status of its own, no approval, no URLs to load it from.
+    if (this.builtIn(id)) return { ...base, status: 'built-in', reason: NOW_BUILT_IN, manifest: m.manifest, hash, entryUrl: null, frameUrl: null, dataOnly, trustChanges: false, granted: [], adds: [], addsPrograms: [] }
     const { status, need, adds, addsPrograms } = addonStatus(m.manifest, hash, s.disabled, approvals.approvals[id], this.path())
     const fix = status !== 'needs-approval' && held[id] ? `${NEEDS_FIX}: ${held[id]}` : null
     const approved = approvals.approvals[id]?.permissions ?? []
@@ -309,7 +342,7 @@ export class AddonHost {
       ...base, status: fix ? 'disabled' : status, reason: fix ?? approvalReason(need, adds, addsPrograms), manifest: m.manifest, hash,
       granted: status === 'ready' && !fix && !dataOnly ? m.manifest.permissions.filter((p) => approved.includes(p)) : [],
       entryUrl: dataOnly ? null : addonUrl(id, hash, m.manifest.entry!), frameUrl: dataOnly ? null : frameUrl(id, hash), dataOnly,
-      ask: status === 'needs-approval' && approvals.asked[id] !== hash, trustChanges: approvals.approvals[id]?.trustChanges === true, adds, addsPrograms
+      trustChanges: approvals.approvals[id]?.trustChanges === true, adds, addsPrograms
     }
   }
 

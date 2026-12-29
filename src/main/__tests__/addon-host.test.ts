@@ -49,14 +49,14 @@ describe('add-on host', () => {
     writeAddon(dir, 'broken', 'x', { api: 9 })
     let s = await h.list()
     expect(s.safeMode).toBe(false)
-    expect(s.addons.map((a) => [a.id, a.status, a.reason, a.ask])).toEqual([
-      ['broken', 'invalid', 'api 9 is not supported (this app supports 1)', false],
-      ['hello', 'needs-approval', 'needs approval: not allowed yet', true]
+    expect(s.addons.map((a) => [a.id, a.status, a.reason])).toEqual([
+      ['broken', 'invalid', 'api 9 is not supported (this app supports 1)'],
+      ['hello', 'needs-approval', 'needs approval: not allowed yet']
     ])
     await h.review('hello', allow())
     s = await h.list()
     const hello = s.addons[1]
-    expect([hello.status, hello.reason, hello.ask, hello.dataOnly, hello.trustChanges]).toEqual(['ready', null, false, false, false])
+    expect([hello.status, hello.reason, hello.dataOnly, hello.trustChanges]).toEqual(['ready', null, false, false])
     expect(hello.hash).toMatch(/^[a-f0-9]{64}$/)
     expect([hello.entryUrl, hello.frameUrl]).toEqual([`signoff-addon://hello/${hello.hash}/main.js`, `signoff-addon://hello/${hello.hash}/__signoff_frame__.html`])
   })

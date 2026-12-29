@@ -11,7 +11,8 @@ import { time, type BoardState } from '../board/types'
 import { errText, type CatalogItem, type ChatStatus } from '../ide/types'
 import ApprovalCard from './ApprovalCard'
 import { foldTurns, latestTodos, stepsSummary, toRows, toolSummary, waitingInTerminal, type StepsRow, type ToolRow } from './transcript'
-import { MODES } from './modes'
+import { MODES, modeStandsOut } from './modes'
+import { usePlainWords } from '../ide/plain-words'
 import { appendEvents, earlierCount, EMPTY_CHAT, KEEP_EVENTS, loadedEvents, type ChatEvents } from './chat-events'
 import { NEW_CHAT_DRAFT, swapDraft, type ChatDraft } from './chat-drafts'
 import { useVoice } from './use-voice'
@@ -19,6 +20,10 @@ import { MicButton } from './MicButton'
 import JustTalkToggle from './JustTalkToggle'
 import { Redacted } from './Redacted'
 import { MdCode } from '../ide/CodeBlock'
+import { MD_PARTS } from '../ide/md-parts'
+import { hasVisual, interactiveAsk, visualizeAsk } from '../../../shared/visual-kinds'
+import { CHAT_PREFILL, prefillChat, ReviewFilesContext, VisualCommentsContext, VisualScopeContext, type ReviewFiles } from '../visuals/scope'
+import { VISUAL_ROOT } from '../../../shared/visual-comments'
 import { Chev, Icon } from '../ide/icons'
 import { EmptyState } from '../ide/EmptyState'
 import { Flag } from '../board/SignParts'
@@ -58,9 +63,27 @@ type MenuItem = { key: string; label: string; desc: string; source: string; inse
 
 // One Claude message. Markdown parsing is the costly part of a long chat, so a message re-renders only when its own
 // text (or the link setup) changes, not on every change elsewhere in the window.
-const MessageText = memo(function MessageText({ text, md }: { text: string; md: Components }): React.JSX.Element {
+// - streaming: the text is still arriving (a visual block whose fence is open is not drawn yet).
+// - newest: Claude's latest reply; an older one is quoted when you ask to visualize it.
+// Visualize (SIGNOFF-61/D3): puts a short request in the chat box; you send it. Left out on short replies and on
+// replies that already hold a visual. Make it interactive: the same, for a live visual, which costs Claude far more.
+const VISUALIZE_FROM = 160 // characters
+const MessageText = memo(function MessageText({ text, md, session, streaming = false, newest = false }: { text: string; md: Components; session: string | null; streaming?: boolean; newest?: boolean }): React.JSX.Element {
+  const scope = useMemo(() => ({ session, source: text, streaming, place: 'your reply above' }), [session, text, streaming])
+  const visualize = !streaming && text.length >= VISUALIZE_FROM && !hasVisual(text)
   // The small spark marks Claude's side; the text itself stays plain. A run of messages shows the mark once (ide.css).
-  return <div className="msg-claude"><span className="claude-mark" aria-hidden="true"><Icon name="spark" /></span><div className="bubble claude md"><Markdown remarkPlugins={[remarkGfm]} components={md}>{text}</Markdown></div></div>
+  return (
+    <div className="msg-claude">
+      <span className="claude-mark" aria-hidden="true"><Icon name="spark" /></span>
+      <div className="bubble claude md"><VisualScopeContext.Provider value={scope}><Markdown remarkPlugins={[remarkGfm]} components={md}>{text}</Markdown></VisualScopeContext.Provider></div>
+      {visualize && (
+        <div className="msg-acts">
+          <button type="button" className="sm" title="Asks Claude to show this reply as a flow, comparison or chart, drawn by the app. It goes in the chat box; you send it." onClick={() => prefillChat(visualizeAsk(text, newest), session)}><Icon name="spark" />Visualize</button>
+          <button type="button" className="sm" title="Asks Claude to write a live, clickable page for this reply. That takes Claude much longer and costs more than Visualize." onClick={() => prefillChat(interactiveAsk(text, newest), session)}>Make it interactive <span className="meta">slower</span></button>
+        </div>
+      )}
+    </div>
+  )
 })
 
 export type ChatHandle = { prefill: (text: string) => void; send: (text: string) => void }
@@ -116,11 +139,11 @@ const ChatPanel = forwardRef<ChatHandle, Props>(function ChatPanel({ board, refr
   const md = useMemo<Components>(() => {
     const link = (kids: React.ReactNode): React.ReactNode => Children.map(kids, (k) => (typeof k === 'string' ? <Linked text={k} ticket={ticket} session={session} /> : k))
     // Inline code naming a file or definition: a link with a hover preview. Fenced blocks are coloured (ide/CodeBlock).
-    const code: Components['code'] = ({ className, children }) => {
+    const code: Components['code'] = ({ className, children, node }) => {
       const t = String(children)
-      return !className && !t.includes('\n') && looksLikeRef(t) ? <CodeRef text={t} session={session} /> : <MdCode className={className}>{children}</MdCode>
+      return !className && !t.includes('\n') && looksLikeRef(t) ? <CodeRef text={t} session={session} /> : <MdCode className={className} node={node}>{children}</MdCode>
     }
-    return { p: ({ children }) => <p>{link(children)}</p>, li: ({ children }) => <li>{link(children)}</li>, code }
+    return { ...MD_PARTS, p: ({ children }) => <p>{link(children)}</p>, li: ({ children }) => <li>{link(children)}</li>, code }
   }, [ticket, session])
   // A "point 7" link elsewhere: scroll to the newest message that describes it, and highlight it.
   useEffect(() => {
@@ -212,9 +235,18 @@ const ChatPanel = forwardRef<ChatHandle, Props>(function ChatPanel({ board, refr
     }
   }, [session, queued])
 
+  // A change map may read its files from this session's newest open review (a closed review's diffs are not on the board).
+  const reviewFiles = useMemo((): ReviewFiles | null => {
+    const r = board.reviews.filter((x) => x.session === session && x.status === 'open').sort((a, b) => b.created_at.localeCompare(a.created_at))[0]
+    const changes = r?.changes.flatMap((c) => (c.diff === null ? [] : [{ file: c.file, diff: c.diff }]))
+    return r && changes && changes.length === r.changes.length ? { title: r.title, changes } : null
+  }, [board.reviews, session])
+  // This session's comments on visual blocks: each block picks its own (visuals/BlockBody.tsx).
+  const visualComments = useMemo(() => board.comments.filter((c) => c.session_id === session && c.root === VISUAL_ROOT), [board.comments, session])
   const rows = useMemo(() => toRows(events as never[]), [events])
   // One steps row per turn, under your message (all its tool calls); what Claude writes shows below as it comes.
   const shown = useMemo(() => foldTurns(rows), [rows])
+  const newestText = useMemo(() => shown.reduce((at, r, i) => (r.kind === 'text' ? i : at), -1), [shown])
   useEffect(() => {
     scroller.current?.scrollTo({ top: scroller.current.scrollHeight })
   }, [rows.length, live, sent.length])
@@ -275,6 +307,17 @@ const ChatPanel = forwardRef<ChatHandle, Props>(function ChatPanel({ board, refr
       setErr(errText(e))
     }
   }
+  // Visualize on a reply, "Ask Claude to fix" on a block: the request is added to the box, after what is there.
+  useEffect(() => {
+    const on = (e: Event): void => {
+      const { text, session: s } = (e as CustomEvent<{ text: string; session: string | null }>).detail
+      if (s && s !== session) return
+      setInput((now) => (now.trim() ? `${now.replace(/\s+$/, '')}\n${text}` : text))
+      setTimeout(() => box.current?.focus(), 0)
+    }
+    window.addEventListener(CHAT_PREFILL, on)
+    return () => window.removeEventListener(CHAT_PREFILL, on)
+  }, [session])
   useImperativeHandle(ref, () => ({
     prefill: (text) => {
       setInput(text)
@@ -302,6 +345,7 @@ const ChatPanel = forwardRef<ChatHandle, Props>(function ChatPanel({ board, refr
     setInput(m.insert)
     setMenuIndex(0)
   }
+  const simple = usePlainWords() !== null
   // Shift+Tab goes to the chat's terminal, so Claude Code cycles its own modes; the chip shows where it landed.
   const cycleMode = (): void => {
     if (!session || queued) return
@@ -397,7 +441,9 @@ const ChatPanel = forwardRef<ChatHandle, Props>(function ChatPanel({ board, refr
 
   const waiting = useMemo(() => (queued ? null : waitingInTerminal(events as never[])), [events, queued])
 
+  // Visual blocks in the replies and in a plan card read the session's review and its comments from here.
   return (
+    <ReviewFilesContext.Provider value={reviewFiles}><VisualCommentsContext.Provider value={visualComments}>
     <div className="chat">
       {/* No header row: pick, start, rename and remove sessions in the Sessions list; the terminal is in its Terminals tab. */}
       {current?.via === 'chat' && current.context_used ? <ContextMeter used={current.context_used} window={current.context_window} busy={busy} handoff={async () => {
@@ -443,7 +489,7 @@ const ChatPanel = forwardRef<ChatHandle, Props>(function ChatPanel({ board, refr
         {shown.map((r, i) =>
           r.kind === 'steps' ? <Steps key={i} r={r} live={busy && r.live} />
           : r.kind === 'prompt' ? <div key={i} className="bubble you">{r.text}{r.images ? <div className="bubble-meta">{r.images} image{r.images > 1 ? 's' : ''} attached</div> : null}</div>
-          : r.kind === 'text' ? <MessageText key={i} text={r.text} md={md} />
+          : r.kind === 'text' ? <MessageText key={i} text={r.text} md={md} session={session} newest={i === newestText} />
           : r.kind === 'tool' ? <ToolLine key={i} t={r} />
           : r.kind === 'handoff-note' ? <details key={i} className="handoff-note"><summary>Handoff note sent to Claude</summary><pre>{r.text}</pre></details>
           : r.kind === 'notice' ? <div key={i} className="notice-row">{r.text}{r.link && <> <button className="link" onClick={() => setSession(r.link!.to)}>{r.link.label}</button></>}</div>
@@ -451,7 +497,7 @@ const ChatPanel = forwardRef<ChatHandle, Props>(function ChatPanel({ board, refr
           : r.undelivered ? <div key={i} className="err">{r.text} <button className="link" onClick={() => session && window.api.chat.pressEnter(session).catch((e: unknown) => setErr(errText(e)))}>Press Enter</button> <button className="link" onClick={showChatTerminal}>Open terminal</button></div>
           : <div key={i} className="err">{r.text}</div>
         )}
-        {live && <MessageText text={live} md={md} />}
+        {live && <MessageText text={live} md={md} session={session} streaming />}
         {sending && <div className="working-strip quiet" role="status"><Icon name="send" /><b>Sending your message…</b></div>}
         {working && !live && approvals.length === 0 && <WorkingStrip agent={agentName} running={runningNow(current?.activity, lastStep)} since={workingSince(current?.activity)} />}
       </div>
@@ -540,10 +586,11 @@ const ChatPanel = forwardRef<ChatHandle, Props>(function ChatPanel({ board, refr
             <option value="claude">Claude</option>
             <option value="antigravity">Antigravity</option>
           </select>}
-          {!queued && <><select className="mode-pick" value={current?.mode || 'default'} disabled={!session} title="Claude Code permission mode (⇧Tab cycles it)"
+          {/* Simple: the mode is in the Claude asks menu, and here only when it stands out. */}
+          {!queued && <>{(!simple || modeStandsOut(current?.mode)) && <select className="mode-pick" value={current?.mode || 'default'} disabled={!session} title="Claude Code permission mode (⇧Tab cycles it)"
             onChange={(e) => session && void window.api.chat.setMode(session, e.target.value).catch((x: unknown) => setErr(errText(x)))}>
             {MODES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-          </select>
+          </select>}
           {engine === 'claude' && <><select value={replyModel ?? current?.model ?? ''} disabled={!session} onChange={(e) => e.target.value && command(`/model ${e.target.value}`)} title="Model (sends /model)">
             {!(replyModel ?? current?.model) && <option value="">Default model</option>}
             {MODELS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
@@ -575,6 +622,7 @@ const ChatPanel = forwardRef<ChatHandle, Props>(function ChatPanel({ board, refr
         {err && <div className="err">{err}</div>}
       </div>
     </div>
+    </VisualCommentsContext.Provider></ReviewFilesContext.Provider>
   )
 })
 export default ChatPanel

@@ -5,8 +5,11 @@ import type { Notice, NoticeTarget } from '../shared/need-notice'
 import type { AddonsState, LanguageServerCheck, LoadedContributions } from '../shared/addon-api'
 import type { CoreView } from '../shared/core-copy'
 import type { DeveloperState } from '../shared/developer-state'
+import type { AccessPage, AccessView } from '../shared/access-view'
 import type { LspEvent, LspLocationRequest, LspNotification, LspOpened, LspRequest, LspSpots } from '../shared/lsp'
+import type { LanguagesState } from '../shared/language-servers'
 import type { House, LookCheck } from '../shared/look-gate'
+import type { RefCheck } from '../shared/visual-blocks'
 import type { AddedLook, CurrentLook, ImportedLook, LookList, UsedLook } from '../shared/look-api'
 
 // The window gets these calls and nothing else (no raw ipcRenderer).
@@ -39,6 +42,17 @@ const api = {
   updates: {
     open: (): Promise<void> => ipcRenderer.invoke('updates:open')
   },
+  // Sign-in, locks and update notices (main/access-desk.ts). open names a page; main holds the addresses.
+  access: {
+    view: (): Promise<AccessView> => ipcRenderer.invoke('access:view'),
+    signIn: (): Promise<void> => ipcRenderer.invoke('access:signIn'),
+    cancel: (): Promise<void> => ipcRenderer.invoke('access:cancel'),
+    signOut: (): Promise<void> => ipcRenderer.invoke('access:signOut'),
+    check: (): Promise<void> => ipcRenderer.invoke('access:check'),
+    request: (): Promise<void> => ipcRenderer.invoke('access:request'),
+    open: (page: AccessPage): Promise<void> => ipcRenderer.invoke('access:open', page),
+    onChanged: (cb: () => void) => subscribe<null>('access:changed', cb)
+  },
   // Something needs you (activity-notify.ts): show is a notice for the window; open is a clicked macOS notification.
   notices: {
     onShow: (cb: (n: Notice) => void) => subscribe<Notice>('notice:show', cb),
@@ -53,7 +67,8 @@ const api = {
   addons: {
     list: (): Promise<AddonsState> => ipcRenderer.invoke('addons:list'),
     setEnabled: (id: string, on: boolean): Promise<void> => ipcRenderer.invoke('addons:setEnabled', id, on),
-    review: (id: string, auto: boolean): Promise<{ asked: boolean; approved: boolean }> => ipcRenderer.invoke('addons:review', id, auto),
+    review: (id: string): Promise<{ approved: boolean }> => ipcRenderer.invoke('addons:review', id),
+    removeBuiltIn: (id: string): Promise<void> => ipcRenderer.invoke('addons:removeBuiltIn', id),
     call: (id: string, method: 'files.read' | 'process.checkLanguageServers' | 'settings.set', args: unknown[]): Promise<unknown> => ipcRenderer.invoke('addons:call', id, method, args),
     data: (id: string): Promise<LoadedContributions> => ipcRenderer.invoke('addons:data', id),
     undo: (id: string): Promise<void> => ipcRenderer.invoke('addons:undo', id),
@@ -76,6 +91,15 @@ const api = {
     state: (): Promise<CoreView | null> => ipcRenderer.invoke('core:state'),
     cancel: (): Promise<void> => ipcRenderer.invoke('core:cancel'),
     restart: (): Promise<void> => ipcRenderer.invoke('core:restart')
+  },
+  // The app's own language help (main/language-servers.ts), for everyone. turnOn only opens a macOS dialog.
+  languages: {
+    state: (fresh: boolean): Promise<LanguagesState> => ipcRenderer.invoke('languages:state', fresh),
+    turnOn: (language: string): Promise<{ asked: boolean; allowed: boolean }> => ipcRenderer.invoke('languages:turnOn', language),
+    setNever: (language: string, never: boolean): Promise<void> => ipcRenderer.invoke('languages:setNever', language, never),
+    pick: (language: string, server: string): Promise<void> => ipcRenderer.invoke('languages:pick', language, server),
+    open: (server: string, root: string): Promise<LspOpened> => ipcRenderer.invoke('languages:open', server, root),
+    onChanged: (cb: () => void) => subscribe<void>('languages:changed', () => cb())
   },
   // Language servers from add-ons (main/lsp-host.ts).
   lsp: {
@@ -107,8 +131,8 @@ const api = {
     object: (id: string, reason: string) => ipcRenderer.invoke('board:object', id, reason),
     message: (session: string, text: string) => ipcRenderer.invoke('board:message', session, text),
     typed: (session: string, text: string) => ipcRenderer.invoke('board:typed', session, text),
-    verdict: (rid: string, cid: string, verdict: string, comment?: string) => ipcRenderer.invoke('board:verdict', rid, cid, verdict, comment),
-    submit: (rid: string, acceptRest: boolean, note?: string) => ipcRenderer.invoke('board:submit', rid, acceptRest, note),
+    verdict: (rid: string, cid: string, verdict: 'pending' | 'reject' | 'question', comment?: string) => ipcRenderer.invoke('board:verdict', rid, cid, verdict, comment),
+    submit: (rid: string, version: number, note?: string) => ipcRenderer.invoke('board:submit', rid, version, note),
     dismissReview: (rid: string) => ipcRenderer.invoke('board:dismissReview', rid),
     // map: the change touched the map tables (Map β's notes, statuses, comments)
     onChanged: (cb: (change: { map: boolean }) => void) => subscribe<{ map: boolean }>('board:changed', (c) => cb(c))
@@ -152,6 +176,34 @@ const api = {
     delete: (ids: string[]) => ipcRenderer.invoke('session:delete', ids),
     // Restart background sessions (main/stale-sessions.ts): main lists them and asks in a macOS dialog first.
     restartHosted: (): Promise<void> => ipcRenderer.invoke('sessions:restartHosted')
+  },
+  // The result report of a session's ticket, worked out against the requirement you signed (main/delivery-facts.ts).
+  result: {
+    get: (session: string) => ipcRenderer.invoke('result:get', session)
+  },
+  // The factory job of a session's ticket, as the app works it out (main/job-watch.ts); null: none.
+  job: {
+    get: (session: string) => ipcRenderer.invoke('job:get', session),
+    stop: (id: string): Promise<void> => ipcRenderer.invoke('job:stop', id)
+  },
+  // The gate of the open repo(s) (main/gate-setup-session.ts): whether checks are set, and the session that proposes them.
+  gate: {
+    status: () => ipcRenderer.invoke('gate:status'),
+    setup: (repo: string): Promise<string> => ipcRenderer.invoke('gate:setup', repo)
+  },
+  // Time and cost of a session, and of a ticket with its team (main/cost-facts.ts). Only what was recorded.
+  cost: {
+    session: (session: string) => ipcRenderer.invoke('cost:session', session),
+    ticket: (ticket: string) => ipcRenderer.invoke('cost:ticket', ticket)
+  },
+  // Issues labelled for Signoff (main/intake.ts). start: your click on Start; nothing else starts an issue.
+  intake: {
+    list: () => ipcRenderer.invoke('intake:list'),
+    refresh: () => ipcRenderer.invoke('intake:refresh'),
+    saveRepo: (repo: string, label: string, prefix: string) => ipcRenderer.invoke('intake:saveRepo', repo, label, prefix),
+    start: (repo: string, number: number) => ipcRenderer.invoke('intake:start', repo, number),
+    open: (repo: string, number: number) => ipcRenderer.invoke('intake:open', repo, number),
+    onListed: (cb: () => void) => subscribe<void>('intake:listed', () => cb())
   },
   story: {
     get: (session: string) => ipcRenderer.invoke('story:get', session),
@@ -237,6 +289,12 @@ const api = {
     list: (root: string, dir: string): Promise<{ name: string; path: string; dir: boolean }[]> => ipcRenderer.invoke('code:list', root, dir),
     reveal: (root: string, path: string): Promise<void> => ipcRenderer.invoke('code:reveal', root, path)
   },
+  // Visual blocks (main/ipc-visuals.ts): the file:line a block cites, checked; a local picture as a data: URL.
+  visuals: {
+    refs: (session: string | null, items: { ref: string; label?: string | null }[]): Promise<RefCheck[]> => ipcRenderer.invoke('visuals:refs', session, items),
+    image: (session: string | null, src: string): Promise<{ ok: true; url: string } | { ok: false; why: string }> => ipcRenderer.invoke('visuals:image', session, src),
+    live: (session: string | null, file: string): Promise<{ ok: true; url: string } | { ok: false; why: string }> => ipcRenderer.invoke('visuals:live', session, file)
+  },
   setup: {
     check: () => ipcRenderer.invoke('setup:check'),
     installClaude: () => ipcRenderer.invoke('setup:installClaude'),
@@ -260,6 +318,10 @@ const api = {
     create: (s: Record<string, unknown>): Promise<string> => ipcRenderer.invoke('catalog:create', s)
   },
   shortcuts: { info: () => ipcRenderer.invoke('shortcuts:info') },
+  // A lead's Review loop list: each piece of its team with its gate and its findings (main/gate-runner.ts).
+  team: {
+    reviewLoop: (lead: string) => ipcRenderer.invoke('team:reviewLoop', lead)
+  },
   workflows: {
     list: () => ipcRenderer.invoke('workflows:list'),
     save: (w: unknown) => ipcRenderer.invoke('workflows:save', w),
@@ -280,6 +342,7 @@ const api = {
   },
   comments: {
     add: (c: { session: string; root: string; path: string; start: number; end: number; code: string; text: string }) => ipcRenderer.invoke('comments:add', c),
+    addVisual: (c: { session: string; visual: string; part: string; label: string; title: string; text: string }) => ipcRenderer.invoke('comments:addVisual', c),
     edit: (id: number, text: string) => ipcRenderer.invoke('comments:edit', id, text),
     remove: (id: number) => ipcRenderer.invoke('comments:remove', id),
     send: (session: string, ids: number[]) => ipcRenderer.invoke('comments:send', session, ids)

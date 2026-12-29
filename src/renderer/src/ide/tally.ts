@@ -1,6 +1,6 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { statusChip, type ChipKind, type SessionStatus } from './session-list'
+import { matchesName, statusChip, type ChipKind, type SessionStatus } from './session-list'
 
 // The status bar's tally: how many sessions need you, work, are done or are stuck ("2 need you · 2 working").
 // - Each session counts once. Something waiting on you (a question, a change, a permission) puts it under
@@ -36,12 +36,13 @@ export function tally(sessions: readonly Counted[], waiting: ReadonlyMap<string,
 export const inTally = <T extends Counted>(sessions: readonly T[], waiting: ReadonlyMap<string, number>, kind: TallyKind): T[] =>
   sessions.filter((s) => tallyKind(s, waiting.get(s.id) ?? 0) === kind)
 
-// What the Sessions list shows for a tally pick. The list stays grouped, so each picked session keeps its place:
+// What the Sessions list shows for a tally pick, a typed name, or both. The list stays grouped, so each picked session keeps its place:
 // - ids: the picked sessions and every session they sit under (a parent is shown even when it was not picked);
 // - picked: how many were picked, for the line above the list.
-export function tallyPick<T extends Counted & { parent_id: string | null }>(sessions: readonly T[], waiting: ReadonlyMap<string, number>, kind: TallyKind): { ids: ReadonlySet<string>; picked: number } {
+// kind null: every status. query empty: every name.
+export function tallyPick<T extends Counted & Parameters<typeof matchesName>[0] & { parent_id: string | null }>(sessions: readonly T[], waiting: ReadonlyMap<string, number>, kind: TallyKind | null, query = ''): { ids: ReadonlySet<string>; picked: number } {
   const byId = new Map(sessions.map((s) => [s.id, s]))
-  const picked = inTally(sessions, waiting, kind)
+  const picked = (kind ? inTally(sessions, waiting, kind) : sessions).filter((s) => matchesName(s, query))
   const ids = new Set<string>()
   for (const s of picked) {
     // Up the chain until the top, a parent that is not in the list, or one already added (also ends a loop).

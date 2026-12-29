@@ -7,7 +7,8 @@ import { basename, join } from 'path'
 // - Each task runs in a visible terminal tab, so the user sees the exact command.
 // - The window can only run a task by id from this list, never an arbitrary command.
 
-export type TaskGroup = 'launch' | 'console' | 'test' | 'seed' | 'other'
+// gate: the repo's own checks, which the app runs on a team member's commit before a hand-over (shared/gate.ts).
+export type TaskGroup = 'launch' | 'console' | 'test' | 'seed' | 'other' | 'gate'
 // root: the repo it runs in (the open folder, or a repo inside it). Commands Claude added have source 'custom'.
 export type Task = { id: string; label: string; command: string; group: TaskGroup; source: string; root: string; repo: string }
 export type Custom = { label: string; command: string; group: TaskGroup }

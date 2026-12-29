@@ -55,8 +55,7 @@ function withHistory(db: Store, decisions: number): void {
     b.queueMessage(db, 's1', `answer to ${id}`, 'board', id)
     if (i % 2 === 0) {
       const r = b.addReview(db, { ticket: 'KA-1', session: 's1', title: `Review ${i}`, patch: PATCH, sensitive: [], checks: [], impact: null })
-      b.setVerdict(db, r.id, 'C1', 'accept')
-      b.submitReview(db, r.id)
+      b.submitReview(db, r.id, { version: 1 })
     }
   }
   b.popMessages(db, 's1')
@@ -160,7 +159,9 @@ describe('what a change sends', () => {
       () => b.addToThread(db, 'KA-1/D2', 'claude', 'an old one, same second'), () => b.reopen(db, 'KA-0/D1'), () => b.withdraw(db, 'KA-0/D1', 'you', 'not needed'),
       () => b.postDecision(db, { ticket: 'KA-3', number: 'D2', session: 's2', question: 'Told, not asked', level: 'inform', recommend: 'done', evidence: ['x.rb:1'] }),
       () => { const r = b.addReview(db, { ticket: 'KA-3', session: 's2', title: 'R', patch: PATCH, sensitive: [], checks: [], impact: null }); b.setVerdict(db, r.id, 'C1', 'question', 'why this?') },
-      () => { const r = readBoard(db).reviews.at(-1)!; b.reviewReply(db, r.id, 'C1', 'claude', 'because'); b.setVerdict(db, r.id, 'C1', 'accept'); b.submitReview(db, r.id) },
+      () => { const r = readBoard(db).reviews.at(-1)!; b.reviewReply(db, r.id, 'C1', 'claude', 'because'); b.setVerdict(db, r.id, 'C1', 'reject', 'shorter') },
+      () => b.addReview(db, { ticket: 'KA-3', session: 's2', title: 'R', patch: PATCH, sensitive: [], checks: [], impact: null }), // the new version, in place
+      () => b.submitReview(db, readBoard(db).reviews.at(-1)!.id, { version: 2 }),
       () => b.reviewReply(db, readBoard(db).reviews[0].id, 'C1', 'you', 'a late note on a closed review'),
       () => b.dismissReview(db, b.addReview(db, { ticket: 'KA-3', session: 's2', title: 'R2', patch: PATCH, sensitive: [], checks: [], impact: null }).id),
       () => b.queueMessage(db, 's2', 'hello', 'board'), () => b.popMessages(db, 's2', 'terminal'),

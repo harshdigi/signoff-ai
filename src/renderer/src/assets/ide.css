@@ -66,6 +66,8 @@ select, input { font: inherit; color: var(--ink); background: var(--panel); bord
 /* banners */
 .trust, .notice { display: flex; gap: 10px; align-items: center; padding: 6px 12px; background: var(--warn-tint); border-bottom: 1px solid var(--brand-edge); flex-wrap: wrap; }
 .notice { cursor: pointer; }
+/* Add-ons waiting for your OK (SIGNOFF-63): one slim line on the page's own fill, not a warning. */
+.notice.quiet { cursor: default; background: transparent; border-bottom-color: var(--line); font-size: 12px; padding: 3px 12px; gap: 6px; }
 
 /* main area */
 .ide-main { flex: 1; display: flex; min-height: 0; }
@@ -199,6 +201,47 @@ details.fold > summary::-webkit-details-marker { display: none; }
 .claude-mark { display: flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 8px; background: var(--accent-tint); color: var(--accent); }
 .claude-mark .icon { width: 15px; height: 15px; }
 .msg-claude + .msg-claude .claude-mark { visibility: hidden; height: 0; }
+/* Visualize: one small button at a reply's top corner, shown while the pointer or the keyboard is on the reply. */
+.msg-claude { position: relative; }
+.msg-acts { position: absolute; top: -13px; right: 0; opacity: 0; transition: opacity var(--dur-2); }
+.msg-claude:hover > .msg-acts, .msg-acts:focus-within { opacity: 1; }
+.msg-acts button { display: inline-flex; align-items: center; gap: 5px; box-shadow: var(--shadow-1); }
+.msg-acts .icon { width: 11px; height: 11px; }
+/* Visual blocks (SIGNOFF-61): only the placeholder is styled here; the blocks' own styles load with them (visuals.css). */
+.vb-skel { display: flex; flex-direction: column; gap: 8px; margin: 10px 0; padding: 12px 14px; border: 1px dashed var(--line-strong); border-radius: var(--r-3); font: 13px/1.45 var(--font-ui); }
+.vb-skel-name { color: var(--quiet); font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.vb-skel-bar { height: 10px; border-radius: 5px; background: var(--raise); animation: vb-skel 1.1s var(--ease-in-out) infinite alternate; }
+.vb-skel-bar.short { width: 55%; }
+.vb-skel.failed pre { margin: 0; }
+@keyframes vb-skel { to { opacity: .4; } }
+@media (prefers-reduced-motion: reduce) { .vb-skel-bar { animation: none; } }
+/* Progress of a checklist: a visual block's (visuals/blocks.tsx Steps) and a plain task list's (MdUpgrades.tsx). */
+.vb-steps-top { display: flex; align-items: center; gap: 10px; margin-bottom: 9px; }
+.vb-steps-count { color: var(--ink-2); font-size: 12px; white-space: nowrap; }
+.vb-progress { flex: 1; height: 6px; border-radius: 3px; background: var(--raise); overflow: hidden; }
+.vb-progress i { display: block; height: 100%; border-radius: 3px; background: var(--ok-solid); }
+/* What the app adds to plain Markdown by itself (visuals/MdUpgrades.tsx): a table that sorts and can be a chart,
+   a task list with its progress, a list of file references as chips, a button under an ASCII drawing. */
+.md-table { margin: 0 0 8px; }
+.md-table-bar { display: flex; justify-content: flex-end; }
+.md-table-bar button { font-size: 11.5px; }
+.md .md-sort { cursor: pointer; user-select: none; white-space: nowrap; }
+.md .md-sort::after { content: ' ↕'; opacity: .45; }
+.md .md-sort.asc::after { content: ' ↑'; opacity: 1; }
+.md .md-sort.desc::after { content: ' ↓'; opacity: 1; }
+.md-tasks { margin: 0 0 8px; }
+.md-tasks .vb-steps-top { max-width: 420px; margin-bottom: 4px; }
+.md-tasks ul { margin: 0; padding-left: 4px; list-style: none; }
+.md ul.md-refs { display: flex; flex-wrap: wrap; gap: 5px 6px; margin: 0 0 8px; padding: 0; list-style: none; }
+.md-ascii-offer { margin: -4px 0 8px; }
+.msg-acts { display: flex; gap: 5px; }
+.msg-acts .meta { font-size: 10.5px; }
+/* A local picture in a message (visuals/LocalImage.tsx): inline, click to see it larger. */
+.md-img { display: inline-block; max-width: 100%; padding: 0; border: 1px solid var(--line); border-radius: var(--r-2); background: var(--well); line-height: 0; overflow: hidden; cursor: zoom-in; }
+.md-img img { display: block; max-width: 100%; max-height: 360px; }
+.md-img-note { color: var(--quiet); font-size: 12px; }
+.md-img-large { position: fixed; inset: 0; z-index: 1200; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 32px; background: color-mix(in srgb, var(--desk) 90%, transparent); cursor: zoom-out; }
+.md-img-large img { max-width: 100%; max-height: calc(100% - 44px); border-radius: var(--r-2); background: var(--well); box-shadow: var(--shadow-3); }
 .bubble.claude { background: transparent; padding: 3px 0 0; font-size: var(--fs-4); line-height: 1.6; }
 .bubble.claude > :last-child { margin-bottom: 0; }
 /* What stands in Claude's column lines up with its text, past the spark. */
@@ -531,9 +574,23 @@ button.danger:active:not(:disabled) { background: var(--bad-tint); box-shadow: i
 .sess-filter button { flex: none; }
 .row-act { font-size: 11px; padding: 0 5px; line-height: 16px; }
 .side-item.editing input { width: 100%; }
+.sess-find { width: 100%; margin: 0 0 6px; }
+.sess-tidy { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; padding: 8px 6px 2px; }
+/* Rows clip what is drawn outside them: the keyboard's ring goes inside. */
+:is(.side-item, .sr-line, .etab, .btab, .dropdown > div):focus-visible { outline-offset: -2px; }
 .side-item.removed { color: var(--quiet); }
 .side-item.removed .row-act { margin-left: auto; }
-.removed-toggle { margin: 8px 6px 2px; font-size: 12px; }
+.sess-foot { margin-top: 12px; padding-top: 6px; border-top: 1px solid var(--line); }
+.foot-fold { display: flex; align-items: center; width: 100%; padding: 4px 6px; border: none; border-radius: 4px; background: none; color: var(--quiet); font-size: 12px; text-align: left; }
+.foot-fold:hover:not(:disabled) { background: var(--raise); color: var(--ink); }
+.foot-fold:disabled { opacity: 1; cursor: default; }
+.foot-fold .n { font-variant-numeric: tabular-nums; }
+.foot-fold:focus-visible { outline-offset: -2px; }
+.foot-acts { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px; padding: 4px 6px; }
+.sess-foot .side-item { padding-left: 20px; }
+/* Removed rows: the name has the row; Restore and Delete show on the row under the pointer or the keyboard. */
+.sess-foot .side-item.removed { position: relative; cursor: default; }
+.sess-foot .side-item.removed:not(:hover, :focus-within) > :not(.name, .pill) { position: absolute; opacity: 0; pointer-events: none; }
 .head-rename input { width: 160px; }
 
 /* Long unbroken text (paths, class names, URLs, commands) stays inside cards in the chat and on board pages. */
@@ -555,6 +612,8 @@ button.danger:active:not(:disabled) { background: var(--bad-tint); box-shadow: i
 .todo.completed { color: var(--quiet); text-decoration: line-through; }
 .todo.in_progress { color: var(--accent); font-weight: 600; }
 .plan-body { max-height: 260px; overflow-y: auto; background: var(--bg); border-radius: 6px; padding: 6px 10px; margin: 6px 0; }
+/* A plan that holds a visual block gets more room: a picture in a 260px window reads badly. */
+.plan-body:has(.vb) { max-height: 460px; }
 
 /* terminal chats */
 .mode-chip { font-size: 12px; border-radius: 12px; padding: 2px 10px; }
@@ -657,6 +716,33 @@ button.ref { all: unset; cursor: pointer; color: var(--accent); text-decoration:
 .testplan .tp-row { display: flex; gap: 8px; align-items: center; }
 .testplan .tp-title { flex: 1; }
 .testplan .tp-field { display: grid; grid-template-columns: 70px 1fr; gap: 6px; margin-top: 4px; }
+/* The requirement and the result (SIGNOFF-62): the signed text on a card, the Result page, criteria in the test plan.
+   A criterion's status is always a word; its colour only repeats it. */
+.testplan .tp-group { margin-bottom: 14px; }
+.testplan .tp-criterion { display: flex; gap: 8px; align-items: baseline; padding: 5px 0; border-bottom: 1px solid var(--line); }
+.testplan .tp-criterion-text { flex: 1; font-weight: 600; }
+.testplan .tp-none { margin: 6px 0; }
+.criterion-state { flex: none; font-weight: 700; }
+.criterion-state.met { color: var(--ok); }
+.criterion-state.not-met { color: var(--bad); }
+.criterion-state.not-verified { color: var(--brand-ink); }
+/* Review loop (a lead's Agents tab): one row per piece: the piece, its gate, its findings. */
+.loop-row { display: grid; grid-template-columns: minmax(110px, 1fr) minmax(220px, 2.4fr) minmax(220px, 2.4fr); gap: 4px 16px; align-items: baseline; padding: 6px; border-top: 1px solid var(--line); }
+.loop-row:last-child { border-bottom: 1px solid var(--line); }
+.loop-row .loop-piece { justify-self: start; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.loop-row .pill { margin-left: 6px; white-space: nowrap; }
+.md.report { max-width: 860px; line-height: 1.5; }
+.md.report h1 { margin: 2px 0 6px; font-size: 15px; }
+.md.report h2 { margin: 16px 0 5px; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--quiet); }
+.md.report ul, .md.report ol { margin: 2px 0 6px; padding-left: 22px; }
+.md.report li { margin: 2px 0; }
+.md.report pre { margin: 4px 0 8px; font-size: 12px; }
+.md.report.clamp { max-height: 340px; overflow: hidden; mask-image: linear-gradient(#000 80%, transparent); }
+.card .signed-text > .link { margin-top: 2px; }
+.result .result-head { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; }
+.result .empty-state p { max-width: 560px; }
+.result .require-command { display: block; width: fit-content; margin: 8px auto 0; white-space: nowrap; }
+.testplan .tp-group:last-of-type { margin-bottom: 4px; }
 
 /* Ship (ide/Ship.tsx) */
 .ship .ship-row { display: flex; gap: 8px; align-items: baseline; padding: 6px 0; border-bottom: 1px solid var(--line); }
@@ -778,6 +864,9 @@ button.ref { all: unset; cursor: pointer; color: var(--accent); text-decoration:
 .fv-save { margin-left: auto; }
 .fv-conflict { display: flex; gap: 8px; align-items: center; padding: 6px 10px; background: var(--brand-tint); border-bottom: 1px solid var(--edge); flex: none; }
 .etab .dirty { margin-left: 6px; font-size: 10px; color: var(--brand-ink); }
+/* Smarter help for this file's language is available (ide/FileView.tsx; SIGNOFF-63): a bar, never a dialog. */
+.fv-help { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 6px 10px; background: var(--brand-tint); border-bottom: 1px solid var(--edge); flex: none; font-size: 12px; }
+.fv-help-text { flex: 1; min-width: 220px; }
 .file-icon.glyph { display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; line-height: 1; font-size: 15px; }
 .goto-peek { position: fixed; z-index: 1000; width: 500px; max-height: 250px; overflow-y: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 6px 24px #0003; padding: 4px; font-size: 12px; outline: none; }
 .goto-title { color: var(--quiet); padding: 2px 6px 4px; }
@@ -820,6 +909,14 @@ button.ref { all: unset; cursor: pointer; color: var(--accent); text-decoration:
 .wf-not li { color: var(--quiet); }
 .wf-warn { color: var(--warn); }
 .wf-edit textarea { min-height: 44px; }
+/* Factories (SIGNOFF-62): the hint over the list. The job chip of a session's tab row is further down. */
+.wf-factory-hint { padding: 0 8px 4px; font-size: 12px; }
+/* The checks of each open repo, over the factories. The pill carries the colour; the words say it too. */
+.wf-checks { display: flex; flex-direction: column; gap: 8px; padding: 2px 8px 8px; font-size: 12px; }
+.wf-check { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.wf-check .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.wf-row .name { flex: none; }
+.wf-row .dir { flex: 1; min-width: 0; }
 /* open for product */
 .pill.product { color: var(--parked); border-color: var(--parked); background: var(--parked-tint); }
 .pill.later { color: var(--quiet); border-color: var(--quiet); }
@@ -898,7 +995,8 @@ button.ref { all: unset; cursor: pointer; color: var(--accent); text-decoration:
 .sensitive-box ul { margin: 4px 0 0; padding-left: 18px; }
 /* A context line with its tag: Verified (checked against the code or a test) or Inferred. The word carries it. */
 .point { display: flex; gap: 7px; align-items: baseline; margin: 4px 0; line-height: 1.45; }
-.point-tag { flex: none; padding: 0 5px; border-radius: var(--r-1); font-size: 10.5px; font-weight: 700; line-height: 16px; box-shadow: inset 0 0 0 1px currentColor; }
+/* .vb-tag: the same tag on a visual block's file:line (assets/visuals.css). */
+.point-tag, .vb-tag { flex: none; padding: 0 5px; border-radius: var(--r-1); font-size: 10.5px; font-weight: 700; line-height: 16px; box-shadow: inset 0 0 0 1px currentColor; }
 .point-tag.verified { color: var(--ok); }
 .point-tag.inferred { color: var(--brand-ink); }
 .impact { margin: 8px 0; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; }
@@ -919,8 +1017,8 @@ button.ref { all: unset; cursor: pointer; color: var(--accent); text-decoration:
 .card .opt .opt-key { color: var(--quiet); font: 700 11px var(--font-mono); }
 .card .opt .opt-letter { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; margin-top: 1px; border-radius: 5px; background: var(--raise); color: var(--ink-2); font: 700 10.5px var(--font-mono); }
 .card .opt.chosen .opt-letter { background: var(--ok-solid); color: var(--on-ok); }
-.card .opt .suggests { display: inline-flex; align-items: center; gap: 3px; height: 17px; padding: 0 7px 0 5px; border-radius: var(--r-full); background: var(--accent-tint); color: var(--accent); font-size: 10.5px; font-weight: 700; white-space: nowrap; }
-.suggests .icon { width: 10px; height: 10px; stroke-width: 2.2; }
+.card .opt .suggests, .vb-suggests { display: inline-flex; align-items: center; gap: 3px; height: 17px; padding: 0 7px 0 5px; border-radius: var(--r-full); background: var(--accent-tint); color: var(--accent); font-size: 10.5px; font-weight: 700; white-space: nowrap; }
+.suggests .icon, .vb-suggests .icon { width: 10px; height: 10px; stroke-width: 2.2; }
 .opt-why { margin-top: 4px; font-size: 11.5px; line-height: 1.4; color: var(--quiet); }
 .opt-why b { color: var(--ink-2); font-weight: 600; }
 .card .opt .opt-what { margin-top: 1px; }
@@ -929,6 +1027,7 @@ button.ref { all: unset; cursor: pointer; color: var(--accent); text-decoration:
 .opt.chosen .pill.answered { color: var(--ok); border-color: var(--ok); }
 button.sm { padding: 2px 9px; font-size: 12px; }
 button.ok { color: var(--ok); } button.warn { color: var(--warn); } button.bad { color: var(--bad); }
+.file-group { margin-top: 12px; font-size: 12px; font-weight: 600; color: var(--ink-2); }
 .file-box { border: 1px solid var(--line); border-radius: 8px; margin-top: 10px; overflow: hidden; background: var(--bg); }
 .file-head, .code-head { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 10px; background: var(--panel); border: none; border-radius: 0; text-align: left; font-size: 12.5px; color: var(--ink); }
 button.file-head:hover { background: var(--sel); }
@@ -1245,14 +1344,44 @@ body.map-resizing { cursor: col-resize; user-select: none; }
 .asks-chip.off { border-color: var(--brand-edge); }
 .asks-chip .asks-off { color: var(--warn); font-size: 11px; }
 .dropdown.asks-menu { width: 390px; max-width: calc(100vw - 24px); padding: 0; }
-.dropdown.asks-menu > div.asks-body { padding: 12px; white-space: normal; cursor: default; overflow: visible; }
-.dropdown.asks-menu > div.asks-body:hover { background: none; }
+.dropdown.asks-menu > div.asks-body, .dropdown.job-menu > div.job-panel { padding: 12px; white-space: normal; cursor: default; overflow: visible; }
+.dropdown.asks-menu > div.asks-body:hover, .dropdown.job-menu > div.job-panel:hover { background: none; }
+/* The job chip (SIGNOFF-62), left of the project map switch: a status chip the size of the Claude asks chip. The
+   status chip's looks carry the colour; the icon and the words say the state too.
+   - Every form of its text is in it. data-short (JobChip's fit) shows one, so a narrow row drops words, not a line.
+     4: no words, the icon only.
+   - While it waits for you the chip opens the card, and the arrow beside it opens the panel. */
+.job { display: inline-flex; align-items: stretch; gap: 2px; }
+.status-chip.job-chip { height: auto; min-height: calc(1lh + 8px); gap: 6px; padding: 3px 10px; font-size: 12px; line-height: inherit; white-space: nowrap; cursor: pointer; }
+.status-chip.job-chip.idle { background: var(--panel); color: var(--quiet); }
+.job-chip:hover { border-color: currentColor; }
+.job-chip.needs-you:hover { background: var(--brand-hover); }
+.job-chip-text { display: none; }
+.job-chip:not([data-short]) [data-form="0"], .job-chip[data-short="0"] [data-form="0"], .job-chip[data-short="1"] [data-form="1"], .job-chip[data-short="2"] [data-form="2"], .job-chip[data-short="3"] [data-form="3"] { display: inline; }
+.status-chip.job-chip[data-short="4"] { padding: 3px 7px; }
+.job-chip .chev { margin: 0 0 0 2px; }
+.status-chip.job-chip-more { padding: 3px 7px; }
+.job-chip-more .chev { margin: 0; }
+.job-stale { align-self: center; margin-left: 4px; white-space: nowrap; }
+/* Its panel: the job top to bottom (one column, fixed width). */
+.dropdown.job-menu { width: 340px; max-width: calc(100vw - 24px); padding: 0; }
+.job-panel { display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
+.job-panel-head { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.job-stages { list-style: none; margin: 2px 0; padding: 6px 0; display: flex; flex-direction: column; gap: 5px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.job-stage { display: flex; align-items: center; gap: 8px; }
+.job-stage.current .job-stage-name { font-weight: 700; }
+.job-waits, .job-missing { margin: 0; }
+.job-missing { padding-left: 18px; }
+.job-panel > button.link { align-self: flex-start; }
+.job-panel-foot { display: flex; align-items: center; gap: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
 .asks-title { font-weight: 600; margin-bottom: 8px; }
 .asks-auto { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin: 6px 0 8px; padding: 8px; border: 1px solid var(--brand-edge); border-radius: 6px; background: var(--warn-tint); font-size: 12px; }
 .asks-auto .meta { flex-basis: 100%; }
 .asks-auto-btns { display: inline-flex; gap: 6px; }
 .asks-always, .auto-always { display: flex; gap: 6px; align-items: flex-start; margin: 8px 0; }
 .asks-always .icon, .auto-always .icon { width: 13px; height: 13px; flex: none; margin-top: 2px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.asks-mode { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; margin: 8px 0; padding-top: 8px; border-top: 1px solid var(--line); }
+.asks-mode .meta { flex-basis: 100%; }
 .asks-foot { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding-top: 8px; border-top: 1px solid var(--line); }
 /* Customize sits above the menu it was opened from (menus are z-index 1000). */
 .overlay.asks-overlay { z-index: 1100; }
@@ -1337,6 +1466,23 @@ body.app-idle .need-notices:hover .need-notice-clock { animation-play-state: pau
 .trusted-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Extensions & health (Settings → Advanced): add-ons on the left, what runs on the right. */
 .ext-health h4 { margin: 6px 0 10px; font-size: 14px; }
+/* Settings → General → Languages (ide/LanguagesPage.tsx; SIGNOFF-63): layout only, colours are the pills' own. */
+.lang-page h4 { margin: 14px 0 6px; font-size: 14px; }
+.lang-list { border: 1px solid var(--line); border-radius: 8px; margin-top: 8px; }
+.lang-row { padding: 6px 10px; border-bottom: 1px solid var(--line); }
+.lang-row:last-child { border-bottom: none; }
+.lang-main { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-height: 24px; }
+.lang-name { min-width: 190px; }
+.lang-missing { margin-top: 10px; }
+.lang-missing > summary { cursor: pointer; color: var(--quiet); font-size: 12px; }
+.lang-install { margin-top: 4px; font-size: 12px; }
+.lang-install summary { cursor: pointer; color: var(--quiet); }
+.lang-install-server { margin: 6px 0; }
+.lang-install-line { display: flex; align-items: center; gap: 8px; margin-top: 3px; }
+.lang-install-line .meta { min-width: 70px; }
+.set-body .file-type-row { gap: 8px; margin-top: 6px; }
+.set-body .file-type-row > input:not([type]) { flex: none; width: 170px; min-width: 0; }
+.file-type-key { min-width: 120px; }
 .ext-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; align-items: start; }
 .ext-col { min-width: 0; padding-bottom: 6px; border: 1px solid var(--line); border-radius: 8px; }
 .ext-col .side-body { overflow: visible; padding-bottom: 4px; }
@@ -1400,3 +1546,33 @@ body.app-idle .need-notices:hover .need-notice-clock { animation-play-state: pau
 .empty-state.compact > svg { width: 104px; height: 72px; }
 .empty-state.compact .display { font-size: 16px; letter-spacing: -.01em; }
 .empty-state.compact p { font-size: 12px; line-height: 1.45; }
+
+/* Time and cost (SIGNOFF-62): the open session's chip in the status bar, a ticket's table. Then issues labelled for Signoff. */
+.cost-chip { font-variant-numeric: tabular-nums; }
+/* A narrow window: the plan limit stays in the chip's tooltip, so the branch and the Terminal button keep their room. */
+@media (max-width: 1180px) { .cost-chip-limit { display: none; } }
+.cost-table { border-collapse: collapse; margin: 4px 0 8px; font-size: 12px; }
+.cost-table th, .cost-table td { text-align: left; padding: 3px 18px 3px 0; white-space: nowrap; }
+.cost-table th.num, .cost-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.cost-table th { font-weight: 600; border-bottom: 1px solid var(--line); }
+.cost-table tr.total td { border-top: 1px solid var(--line); font-weight: 600; }
+.cost-table td.title { max-width: 340px; overflow: hidden; text-overflow: ellipsis; }
+.tb-btn .count { margin-left: 2px; }
+.intake { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 12px; }
+.intake-head { display: flex; align-items: baseline; gap: 8px; }
+.intake-repo { margin: 10px 0 2px; font-weight: 600; }
+.intake-row { display: flex; align-items: baseline; gap: 8px; padding: 4px 0; }
+.intake-row .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.intake > p.meta { margin: 10px 0 0; line-height: 1.45; }
+.intake-set { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 2px 0 6px; }
+.intake-set-repo { font-weight: 600; min-width: 150px; }
+.set-body .intake-set .inline > input:not([type]) { flex: none; width: 150px; min-width: 0; }
+.set-body .intake-set .inline > input.intake-prefix:not([type]) { width: 64px; }
+.intake-set > .meta { flex-basis: 100%; margin-top: -6px; }
+
+/* Sign-in, locks and update notices (ide/Access.tsx). Over everything, the first-run setup included. */
+.overlay.access-overlay { z-index: 1200; }
+.dialog.access { width: 460px; }
+.dialog.access p { margin: 0 0 10px; line-height: 1.5; }
+.dialog.access .bar { display: flex; gap: 8px; align-items: center; margin-top: 14px; }
+.notice.access-line { cursor: default; }

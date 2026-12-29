@@ -8,9 +8,11 @@ import { Icon } from './icons'
 import { ConfirmAct } from '../components/ConfirmAct'
 
 // Run (left bar): what each repo in the folder can run, one folded group per repo (▶ on the header starts its app),
-// each command tagged Launch / Console / Test / Data / Other.
+// each command tagged Launch / Console / Test / Data / Other / Gate.
 // Each runs in a visible terminal tab. ✦ on a repo asks Claude to add what the files alone do not show.
-const GROUPS: [Task['group'], string][] = [['launch', 'Launch'], ['console', 'Console'], ['test', 'Test'], ['seed', 'Data'], ['other', 'Other']]
+// Gate: the repo's own checks, which the app runs on a team member's commit before a hand-over. Set by a gate card
+// you approve (signoff gate propose), or by signoff run add --group gate from your own terminal.
+const GROUPS: [Task['group'], string][] = [['launch', 'Launch'], ['console', 'Console'], ['test', 'Test'], ['seed', 'Data'], ['other', 'Other'], ['gate', 'Gate']]
 
 const findPrompt = (root: string): string => [
   `Look at ${root} and work out how to run it for local development: the server(s), workers, the consoles this stack offers`,

@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest'
 import { openStore, type Store } from '../store'
 import { recordActivity } from '../../shared/activity'
 import { requestApproval, answerApproval } from '../../shared/approvals'
-import { addReview, answer, postDecision, touchSession } from '../../shared/board'
+import { addReview, answer, postDecision, setVerdict, touchSession } from '../../shared/board'
 import type { Notice } from '../../shared/need-notice'
 import { ActivityNotifier, KEEP_CLOSED_KEYS, NOTIFY_REPEAT_MS } from '../activity-notify'
 
@@ -89,6 +89,19 @@ describe('board items that need you', () => {
       { key: `review:${rid}`, line: 'Change to review: Login fix', session: 'Fix login', target: { session: 's1', tab: 'files' } },
       { key: `approval:${a.id}`, line: 'Allow or deny: Bash', session: 'Fix login', target: { session: 's1', tab: 'chat' } }
     ])
+  })
+
+  it('a review you asked to change is told again when its new version is there, not while Claude works on it', () => {
+    const { db, n, mac } = setup()
+    const review = (patch: string): string => addReview(db, { ticket: 'KA-1', session: 's1', title: 'Login fix', patch, sensitive: [], checks: [], impact: null }).id
+    const rid = review(PATCH)
+    n.check()
+    setVerdict(db, rid, 'C1', 'reject', 'shorter')
+    n.check()
+    expect(mac.map((m) => m.key)).toEqual([`review:${rid}`])
+    expect(review(PATCH + '+more\n')).toBe(rid)
+    n.check()
+    expect(mac.map((m) => m.key)).toEqual([`review:${rid}`, `review:${rid}:2`])
   })
 
   it('an item resolved before it was seen is not told, and a told one is not told again when it reappears', () => {

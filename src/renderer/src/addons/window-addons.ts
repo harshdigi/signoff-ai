@@ -1,10 +1,9 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import type * as monaco from 'monaco-editor'
-import setiThemeUrl from '@codingame/monaco-vscode-theme-seti-default-extension/resources/vs-seti-icon-theme.json?url'
-import setiFontUrl from '@codingame/monaco-vscode-theme-seti-default-extension/resources/seti.woff?url'
 import { addExtensionLanguage } from '../ide/languages'
 import { onEditorServices } from '../ide/editor-services'
+import { setiSource } from '../ide/builtin-icons'
 import { languageExtension, themeExtension, type ExtensionFiles } from '../ide/vscode-contrib'
 import type { AddonInfo, Disposable } from '../../../shared/addon-api'
 import { FrameLayer } from './frame-dom'
@@ -44,11 +43,8 @@ const editor: EditorPort = {
   }
 }
 
-// Seti (VS Code's own icon theme, MIT), read from the app bundle when an add-on turns it on.
-const builtinIconTheme: BuiltinIconThemeSource = async () => {
-  const raw: unknown = await (await fetch(setiThemeUrl)).json()
-  return { raw, assetUrl: (path) => (path.replace(/^\.\//, '') === 'seti.woff' ? setiFontUrl : null) }
-}
+// Seti ships in the app and is on for everyone (ide/builtin-icons.ts); an add-on may still ask for it by name.
+const builtinIconTheme: BuiltinIconThemeSource = () => setiSource()
 
 const contributeDeps = { registry: addonRegistry, editor, builtinIconTheme }
 

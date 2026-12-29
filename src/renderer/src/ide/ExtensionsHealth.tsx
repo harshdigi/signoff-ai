@@ -11,7 +11,8 @@ import { errText } from './types'
 
 // Extensions & health (SIGNOFF-60): one page in Settings → Advanced, developer mode only. It holds what used to be
 // two rail views and one add-on view:
-// - Add-ons, with one status line per language server;
+// - Add-ons, with one status line per language server an add-on brings (the app's own language help is for
+//   everyone, in Settings → General → Languages);
 // - Running now: processes, the app's checks, and done work folders that were kept.
 // The memory tool switch is not here: everyone can reach it in Settings → Claude's toolbox (MemoryTool.tsx).
 export type AddonsHandle = { state: AddonsState | null; core: CoreView | null; reload: () => void }
@@ -52,7 +53,7 @@ function LanguageServers({ state }: { state: AddonsState | null }): React.JSX.El
   if (!withServers.length) return null
   return (
     <div className="bg-group ext-servers">
-      <div className="side-group">Language servers</div>
+      <div className="side-group">Language servers from add-ons</div>
       <div className="bg-hint">Started when a file of their language opens, one per repo; stopped after 10 idle minutes.</div>
       {err && <div className="err">{err}</div>}
       {withServers.flatMap((a) => (checks[a.id] ?? []).map((c) => (

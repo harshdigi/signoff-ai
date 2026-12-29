@@ -1,0 +1,42 @@
+rules_version = '2';
+// Signoff AI: who may read and write what (SIGNOFF-68). The owner edits policy and people in the Firebase console,
+// which these rules do not limit. Everything not allowed here is refused.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Someone signed in whose email address is confirmed: an unconfirmed one could be anybody's.
+    function known() { return request.auth != null && request.auth.token.email_verified == true; }
+    function mine(uid) { return known() && request.auth.uid == uid; }
+    function myEmail() { return request.auth.token.email.lower(); }
+
+    // The switches. Read by anyone signed in; written only in the console.
+    match /policy/current { allow get: if known(); }
+
+    // The owner's record about a person, by email in small letters. They can read their own, never write it.
+    match /people/{email} { allow get: if known() && email == myEmail(); }
+
+    // What the app writes about its own user. Never deleted by them: its creation time is the day they joined.
+    match /accounts/{uid} {
+      allow get: if mine(uid);
+      allow create, update: if mine(uid)
+        && request.resource.data.keys().hasOnly(['email', 'version', 'lastSeen'])
+        && request.resource.data.email == myEmail()
+        && request.resource.data.version is string && request.resource.data.version.size() <= 20
+        && request.resource.data.lastSeen == request.time;
+
+      // Three totals a day.
+      match /days/{day} {
+        allow create, update: if mine(uid) && day.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+          && request.resource.data.keys().hasOnly(['sessions', 'cards', 'reviews'])
+          && request.resource.data.sessions is int && request.resource.data.cards is int && request.resource.data.reviews is int;
+      }
+    }
+
+    // Someone asking to be let in while the app is invite-only.
+    match /requests/{uid} {
+      allow create, update: if mine(uid)
+        && request.resource.data.keys().hasOnly(['email', 'at'])
+        && request.resource.data.email == myEmail()
+        && request.resource.data.at == request.time;
+    }
+  }
+}

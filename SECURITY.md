@@ -13,7 +13,7 @@ SIGNOFF-60.
 
 ## Guard rules in short
 
-1. The window shows only the app's own page: no navigating away, no new windows, no web views.
+1. The window shows only the app's own page: no navigating away, no new windows, no web views. A sealed frame inside it (an add-on's, a live visual's) cannot leave its own page.
 2. The main process answers only that page.
 3. The window is sandboxed, isolated, without Node.
 4. Links leave the app only for https, http and mailto.
@@ -69,6 +69,19 @@ SIGNOFF-60.
   you allowed each: read files in the open folder, see session titles, file paths and card contents, and have the
   app start the language servers named in the dialog. A language server runs outside the frame with your account's
   access. This has not been through an outside review yet, which is why it stays behind the switch.
+- The app never opens an add-on's approval dialog by itself. An add-on that waits stays unloaded; the dialog opens
+  only when you press Review on it in Settings → Advanced → Extensions & health.
+- Language help that ships with the app (Settings → General → Languages) is not behind the developer switch. The app
+  knows the usual language server for about thirty languages and installs none of them. It looks for them on your
+  PATH only when a file of that language opens, without running anything. It starts one only after you allowed that
+  exact program in a macOS dialog: its full path, its arguments and the SHA-256 of the file, signed with the
+  install's key like an add-on approval but kept as its own kind. If any of the three changes, it asks again. It
+  never starts at launch or in a folder you have not trusted. A language server is an ordinary program: it runs
+  outside any sandbox, with your account's access and the app's environment; the hash covers the program file, not
+  what that program loads.
+- File icons (Seti), the git commit, rebase and ignore colouring, and the colouring for eleven languages VS Code does
+  not ship (Kotlin, Elixir, Zig, Vue, Svelte, TOML, GraphQL, Scala, Haskell, OCaml, Nix) are inside the app as data. No
+  code of theirs runs, nothing is fetched and nothing is asked.
 - So that an add-on's frame has no way out, the app's window (Chromium) resolves no host names and connects to
   nothing but this Mac. The app's own window never used the network. Terminals, Claude, git and language servers
   are separate programs and are not affected. "Check for Updates…" opens your browser, as before.
@@ -80,8 +93,23 @@ SIGNOFF-60.
 
 ## What the app sends and fetches
 
-The app has no telemetry, no crash reporter and no update check. Claude traffic goes through your own Claude Code.
-These are the times the app itself reaches the network, or starts something that does:
+The released app checks in with its account service: Firebase, run by Google, in the maker's project. A copy built from
+source has no account service: no sign-in, and none of this is sent. There is no crash reporter in either. Claude
+traffic goes through your own Claude Code.
+
+- **Signing in** happens in your browser, on a page of the maker's Firebase project. The app never sees your password.
+  The page hands the sign-in to the app on this Mac only (127.0.0.1), with a one-time code from the app's own link, and
+  an email address must be confirmed first. The sign-in is saved in your data folder, encrypted through the macOS
+  Keychain.
+- **Checking in**, at start and every 6 hours: it sends your email address, the app version and
+  the time, and reads whether you may use the app and whether there is a newer version. Three totals a day go along
+  (sessions started, cards answered, reviews signed off) unless you turn them off in Settings → General → Account.
+- **What the maker can do from there:** stop new sessions and messages, for everyone or for one person, ask for a
+  subscription, or require a newer version. Nothing else: no command, file or code can be sent to your app this way,
+  and nothing of yours is deleted. Without a connection the last answer holds for 14 days.
+- [docs/privacy.md](docs/privacy.md) has the full list and how to have your data removed.
+
+These are the other times the app itself reaches the network, or starts something that does:
 
 | When | What runs |
 |---|---|
@@ -106,6 +134,11 @@ Only these, each after the step named:
 - Sharing one funes for all sessions (asked once in a dialog, or the button in Settings → Claude's toolbox): the `funes` entry in
   `~/.claude.json`, through `claude mcp remove` and `claude mcp add`.
 - Tools you add or remove: Claude Code's MCP config, through `claude mcp`.
+- Cost and plan use (Settings → Working with Claude, on by default): nothing outside its folder is changed. Each
+  session the app starts is given a status line command by a launch flag (`--settings`), for that session only.
+  The command sends Claude Code's numbers to the running app, which records them. If `~/.claude/settings.json` has a
+  status line command of your own, it runs that command with the same input and shows its output. It reads no other
+  settings file: a status line set in a project's `.claude` folder is not run, because it comes with the repo.
 - A skill you create in the app: a folder under `.claude/skills`.
 - Worktrees and branches for subtasks and team members: next to your repo, under `worktrees/<repo>/`.
 - With developer tools on, "Restart to use your build" replaces the app in Applications and keeps the old one in

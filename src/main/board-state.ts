@@ -27,7 +27,8 @@ export interface Decision {
   seq: number // rowid: its place among decisions made at the same time (shared/board-delta.ts)
 }
 // diff: null for closed reviews (fetched when opened: board:reviewDiff), so the board stays small; lines: its size.
-export interface Change { id: string; file: string; diff: string | null; lines: number; verdict: 'pending' | 'accept' | 'reject' | 'question'; comment: string | null; thread: ThreadEntry[] }export interface Review {
+export interface Change { id: string; file: string; diff: string | null; lines: number; verdict: 'pending' | 'accept' | 'reject' | 'question'; comment: string | null; version: number; thread: ThreadEntry[] }export interface Review {
+  version: number; removed: string[] // SIGNOFF-67: updated in place; removed: files this version no longer has
   id: string; ticket: string; session: string | null; title: string; summary: string | null
   status: 'open' | 'accepted' | 'changes_requested' | 'replaced' | 'dismissed'; note: string | null; created_at: string; submitted_at: string | null; updated_at: string
   changes: Change[]
@@ -82,14 +83,15 @@ function decisionRows(db: Store, ids?: string[]): Decision[] {
 // (SIGNOFF-60: 7.5 MB of diffs were loaded on every board read to count their lines).
 function reviewRows(db: Store, ids?: string[]): Review[] {
   const threads = group(db.prepare(`SELECT review_id || '/' || change_id AS k, who, text, verdict, at FROM review_thread ${only(ids, 'review_id')} ORDER BY id`).all(given(ids)) as Row[], 'k')
-  const changes = group(db.prepare(`SELECT c.review_id, c.change_id, c.file, c.verdict, c.comment,
+  const changes = group(db.prepare(`SELECT c.review_id, c.change_id, c.file, c.verdict, c.comment, c.version,
       length(c.diff) - length(replace(c.diff, char(10), '')) + 1 AS lines, CASE WHEN r.status = 'open' THEN c.diff END AS diff
     FROM review_changes c JOIN reviews r ON r.id = c.review_id ${only(ids, 'c.review_id')} ORDER BY c.rowid`).all(given(ids)) as Row[], 'review_id')
   return (db.prepare(`SELECT rowid AS seq, * FROM reviews ${only(ids, 'id')} ORDER BY created_at, rowid`).all(given(ids)) as Row[]).map((r) => ({
     ...(r as unknown as Review), session: (r.session_id as string) ?? null,
+    removed: r.removed ? (JSON.parse(String(r.removed)) as string[]) : [],
     sensitive: r.sensitive ? (JSON.parse(String(r.sensitive)) as Hit[]) : [], checks: r.checks ? (JSON.parse(String(r.checks)) as Check[]) : [], impact: r.impact ? (JSON.parse(String(r.impact)) as Impact) : null,
     changes: (changes.get(String(r.id)) || []).map((c) => ({
-      id: String(c.change_id), file: String(c.file), diff: (c.diff as string | null) ?? null, lines: Number(c.lines), verdict: c.verdict as Change['verdict'], comment: (c.comment as string) ?? null,
+      id: String(c.change_id), file: String(c.file), diff: (c.diff as string | null) ?? null, lines: Number(c.lines), verdict: c.verdict as Change['verdict'], comment: (c.comment as string) ?? null, version: Number(c.version),
       thread: (threads.get(`${r.id}/${c.change_id}`) || []).map(({ who, text, verdict, at }) => ({ who, text, verdict, at }) as ThreadEntry)
     }))
   }))
@@ -146,7 +148,7 @@ const MARKS: Record<Kind, string> = {
   decisions: `SELECT d.id, d.status = 'open' AS open, d.updated_at || '|' || d.status || '|' || d.level || '|' || coalesce(d.answered_at, '') || '|' || coalesce(d.applied_at, '') || '|' ||
       coalesce(d.withdrawn_at, '') || '|' || coalesce(d.later_at, '') || '|' || coalesce(d.product_at, '') || '|' || length(coalesce(d.answer, '')) || '|' || coalesce(t.n, 0) AS mark
     FROM decisions d LEFT JOIN (SELECT decision_id, count(*) AS n FROM decision_thread GROUP BY decision_id) t ON t.decision_id = d.id ORDER BY d.created_at, d.rowid`,
-  reviews: `SELECT r.id, r.status = 'open' AS open, r.updated_at || '|' || r.status || '|' || coalesce(r.submitted_at, '') || '|' || length(coalesce(r.note, '')) || '|' || length(coalesce(r.checks, '')) || '|' || coalesce(t.n, 0) AS mark
+  reviews: `SELECT r.id, r.status = 'open' AS open, r.updated_at || '|' || r.version || '|' || r.status || '|' || coalesce(r.submitted_at, '') || '|' || length(coalesce(r.note, '')) || '|' || length(coalesce(r.checks, '')) || '|' || coalesce(t.n, 0) AS mark
     FROM reviews r LEFT JOIN (SELECT review_id, count(*) AS n FROM review_thread GROUP BY review_id) t ON t.review_id = r.id ORDER BY r.created_at, r.rowid`,
   // A message's text never changes; the mark is everything that does. Open: not delivered yet.
   messages: `SELECT id, delivered_at IS NULL AS open, coalesce(delivered_at, '') || '|' || coalesce(submitted_at, '') || '|' || coalesce(via, '') || '|' || coalesce(failed, '') AS mark
