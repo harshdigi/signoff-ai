@@ -12,16 +12,18 @@ const git = (cwd: string, ...args: string[]): string => execFileSync('git', args
 
 describe('worktrees and locale', () => {
   it('reuses a worktree an earlier failed start left on the same branch; refuses any other folder', async () => {
-    const root = realpathSync(mkdtempSync(join(tmpdir(), 'wt-')))
+    const parent = realpathSync(mkdtempSync(join(tmpdir(), 'wt-')))
+    const root = join(parent, 'api-service')
+    mkdirSync(root)
     git(root, 'init', '-q', '-b', 'main')
     writeFileSync(join(root, 'a.txt'), 'a')
     git(root, 'add', '.')
     git(root, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'one')
     const path = await addWorktree(root, 'KA-1-api', 'main')
-    expect(path).toBe(join(root, '.claude', 'worktrees', 'KA-1-api'))
+    expect(path).toBe(join(parent, 'worktrees', 'api-service', 'KA-1-api'))
     expect(await addWorktree(root, 'KA-1-api', 'main')).toBe(path)
-    mkdirSync(join(root, '.claude', 'worktrees', 'KA-1-web'))
-    await expect(addWorktree(root, 'KA-1-web', 'main')).rejects.toThrow(`${join(root, '.claude', 'worktrees', 'KA-1-web')} already exists`)
+    mkdirSync(join(parent, 'worktrees', 'api-service', 'KA-1-web'))
+    await expect(addWorktree(root, 'KA-1-web', 'main')).rejects.toThrow(`${join(parent, 'worktrees', 'api-service', 'KA-1-web')} already exists`)
   })
 
   it('sets a UTF-8 locale only when none is set', () => {

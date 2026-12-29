@@ -21,7 +21,7 @@ beforeEach(() => {
   db = openStore(join(mkdtempSync(join(tmpdir(), 'notify-')), 'board.db'))
   touchSession(db, 's', {})
   saveSetup(db, REPO, { found, foundAt: 't', chosen: null })
-  m = startMonitor(db, { session: 's', repo: REPO, pr: 7, ticket: 'KAN-1', windowMinutes: 60, checkMinutes: 15, notify: true,
+  m = startMonitor(db, { session: 's', repo: REPO, pr: 7, ticket: 'ABC-1', windowMinutes: 60, checkMinutes: 15, notify: true,
     recipients: [{ app: 'Slack', where: '#reviews', tags: ['@team'] }, { app: 'Teams', where: 'Releases', tags: [] }, { app: 'Zoho', where: 'dev', tags: [] }] })
 })
 const pr = async (): Promise<{ title: string; url: string }> => ({ title: 'Pin escrow per payment', url: 'https://github.com/acme/shop/pull/7' })
@@ -30,7 +30,7 @@ const texts = (): string[] => monitorEvents(db, m.id).filter((e) => e.kind.start
 describe('review request', () => {
   it('builds one fixed line, and a prompt that names each app\'s send tool, destination and mentions', () => {
     const line = reviewLine(m, { title: 'Pin escrow per payment', url: 'u' })
-    expect(line).toBe('PR up for review: KAN-1 Pin escrow per payment — u')
+    expect(line).toBe('PR up for review: ABC-1 Pin escrow per payment — u')
     const p = notifyPrompt(line, 'u', [{ app: 'Slack', where: '#reviews', tags: ['@team'], sendTool: 'mcp__slack__send_message', searchTool: 'mcp__slack__search' }, { app: 'Teams', where: 'Releases', tags: [], sendTool: 'mcp__teams__post' }])
     expect(p).toContain(`1. First, with mcp__slack__search, search for a message that contains u: first in #reviews, then in the other channels you can search. If one exists, do not post; report it as found, with where it is. Otherwise, with mcp__slack__send_message (Slack), post to #reviews: "${line}", mentioning @team at the end in Slack's mention format.`)
     expect(p).toContain(`2. With mcp__teams__post (Teams), post to Releases: "${line}".`)

@@ -14,7 +14,7 @@ beforeEach(() => {
   touchSession(db, 'lead', {})
   touchSession(db, 'impl', {})
 })
-const base = { repo: 'glomopay/glomopay_service', pr: 5152, windowMinutes: 60, checkMinutes: 15 }
+const base = { repo: 'shop/shop_service', pr: 5152, windowMinutes: 60, checkMinutes: 15 }
 
 describe('monitors', () => {
   it('a change watch has no PR, starts watching at the change time, and needs a description', () => {
@@ -38,9 +38,9 @@ describe('monitors', () => {
   })
 
   it('one live monitor per pull request; a stopped one frees it', () => {
-    const a = m.startMonitor(db, { ...base, session: 'impl', ticket: 'KAN-9321' })
+    const a = m.startMonitor(db, { ...base, session: 'impl', ticket: 'ABC-1' })
     expect([a.id, a.stage, a.notify, a.recipients]).toEqual(['M-1', 'ci', 0, null])
-    expect(() => m.startMonitor(db, { ...base, session: 'lead' })).toThrow('glomopay/glomopay_service#5152 is already watched by M-1 (session impl)')
+    expect(() => m.startMonitor(db, { ...base, session: 'lead' })).toThrow('shop/shop_service#5152 is already watched by M-1 (session impl)')
     // Another pull request is fine.
     expect(m.startMonitor(db, { ...base, pr: 5153, session: 'lead' }).id).toBe('M-2')
     m.stopMonitor(db, 'M-1', 'merged elsewhere')
@@ -55,7 +55,7 @@ describe('monitors', () => {
     const s = m.setStage(db, 'M-1', 'stable', 'Deployed to production', { deployed_at: '2026-10-17T10:00:00Z' })
     expect([s.stage, s.merge_sha, s.deployed_at]).toEqual(['stable', 'abc123', '2026-10-17T10:00:00Z'])
     expect(m.monitorEvents(db, 'M-1').map((e) => [e.kind, e.text])).toEqual([
-      ['started', 'Watching glomopay/glomopay_service#5152: CI, merge, production deploy, then 60 min of stability'],
+      ['started', 'Watching shop/shop_service#5152: CI, merge, production deploy, then 60 min of stability'],
       ['merge', 'CI passed'], ['deploy', 'Merged'], ['stable', 'Deployed to production']
     ])
     m.stopMonitor(db, 'M-1', 'not needed')
@@ -69,8 +69,8 @@ describe('monitors', () => {
     expect(() => m.startMonitor(db, { ...base, windowMinutes: 2, session: 'impl' })).toThrow('the stability window is 5 minutes to 7 days')
     expect(() => m.startMonitor(db, { ...base, checkMinutes: 90, session: 'impl' })).toThrow('the check interval is at least 5 minutes and no longer than the window')
     expect(() => m.startMonitor(db, { ...base, notify: true, session: 'impl' })).toThrow('pick at least one recipient for the review request')
-    const r = m.startMonitor(db, { ...base, notify: true, recipients: [{ app: 'slack', where: '#lrs-reviews', tags: ['@lrs-team'] }], session: 'impl' })
-    expect([r.notify, JSON.parse(r.recipients!)]).toEqual([1, [{ app: 'slack', where: '#lrs-reviews', tags: ['@lrs-team'] }]])
+    const r = m.startMonitor(db, { ...base, notify: true, recipients: [{ app: 'slack', where: '#shop-reviews', tags: ['@shop-team'] }], session: 'impl' })
+    expect([r.notify, JSON.parse(r.recipients!)]).toEqual([1, [{ app: 'slack', where: '#shop-reviews', tags: ['@shop-team'] }]])
   })
 
   it('keeps each repo\'s monitoring setup', () => {

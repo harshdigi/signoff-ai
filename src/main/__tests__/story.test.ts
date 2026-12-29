@@ -23,7 +23,7 @@ describe('story', () => {
     postDecision(db, { ticket: 'K-1', number: 'D3', session: 's', question: 'Commit it?', action: 'consent' })
     postDecision(db, { ticket: 'K-1', number: 'D4', session: 's', question: 'Helper name?', recommend: 'refund! :: one verb', byClaude: 'claude (Plan first, then run)' })
     postDecision(db, { ticket: 'K-1', number: 'D5', session: 's', question: 'Partial refunds?', options: ['Yes', 'No'] })
-    const r = addReview(db, { ticket: 'K-1', session: 's', title: 'Refund flow', patch: '# a.rb  (new)\n+x\n' })
+    const r = addReview(db, { ticket: 'K-1', session: 's', title: 'Refund flow', patch: '# a.rb  (new)\n+x\n', sensitive: [], checks: [], impact: null })
     acceptByClaude(db, r.id, 'claude (Plan first, then run)')
     expect(diagramOf(db, 'K-1')).toEqual({
       choices: [

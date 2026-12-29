@@ -3,10 +3,13 @@
 import { useState } from 'react'
 import type { BoardState, Subtask, Ticket } from '../board/types'
 import { base, errText } from './types'
+import { ConfirmAct } from '../components/ConfirmAct'
+import { TicketCostView } from './Cost'
+import { IntakeList } from './Intake'
 
 // Ticket pipeline (IDE/D16 C): plan -> decisions -> subtasks -> branch + worktree + chat each -> review -> PR.
 
-export function StartTicket({ close, started }: { close: () => void; started: (key: string, session: string) => void }): React.JSX.Element {
+export function StartTicket({ close, started, openTicket }: { close: () => void; started: (key: string, session: string) => void; openTicket: (key: string) => void }): React.JSX.Element {
   const [key, setKey] = useState('')
   const [title, setTitle] = useState('')
   const [desc, setDesc] = useState('')
@@ -27,6 +30,7 @@ export function StartTicket({ close, started }: { close: () => void; started: (k
         <p className="meta">A planning chat opens. Claude reads the code, posts decisions, then proposes subtasks. Each subtask later gets its own branch, worktree and chat.</p>
         <div className="bar"><button className="primary" disabled={!key.trim()} onClick={go}>Start planning</button><button onClick={close}>Cancel</button></div>
         {err && <div className="err">{err}</div>}
+        <IntakeList started={(k, session) => { started(k, session); close() }} openTicket={(k) => { openTicket(k); close() }} />
       </div>
     </div>
   )
@@ -51,7 +55,7 @@ export function TicketView({ t, b, openChat }: { t: Ticket; b: BoardState; openC
           <span className="grow" />
           {t.closed_at
             ? <><span className="meta">Closed</span><button className="sm" onClick={() => act(window.api.tickets.reopen(t.key))}>Reopen</button></>
-            : <button className="sm" title="Stops and removes its sessions; branches and worktrees stay. Reopen undoes it." onClick={() => act(window.api.tickets.close(t.key))}>Close ticket</button>}
+            : <ConfirmAct label="Close ticket" title="Stops and removes its sessions; branches and worktrees stay. Reopen undoes it." ask="Stop and remove its sessions?" yes="Close ticket" no="Keep open" className="sm" run={() => act(window.api.tickets.close(t.key))} />}
         </div>
       </div>
       <div className="steps">{STEPS.map((s, i) => <span key={s} className={'step' + (i < step ? ' done' : i === step ? ' on' : '')}>{i + 1}. {s}</span>)}</div>
@@ -66,6 +70,9 @@ export function TicketView({ t, b, openChat }: { t: Ticket; b: BoardState; openC
       {!subs.length && <p className="empty">None yet. The planning chat adds them once the decisions it needs are settled.</p>}
       {subs.map((s) => <SubtaskRow key={s.idx} t={t} s={s} prev={subs.find((x) => x.idx === s.idx - 1)} openChat={openChat} act={act} b={b} />)}
       {err && <div className="err">{err}</div>}
+
+      <h2>Time and cost</h2>
+      <TicketCostView ticket={t.key} open={openChat} />
     </div>
   )
 }

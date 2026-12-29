@@ -1,0 +1,40 @@
+{
+  "look": 1,
+  "name": "Graphite Mono",
+  "author": "Signoff AI",
+  "description": "Greys only, and one orange flag for what waits on you. Every status keeps its icon and word.",
+  "base": "both",
+  "tokens": {
+    "dark": {
+      "desk": "#141414", "page": "#1A1A1A", "sheet": "#232323", "raise": "#2E2E2E", "well": "#141414",
+      "ink": "#EDEDED", "ink-2": "#C4C4C4", "quiet": "#9C9C9C",
+      "edge": "#272727", "line": "#363636", "line-strong": "#787878",
+      "brand": "#FF7A1A", "brand-hover": "#FF9140", "brand-press": "#E96A0C", "on-brand": "#1F0D00",
+      "brand-ink": "#FF8C3A", "brand-tint": "#3A2110", "brand-edge": "#FF7A1A",
+      "accent": "#DADADA", "accent-solid": "#5C5C5C", "on-accent": "#FFFFFF", "accent-tint": "#333333", "sel": "#3A3A3A", "focus": "#FFFFFF",
+      "ok": "#C8C8C8", "ok-solid": "#BDBDBD", "on-ok": "#151515", "ok-tint": "#2E2E2E",
+      "bad": "#FFFFFF", "bad-solid": "#F2F2F2", "on-bad": "#151515", "bad-tint": "#4A4A4A",
+      "parked": "#BDBDBD", "parked-tint": "#333333",
+      "mark": "#FF7A1A50",
+      "cat-1": "#D0D0D0", "cat-2": "#BEBEBE", "cat-3": "#E0E0E0", "cat-4": "#C8C8C8", "cat-5": "#B8B8B8", "cat-6": "#DADADA"
+    },
+    "light": {
+      "desk": "#F2F2F2", "page": "#FAFAFA", "sheet": "#FFFFFF", "raise": "#E6E6E6", "well": "#F4F4F4",
+      "ink": "#161616", "ink-2": "#333333", "quiet": "#595959",
+      "edge": "#E0E0E0", "line": "#D9D9D9", "line-strong": "#808080",
+      "brand": "#FF7A1A", "brand-hover": "#FF9140", "brand-press": "#E96A0C", "on-brand": "#1F0D00",
+      "brand-ink": "#A04000", "brand-tint": "#FFEBDB", "brand-edge": "#B85000",
+      "accent": "#2B2B2B", "accent-solid": "#3D3D3D", "on-accent": "#FFFFFF", "accent-tint": "#EBEBEB", "sel": "#E0E0E0", "focus": "#111111",
+      "ok": "#3A3A3A", "ok-solid": "#4A4A4A", "on-ok": "#FFFFFF", "ok-tint": "#ECECEC",
+      "bad": "#111111", "bad-solid": "#111111", "on-bad": "#FFFFFF", "bad-tint": "#DCDCDC",
+      "parked": "#4A4A4A", "parked-tint": "#EDEDED",
+      "mark": "#FF7A1A55",
+      "cat-1": "#3A3A3A", "cat-2": "#555555", "cat-3": "#2B2B2B", "cat-4": "#474747", "cat-5": "#606060", "cat-6": "#333333"
+    }
+  },
+  "fonts": { "ui": "Helvetica Neue", "mono": "SF Mono" },
+  "density": "comfortable",
+  "corners": "soft",
+  "accentStyle": "flag",
+  "panels": { "waitingDock": "top" }
+}

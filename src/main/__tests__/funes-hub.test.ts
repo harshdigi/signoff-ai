@@ -6,7 +6,7 @@ import { connect, type Socket } from 'net'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { FunesHub, funesEntry, shimScript, writeShim } from '../funes-hub'
+import { askToShareFunes, FunesHub, funesEntry, shimFallback, shimScript, shouldAskToShare, writeShim, type FunesAnswer } from '../funes-hub'
 
 // SIGNOFF-42-IDLE/D9: one funes for many sessions. A fake stdio MCP server stands in for funes: it logs each start,
 // answers initialize, echoes tools/call after params.ms, and exits on tools/call with name "crash".
@@ -141,7 +141,8 @@ describe('shim', () => {
   })
 
   it('quotes paths with spaces and quotes', () => {
-    expect(shimScript("/a b/it's.sock", ['funes', 'mcp'])).toBe([
+    expect(shimScript('/s', ['funes'], 'linux')).toContain('nc -N -U "$SOCK"')
+    expect(shimScript("/a b/it's.sock", ['funes', 'mcp'], 'darwin')).toBe([
       '#!/bin/sh',
       "# funes for Claude Code, from Signoff AI (SIGNOFF-42-IDLE/D9): the app's shared funes while it runs, else its own.",
       "SOCK='/a b/it'\\''s.sock'",
@@ -162,6 +163,58 @@ describe('shim', () => {
     const own = await run(shim, JSON.stringify({ jsonrpc: '2.0', ...init }) + '\n')
     expect(JSON.parse(own.trim().split('\n')[0]).result.serverInfo).toEqual({ name: 'fake' })
     expect(starts()).toBe(before + 1)
+  })
+})
+
+// SIGNOFF-60: sharing rewrites the funes entry in ~/.claude.json, so the app asks first and never shares by itself.
+describe('sharing is asked first', () => {
+  const shim = '/app/funes-mcp'
+  it('asks on start only when funes is set up, not shared yet, and you did not choose one per session', () => {
+    expect([
+      shouldAskToShare(['funes', 'mcp'], shim, 'ask'),
+      shouldAskToShare(['funes', 'mcp'], shim, true),
+      shouldAskToShare([shim], shim, 'ask'),
+      shouldAskToShare([shim], shim, true),
+      shouldAskToShare(null, shim, 'ask'),
+      shouldAskToShare(['funes', 'mcp'], shim, false)
+    ]).toEqual([true, true, false, false, false, false])
+  })
+
+  const start = async (entry: string[] | null, shareFunes: boolean | 'ask', answer: FunesAnswer): Promise<{ result: string; did: string[] }> => {
+    const did: string[] = []
+    const result = await askToShareFunes({
+      entry, shim, shareFunes,
+      ask: async () => { did.push('asked'); return answer },
+      keep: () => did.push('kept one per session'),
+      share: async (e) => { did.push(`shared ${e.join(' ')}`) }
+    })
+    return { result, did }
+  }
+
+  it('nothing is switched before you choose; each answer does only its own thing', async () => {
+    expect(await start(['funes', 'mcp'], 'ask', 'share')).toEqual({ result: 'share', did: ['asked', 'shared funes mcp'] })
+    expect(await start(['funes', 'mcp'], 'ask', 'keep')).toEqual({ result: 'keep', did: ['asked', 'kept one per session'] })
+  })
+
+  it('an install that already shares stays shared and is not asked; one per session is not asked again', async () => {
+    expect(await start([shim], true, 'keep')).toEqual({ result: 'not asked', did: [] })
+    expect(await start(['funes', 'mcp'], false, 'share')).toEqual({ result: 'not asked', did: [] })
+    expect(await start(null, 'ask', 'share')).toEqual({ result: 'not asked', did: [] })
+  })
+})
+
+describe('shimFallback', () => {
+  it("reads back the entry a shim runs, quotes and spaces included, so going back works when the saved one is gone", () => {
+    const dir = mkdtempSync(join(tmpdir(), 'shim-'))
+    for (const entry of [['funes', 'mcp'], ['/opt/my tools/funes', 'mcp', "--name=it's"]]) {
+      writeFileSync(join(dir, 'funes-mcp'), shimScript('/a b/f.sock', entry))
+      expect(shimFallback(join(dir, 'funes-mcp'))).toEqual(entry)
+    }
+  })
+  it('is null with no shim, or a file the app did not write', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'shim-'))
+    writeFileSync(join(dir, 'other'), '#!/bin/sh\necho hi\n')
+    expect([shimFallback(join(dir, 'missing')), shimFallback(join(dir, 'other'))]).toEqual([null, null])
   })
 })
 

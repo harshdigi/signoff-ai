@@ -1,0 +1,13 @@
+# Settings for the shop.
+title = "Shop"
+discount = 0.9
+open = true
+opened = 2026-01-05T09:00:00+05:30
+
+[cart]
+limit = 100
+currencies = ["INR", "USD"]
+
+[[items]]
+name = "pen"
+price = 1.5

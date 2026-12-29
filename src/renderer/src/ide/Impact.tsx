@@ -1,5 +1,6 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { press } from './press'
 import { useEffect, useState } from 'react'
 import { useAsk } from './useAsk'
 import AskStatus from './AskStatus'
@@ -48,7 +49,7 @@ export default function ImpactPanel({ set, path, view, mode, ask, openDoc, sessi
       <div className="side-group">Reached from ({i.entryPoints.length})</div>
       {i.entryPoints.length === 0 && <div className="side-empty">No route, controller, job, webhook or migration references it.</div>}
       {i.entryPoints.map((e) => <div key={e.file + e.kind} className="ref"><span className="kind">{e.kind}</span> {e.file}</div>)}
-      {i.flows.length > 0 && (<><div className="side-group">Flow docs ({i.flows.length})</div>{i.flows.map((f) => <div key={f.doc + f.line} className="ref link" onClick={() => openDoc(f.doc)} title={f.heading}>{f.touched && <span className="kind">changed lines</span>}{f.doc} · {f.heading || 'top'} <span className="meta">{f.anchor}</span></div>)}</>)}
+      {i.flows.length > 0 && (<><div className="side-group">Flow docs ({i.flows.length})</div>{i.flows.map((f) => <div key={f.doc + f.line} className="ref link" {...press(() => openDoc(f.doc))} title={f.heading}>{f.touched && <span className="kind">changed lines</span>}{f.doc} · {f.heading || 'top'} <span className="meta">{f.anchor}</span></div>)}</>)}
       <div className="side-group">Specs ({i.specs.length})</div>
       {i.specs.length === 0 && <div className="side-empty">None found.</div>}
       {i.specs.map((s) => <div key={s} className="ref">{s}</div>)}

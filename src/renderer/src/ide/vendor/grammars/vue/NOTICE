@@ -1,0 +1,12 @@
+These files come from vuejs/language-tools (Vue (Official) 3.4.4), commit fd3028a7d64a77ff2266037112d99ff26ba0ceed:
+https://github.com/vuejs/language-tools/tree/fd3028a7d64a77ff2266037112d99ff26ba0ceed/extensions/vscode
+Licence: MIT, see LICENSE (the repository's LICENSE).
+
+- vue.tmLanguage.json: extensions/vscode/syntaxes/vue.tmLanguage.json, unchanged
+- language-configuration.json: extensions/vscode/languages/vue-language-configuration.json, unchanged
+- vue.directives.tmLanguage.json: extensions/vscode/syntaxes/vue.directives.tmLanguage.json, unchanged
+- vue.interpolations.tmLanguage.json: extensions/vscode/syntaxes/vue.interpolations.tmLanguage.json, unchanged
+- vue.v-pre.html.tmLanguage.json: extensions/vscode/syntaxes/vue.v-pre.html.tmLanguage.json, unchanged
+- vue-sfc-script-leading-operator-fix.json: extensions/vscode/syntaxes/vue-sfc-script-leading-operator-fix.json, unchanged
+- vue-sfc-style-at-rule-fix.json: extensions/vscode/syntaxes/vue-sfc-style-at-rule-fix.json, unchanged
+- vue-sfc-style-variable-injection.json: extensions/vscode/syntaxes/vue-sfc-style-variable-injection.json, unchanged

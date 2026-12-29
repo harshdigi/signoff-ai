@@ -1,0 +1,6 @@
+These files come from graphql/graphiql (GraphQL: Syntax Highlighting 2.0.0), commit 5f5fac72116fb8036647337860a7fee841d385a8:
+https://github.com/graphql/graphiql/tree/5f5fac72116fb8036647337860a7fee841d385a8/packages/vscode-graphql-syntax
+Licence: MIT, see LICENSE (the repository's packages/vscode-graphql-syntax/LICENSE).
+
+- graphql.json: packages/vscode-graphql-syntax/grammars/graphql.json, unchanged
+- language-configuration.json: packages/vscode-graphql-syntax/language/language-configuration.json, unchanged

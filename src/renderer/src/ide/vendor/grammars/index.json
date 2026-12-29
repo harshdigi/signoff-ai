@@ -1,0 +1,536 @@
+[
+  {
+    "folder": "kotlin",
+    "repo": "fwcd/vscode-kotlin",
+    "commit": "626e20d5c51a4379c4c0ee293aa89e58b5232aec",
+    "extension": "kotlin",
+    "version": "0.2.35",
+    "licence": "MIT",
+    "source": "https://github.com/fwcd/vscode-kotlin/tree/626e20d5c51a4379c4c0ee293aa89e58b5232aec",
+    "languages": [
+      {
+        "id": "kotlin",
+        "name": "Kotlin",
+        "grammar": "kotlin.tmLanguage.json",
+        "scopeName": "source.kotlin",
+        "configuration": "language-configuration.json"
+      }
+    ],
+    "injections": [],
+    "files": {
+      "kotlin.tmLanguage.json": {
+        "from": "syntaxes/kotlin.tmLanguage.json",
+        "bytes": 18576,
+        "sha256": "459f3a3ea00b80c9af08f80def97933bd876ec6b3670748b15268b3b429256f5"
+      },
+      "language-configuration.json": {
+        "from": "language-configuration.json",
+        "bytes": 847,
+        "sha256": "a98de0ad1026bc36fa24f6eb139120f4f6bcfd3e3116a6ae140ec30408f965f9"
+      }
+    }
+  },
+  {
+    "folder": "elixir",
+    "repo": "elixir-lsp/vscode-elixir-ls",
+    "commit": "e3590494deed42cb38879ee190539d1a4331ae65",
+    "extension": "elixir-ls",
+    "version": "0.31.1",
+    "licence": "MIT",
+    "source": "https://github.com/elixir-lsp/vscode-elixir-ls/tree/e3590494deed42cb38879ee190539d1a4331ae65",
+    "languages": [
+      {
+        "id": "elixir",
+        "name": "Elixir",
+        "grammar": "elixir.json",
+        "scopeName": "source.elixir",
+        "configuration": "language-configuration.json",
+        "embeddedLanguages": {
+          "comment.documentation.heredoc.elixir": "markdown"
+        },
+        "unbalancedBracketScopes": [
+          "keyword.operator.bitwise.elixir",
+          "keyword.operator.other.unbalanced.elixir",
+          "constant.language.symbol.elixir",
+          "constant.language.symbol.single-quoted.elixir",
+          "constant.language.symbol.double-quoted.elixir",
+          "entity.name.function.call.dot.elixir"
+        ]
+      }
+    ],
+    "injections": [],
+    "files": {
+      "elixir.json": {
+        "from": "syntaxes/elixir.json",
+        "bytes": 68880,
+        "sha256": "8ca3ac9f57c2e229712b9b93869b8e3ec8313ca77616a4934e41d4f490b4db18"
+      },
+      "language-configuration.json": {
+        "from": "elixir-language-configuration.json",
+        "bytes": 6364,
+        "sha256": "a942873596e684ef75bb9bcb9d4581665a04cf84649ff5627088acae45d03e6b"
+      }
+    }
+  },
+  {
+    "folder": "zig",
+    "repo": "ziglang/vscode-zig",
+    "commit": "9c7bb7631f3af99331475b633aaf5b70345c6713",
+    "extension": "vscode-zig",
+    "version": "0.6.11",
+    "licence": "MIT",
+    "source": "https://github.com/ziglang/vscode-zig/tree/9c7bb7631f3af99331475b633aaf5b70345c6713",
+    "languages": [
+      {
+        "id": "zig",
+        "name": "Zig",
+        "grammar": "zig.tmLanguage.json",
+        "scopeName": "source.zig",
+        "configuration": "language-configuration.json"
+      }
+    ],
+    "injections": [],
+    "files": {
+      "zig.tmLanguage.json": {
+        "from": "syntaxes/zig.tmLanguage.json",
+        "bytes": 8847,
+        "sha256": "30f6f9f9883757e762626b52dae2527cd3d6eb03496f4ce44b91d5f75a585242"
+      },
+      "language-configuration.json": {
+        "from": "language-configuration.json",
+        "bytes": 1091,
+        "sha256": "c97692b0d77eab79b471e3a4cc3727908ffed81e379e0e18d324132733023411"
+      }
+    }
+  },
+  {
+    "folder": "vue",
+    "repo": "vuejs/language-tools",
+    "commit": "fd3028a7d64a77ff2266037112d99ff26ba0ceed",
+    "extension": "volar",
+    "version": "3.4.4",
+    "licence": "MIT",
+    "source": "https://github.com/vuejs/language-tools/tree/fd3028a7d64a77ff2266037112d99ff26ba0ceed/extensions/vscode",
+    "languages": [
+      {
+        "id": "vue",
+        "name": "Vue",
+        "grammar": "vue.tmLanguage.json",
+        "scopeName": "text.html.vue",
+        "configuration": "language-configuration.json",
+        "embeddedLanguages": {
+          "text.html.vue": "vue",
+          "text": "plaintext",
+          "text.html.derivative": "html",
+          "text.html.markdown": "markdown",
+          "text.pug": "jade",
+          "source.css": "css",
+          "source.css.scss": "scss",
+          "source.css.less": "less",
+          "source.sass": "sass",
+          "source.stylus": "stylus",
+          "source.postcss": "postcss",
+          "source.js": "javascript",
+          "source.ts": "typescript",
+          "source.js.jsx": "javascriptreact",
+          "source.tsx": "typescriptreact",
+          "source.coffee": "coffeescript",
+          "meta.tag.js": "jsx-tags",
+          "meta.tag.tsx": "jsx-tags",
+          "meta.tag.without-attributes.js": "jsx-tags",
+          "meta.tag.without-attributes.tsx": "jsx-tags",
+          "source.json": "json",
+          "source.json.comments": "jsonc",
+          "source.json5": "json5",
+          "source.yaml": "yaml",
+          "source.toml": "toml",
+          "source.graphql": "graphql"
+        },
+        "unbalancedBracketScopes": [
+          "keyword.operator.relational",
+          "storage.type.function.arrow",
+          "keyword.operator.bitwise.shift",
+          "meta.brace.angle",
+          "punctuation.definition.tag"
+        ]
+      }
+    ],
+    "injections": [
+      {
+        "file": "vue.directives.tmLanguage.json",
+        "scopeName": "vue.directives",
+        "injectTo": [
+          "text.html.vue"
+        ]
+      },
+      {
+        "file": "vue.interpolations.tmLanguage.json",
+        "scopeName": "vue.interpolations",
+        "injectTo": [
+          "text.html.vue"
+        ]
+      },
+      {
+        "file": "vue.v-pre.html.tmLanguage.json",
+        "scopeName": "vue.v-pre.html",
+        "injectTo": [
+          "text.html.vue"
+        ]
+      },
+      {
+        "file": "vue-sfc-script-leading-operator-fix.json",
+        "scopeName": "vue.sfc.script.leading-operator-fix",
+        "injectTo": [
+          "text.html.vue"
+        ]
+      },
+      {
+        "file": "vue-sfc-style-at-rule-fix.json",
+        "scopeName": "vue.sfc.style.at-rule-fix",
+        "injectTo": [
+          "text.html.vue"
+        ]
+      },
+      {
+        "file": "vue-sfc-style-variable-injection.json",
+        "scopeName": "vue.sfc.style.variable.injection",
+        "injectTo": [
+          "text.html.vue"
+        ]
+      }
+    ],
+    "files": {
+      "vue.tmLanguage.json": {
+        "from": "extensions/vscode/syntaxes/vue.tmLanguage.json",
+        "bytes": 243097,
+        "sha256": "3323d489e78c72ded32c50abea2d54995c712f8dd99eb3c756b0ba2482cd5c73"
+      },
+      "language-configuration.json": {
+        "from": "extensions/vscode/languages/vue-language-configuration.json",
+        "bytes": 2141,
+        "sha256": "64e3166d63de62dbe1c5ac15fac4b66dd3b7f67d92a0581781dd0e3c59807020"
+      },
+      "vue.directives.tmLanguage.json": {
+        "from": "extensions/vscode/syntaxes/vue.directives.tmLanguage.json",
+        "bytes": 943,
+        "sha256": "6dc20bfb7205bf832398216a6bbc3f14e38bf834a4ae4a3900487cd68a6ea6a7"
+      },
+      "vue.interpolations.tmLanguage.json": {
+        "from": "extensions/vscode/syntaxes/vue.interpolations.tmLanguage.json",
+        "bytes": 975,
+        "sha256": "43fb7a9481af39e30dc5478d29903139ab54a50462a2d51badb85c6e4e1544a5"
+      },
+      "vue.v-pre.html.tmLanguage.json": {
+        "from": "extensions/vscode/syntaxes/vue.v-pre.html.tmLanguage.json",
+        "bytes": 1083,
+        "sha256": "ea5fe6b268a5844065b00e994a4ebec042a8e72687afb1f0148eb08893a338ba"
+      },
+      "vue-sfc-script-leading-operator-fix.json": {
+        "from": "extensions/vscode/syntaxes/vue-sfc-script-leading-operator-fix.json",
+        "bytes": 435,
+        "sha256": "ecc0b4d11d20b43678da8389ba1d0574f107acc57ffd4ad90a0a5939733f848b"
+      },
+      "vue-sfc-style-at-rule-fix.json": {
+        "from": "extensions/vscode/syntaxes/vue-sfc-style-at-rule-fix.json",
+        "bytes": 881,
+        "sha256": "a39209ae38a03e275b2102a476b5c2931fd9df948e665d7c996c6246ba6faba2"
+      },
+      "vue-sfc-style-variable-injection.json": {
+        "from": "extensions/vscode/syntaxes/vue-sfc-style-variable-injection.json",
+        "bytes": 1065,
+        "sha256": "ddc245b1ea8434ba912883ca2a7b59c2675db633192310f0018a288871fa4b3e"
+      }
+    }
+  },
+  {
+    "folder": "svelte",
+    "repo": "sveltejs/language-tools",
+    "commit": "679d401cea29996264f7a5d4af3f8418a09f6a02",
+    "extension": "svelte-vscode",
+    "version": "0.5.0",
+    "licence": "MIT",
+    "source": "https://github.com/sveltejs/language-tools/tree/679d401cea29996264f7a5d4af3f8418a09f6a02/packages/svelte-vscode",
+    "languages": [
+      {
+        "id": "svelte",
+        "name": "Svelte",
+        "grammar": "svelte.tmLanguage.json",
+        "scopeName": "source.svelte",
+        "configuration": "language-configuration.json",
+        "embeddedLanguages": {
+          "text.html.basic": "html",
+          "text.html.markdown": "markdown",
+          "text.pug": "jade",
+          "meta.tag.start.svelte": "svelte-start-tag",
+          "punctuation.definition.tag.begin.svelte": "svelte",
+          "source.css": "css",
+          "source.css.less": "less",
+          "source.css.scss": "scss",
+          "source.css.postcss": "postcss",
+          "source.sass": "sass",
+          "source.stylus": "stylus",
+          "source.js": "javascript",
+          "source.ts": "typescript",
+          "source.coffee": "coffeescript"
+        },
+        "tokenTypes": {
+          "punctuation.definition.template-expression": "other",
+          "entity.name.type.instance.jsdoc": "other",
+          "entity.name.function.tagged-template": "other",
+          "meta.import string.quoted": "other",
+          "variable.other.jsdoc": "other"
+        },
+        "unbalancedBracketScopes": [
+          "keyword.operator.relational",
+          "storage.type.function.arrow",
+          "keyword.operator.bitwise.shift",
+          "meta.brace.angle",
+          "punctuation.definition.tag"
+        ]
+      }
+    ],
+    "injections": [],
+    "files": {
+      "svelte.tmLanguage.src.yaml": {
+        "from": "packages/svelte-vscode/syntaxes/svelte.tmLanguage.src.yaml",
+        "bytes": 27831,
+        "sha256": "09a62ccf01141fc1562bb378cf6f0620756e7843306314acc076975489d69b01"
+      },
+      "language-configuration.json": {
+        "from": "packages/svelte-vscode/language-configuration.json",
+        "bytes": 1269,
+        "sha256": "3cb1f78d56d7cd775e2cbab791586f59e8c1b7ab39c8a2c8676dc0d1987a2c37"
+      },
+      "svelte.tmLanguage.json": {
+        "builtFrom": "svelte.tmLanguage.src.yaml",
+        "bytes": 32251,
+        "sha256": "5a01933b75e92dd863cdb6290d8945c6dabb6fd29d3b0fd6922759096f547239"
+      }
+    }
+  },
+  {
+    "folder": "toml",
+    "repo": "tamasfe/taplo",
+    "commit": "08f343be02ce1b20296470396a42f0fa47820449",
+    "extension": "even-better-toml",
+    "version": "0.21.2",
+    "licence": "MIT",
+    "source": "https://github.com/tamasfe/taplo/tree/08f343be02ce1b20296470396a42f0fa47820449/editors/vscode",
+    "languages": [
+      {
+        "id": "toml",
+        "name": "TOML",
+        "grammar": "toml.tmLanguage.json",
+        "scopeName": "source.toml",
+        "configuration": "language-configuration.json"
+      }
+    ],
+    "injections": [],
+    "files": {
+      "toml.tmLanguage.json": {
+        "from": "editors/vscode/toml.tmLanguage.json",
+        "bytes": 9212,
+        "sha256": "535d51829eee1b852589f501344d88348aa0b8a630285406f004cc51de656a33"
+      },
+      "language-configuration.json": {
+        "from": "editors/vscode/language-configuration.json",
+        "bytes": 484,
+        "sha256": "b7430e9b77e196bb5da5e541f58f7a6b63504ffeda8a48a8e71f1d1b09f696b3"
+      }
+    }
+  },
+  {
+    "folder": "graphql",
+    "repo": "graphql/graphiql",
+    "commit": "5f5fac72116fb8036647337860a7fee841d385a8",
+    "extension": "vscode-graphql-syntax",
+    "version": "2.0.0",
+    "licence": "MIT",
+    "source": "https://github.com/graphql/graphiql/tree/5f5fac72116fb8036647337860a7fee841d385a8/packages/vscode-graphql-syntax",
+    "languages": [
+      {
+        "id": "graphql",
+        "name": "GraphQL",
+        "grammar": "graphql.json",
+        "scopeName": "source.graphql",
+        "configuration": "language-configuration.json"
+      }
+    ],
+    "injections": [],
+    "files": {
+      "graphql.json": {
+        "from": "packages/vscode-graphql-syntax/grammars/graphql.json",
+        "bytes": 22679,
+        "sha256": "e5eae3f0d91ea091fcbeb8bb2bf71938f4f33830ea31ccc8791b3c172cadd75a"
+      },
+      "language-configuration.json": {
+        "from": "packages/vscode-graphql-syntax/language/language-configuration.json",
+        "bytes": 428,
+        "sha256": "d6783cabccc9541e0916b843c2710766489f1ab0f0703f01c8e6b4fc73f0937b"
+      }
+    }
+  },
+  {
+    "folder": "scala",
+    "repo": "scala/vscode-scala-syntax",
+    "commit": "672fa16c64e12b2cc8b98da011411463968de727",
+    "extension": "scala",
+    "version": "0.5.9",
+    "licence": "MIT",
+    "source": "https://github.com/scala/vscode-scala-syntax/tree/672fa16c64e12b2cc8b98da011411463968de727",
+    "languages": [
+      {
+        "id": "scala",
+        "name": "Scala",
+        "grammar": "Scala.tmLanguage.json",
+        "scopeName": "source.scala",
+        "configuration": "language-configuration.json"
+      }
+    ],
+    "injections": [],
+    "files": {
+      "Scala.tmLanguage.json": {
+        "from": "syntaxes/Scala.tmLanguage.json",
+        "bytes": 28271,
+        "sha256": "14e61b6e6bcf483a22276dfc4af4593d2122d9cf38691908db2f601d19455eda"
+      },
+      "language-configuration.json": {
+        "from": "language-configuration.json",
+        "bytes": 920,
+        "sha256": "d85cc02b8f9f3cda9c9011357bfccfd10cdd41b616bde61d1dbed4d8785b861e"
+      }
+    }
+  },
+  {
+    "folder": "haskell",
+    "repo": "haskell/vscode-haskell-syntax-highlighting",
+    "commit": "d83f1791036f8347d5013e984299738149c0a791",
+    "extension": "language-haskell",
+    "version": "3.8.0",
+    "licence": "BSD-3-Clause",
+    "source": "https://github.com/haskell/vscode-haskell-syntax-highlighting/tree/d83f1791036f8347d5013e984299738149c0a791",
+    "languages": [
+      {
+        "id": "haskell",
+        "name": "Haskell",
+        "grammar": "haskell.json",
+        "scopeName": "source.haskell",
+        "configuration": "language-configuration.json"
+      },
+      {
+        "id": "literate haskell",
+        "name": "Literate Haskell",
+        "grammar": "literateHaskell.json",
+        "scopeName": "text.tex.latex.haskell",
+        "configuration": "literate-haskell-configuration.json"
+      }
+    ],
+    "injections": [],
+    "files": {
+      "haskell.YAML-tmLanguage": {
+        "from": "syntaxes/haskell.YAML-tmLanguage",
+        "bytes": 88838,
+        "sha256": "69869a4b06261562d41a9b579e29dd4474557f612623ca211516ab8f409407e7"
+      },
+      "language-configuration.json": {
+        "from": "haskell-configuration.json",
+        "bytes": 918,
+        "sha256": "68cfadeab82ac7d12e90177f0da7a12cef328c99381f368e620cdaa99653acdd"
+      },
+      "literateHaskell.YAML-tmLanguage": {
+        "from": "syntaxes/literateHaskell.YAML-tmLanguage",
+        "bytes": 978,
+        "sha256": "44526ad3a8e0ee6a5b136f4217b349634b7bb63849bde6c52cd503732a9d429b"
+      },
+      "literate-haskell-configuration.json": {
+        "from": "literate-haskell-configuration.json",
+        "bytes": 917,
+        "sha256": "ca7ee44a54a2412a6b28113d0d330ef20f20ff2f97706d94e8d9b91d0bc0e986"
+      },
+      "haskell.json": {
+        "builtFrom": "haskell.YAML-tmLanguage",
+        "bytes": 109372,
+        "sha256": "3ae1c201adad105cc4b15531d6b4b250d4c56af65df863c3cc3a15bf72811247"
+      },
+      "literateHaskell.json": {
+        "builtFrom": "literateHaskell.YAML-tmLanguage",
+        "bytes": 1375,
+        "sha256": "0a08d9f70ebb683f63bdd2c39cfb4bfaf3cf3f8a47f24b851a833d98cf5d27d2"
+      }
+    }
+  },
+  {
+    "folder": "ocaml",
+    "repo": "ocamllabs/vscode-ocaml-platform",
+    "commit": "e197638060343458feef81f01356381a86ad8d35",
+    "extension": "ocaml-platform",
+    "version": "2.4.0",
+    "licence": "ISC",
+    "source": "https://github.com/ocamllabs/vscode-ocaml-platform/tree/e197638060343458feef81f01356381a86ad8d35",
+    "languages": [
+      {
+        "id": "ocaml",
+        "name": "OCaml",
+        "grammar": "ocaml.json",
+        "scopeName": "source.ocaml",
+        "configuration": "language-configuration.json"
+      },
+      {
+        "id": "ocaml.interface",
+        "name": "OCaml Interface",
+        "grammar": "ocaml.interface.json",
+        "scopeName": "source.ocaml.interface",
+        "configuration": "language-configuration.json"
+      }
+    ],
+    "injections": [],
+    "files": {
+      "ocaml.json": {
+        "from": "syntaxes/ocaml.json",
+        "bytes": 21778,
+        "sha256": "9feef32bae7a404b4d5a2b4ac79832d9d19eb4a0c0b5b3646afc0c5f61ecd6df"
+      },
+      "ocaml.interface.json": {
+        "from": "syntaxes/ocaml.interface.json",
+        "bytes": 6643,
+        "sha256": "82c9d397dc5eafcd8367da493917ed6d5fea3292478e428f04e66e3a74a32a73"
+      },
+      "language-configuration.json": {
+        "from": "languages/ocaml.json",
+        "bytes": 1481,
+        "sha256": "adfb78929ac462789f06bbb950fc74f8bbd91b34637f52ae6586868498744805"
+      }
+    }
+  },
+  {
+    "folder": "nix",
+    "repo": "nix-community/vscode-nix-ide",
+    "commit": "effbf3494a43250a537834805b305793994b9ca8",
+    "extension": "nix-ide",
+    "version": "0.5.0",
+    "licence": "MIT",
+    "source": "https://github.com/nix-community/vscode-nix-ide/tree/effbf3494a43250a537834805b305793994b9ca8",
+    "languages": [
+      {
+        "id": "nix",
+        "name": "Nix",
+        "grammar": "nix.tmLanguage.json",
+        "scopeName": "source.nix",
+        "configuration": "language-configuration.json"
+      }
+    ],
+    "injections": [],
+    "files": {
+      "nix.tmLanguage.json": {
+        "from": "dist/nix.tmLanguage.json",
+        "bytes": 27938,
+        "sha256": "3820c4a68e756cff005f24ec6f4446aff08ceecc75837adfefa78c6abafcbf0d"
+      },
+      "language-configuration.json": {
+        "from": "language-configuration.json",
+        "bytes": 3965,
+        "sha256": "71dad021eaf0a2a9708e343be8f349bea05c3ca4ada79a4a91e2251d6faaa7cb"
+      }
+    }
+  }
+]

@@ -1,0 +1,6 @@
+These files come from nix-community/vscode-nix-ide (Nix IDE 0.5.0), commit effbf3494a43250a537834805b305793994b9ca8:
+https://github.com/nix-community/vscode-nix-ide/tree/effbf3494a43250a537834805b305793994b9ca8
+Licence: MIT, see LICENSE (the repository's LICENSE).
+
+- nix.tmLanguage.json: dist/nix.tmLanguage.json, unchanged
+- language-configuration.json: language-configuration.json, unchanged

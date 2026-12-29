@@ -9,10 +9,10 @@ export type Row =
   | { kind: 'text'; text: string }
   | ToolRow
   | { kind: 'result'; text: string; isError: boolean }
-  | { kind: 'error'; text: string }
+  | { kind: 'error'; text: string; undelivered?: boolean }
 
 type Block = { type: string; text?: string; id?: string; name?: string; input?: Record<string, unknown>; tool_use_id?: string; content?: unknown; is_error?: boolean }
-type Ev = { type?: string; subtype?: string; text?: string; kind?: string; images?: number; ms?: number | null; to?: string; from?: string; message?: { content?: Block[] | string }; is_error?: boolean; duration_ms?: number; total_cost_usd?: number; result?: string; parent_tool_use_id?: string | null }
+type Ev = { type?: string; subtype?: string; text?: string; undelivered?: boolean; kind?: string; images?: number; ms?: number | null; to?: string; from?: string; message?: { content?: Block[] | string }; is_error?: boolean; duration_ms?: number; total_cost_usd?: number; result?: string; parent_tool_use_id?: string | null }
 
 const resultText = (c: unknown): string =>
   typeof c === 'string' ? c : Array.isArray(c) ? c.map((x: { text?: string }) => x.text ?? '').join('\n') : ''
@@ -43,7 +43,7 @@ export function toRows(events: Ev[]): Row[] {
     else if (e.type === 'notice') rows.push({ kind: 'notice', text: e.text ?? '' })
     else if (e.type === 'handoff') rows.push({ kind: 'notice', text: e.text ?? '', link: { to: e.to!, label: 'Open the new chat →' } })
     else if (e.type === 'handoff_from') rows.push({ kind: 'notice', text: e.text ?? '', link: { to: e.from!, label: '← Open the old chat' } })
-    else if (e.type === 'error') rows.push({ kind: 'error', text: e.text ?? '' })
+    else if (e.type === 'error') rows.push({ kind: 'error', text: e.text ?? '', ...(e.undelivered ? { undelivered: true } : {}) })
     else if (e.type === 'assistant' && Array.isArray(e.message?.content)) {
       for (const b of e.message!.content as Block[]) {
         if (b.type === 'text' && b.text?.trim()) {

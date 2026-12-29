@@ -5,7 +5,6 @@ import { tmpdir } from 'os'
 import { join } from 'path'
 import { describe, expect, it } from 'vitest'
 import { openStore, type Store } from '../../main/store'
-import { saveSettings } from '../../main/settings'
 import { pendingMessages, touchSession } from '../board'
 import { adoptTeam, finishPiece, passPiece, proposeSplit, proposeTeam, setupLines, startPlan, teamBrief, leadWith } from '../team'
 import { getWorkflow, saveWorkflow } from '../../main/workflows'
@@ -30,7 +29,7 @@ describe('teams', () => {
       question: 'Start 3 sessions for this task (Parallel build: N implementers + 1 reviewer)?', kind: 'split', status: 'open',
       item: JSON.stringify({ pieces: [
         { title: 'API', task: 'add the endpoint', role: 'implementer' }, { title: 'UI', task: 'add the form', role: 'implementer' },
-        { title: 'reviewer', task: 'Reads each diff from the implementers and posts findings as a review. Never edits code.', role: 'reviewer' }
+        { title: 'reviewer', task: 'Reads each diff from the implementers and sends its findings to them to fix. Never edits code.', role: 'reviewer' }
       ] })
     })
   })
@@ -40,12 +39,10 @@ describe('teams', () => {
     expect(() => proposeSplit(setup('parallel'), { session: 'lead', ticket: 'KA-1', number: 'D1', pieces: [{ title: 'a', task: 'b' }], role: 'tester' })).toThrow('tester is not a role in Parallel build (implementer, reviewer)')
   })
 
-  it('starts only the kept pieces, and never more than the cap', () => {
+  it('starts only the kept pieces, with no limit on how many', () => {
     const db = setup('parallel')
     const id = proposeSplit(db, { session: 'lead', ticket: 'KA-1', number: 'D3', pieces: [{ title: 'A', task: 'a' }, { title: 'B', task: 'b' }, { title: 'C', task: 'c' }] })
     expect(startPlan(db, id, [0, 3]).pieces.map((p) => p.title)).toEqual(['A', 'reviewer'])
-    expect(() => startPlan(db, id, [0, 1, 2, 3])).toThrow('that would run 4 child sessions; the cap is 3 (Settings). Drop some pieces or raise the cap.')
-    saveSettings(db, { maxChildren: 4 })
     expect(startPlan(db, id, [0, 1, 2, 3]).pieces).toHaveLength(4)
   })
 
@@ -53,23 +50,24 @@ describe('teams', () => {
     const db = setup('implement-review')
     child(db, 'imp', 'implementer', 'API')
     child(db, 'rev', 'reviewer', 'reviewer')
-    expect(finishPiece(db, 'imp', 'endpoint added, specs pass')).toEqual(['lead', 'rev'])
-    const text = 'implementer "API" (imp) finished on branch KA-1-imp in /repo: endpoint added, specs pass'
+    // No gate is set for the repo: the hand-over goes on, and the message says that nothing ran.
+    expect(finishPiece(db, 'imp', 'endpoint added, specs pass', { state: 'not set', head: 'c0ffee' })).toEqual(['lead', 'rev'])
+    const text = 'implementer "API" (imp) finished on branch KA-1-imp in /repo: endpoint added, specs pass. No gate is set for this repo: nothing ran.'
     expect(pendingMessages(db, 'lead').map((m) => m.text)).toEqual([text])
     expect(pendingMessages(db, 'rev').map((m) => m.text)).toEqual([text])
     expect(db.prepare("SELECT state FROM sessions WHERE id = 'imp'").get()).toEqual({ state: 'done' })
-    expect(() => finishPiece(db, 'lead', 'x')).toThrow('signoff done is for sessions in a team (started from a split)')
+    expect(() => finishPiece(db, 'lead', 'x', null)).toThrow('signoff done is for sessions in a team (started from a split)')
   })
 
   it('the startup brief tells a lead how to split and a child its role and team', () => {
     const db = setup('implement-review')
     expect(teamBrief(db, 'lead')[0]).toBe('## Your team: Implement + review (1 implementer + 1 reviewer)')
-    expect(teamBrief(db, 'lead').at(-2)).toBe('The user approves it and the app starts one session per piece (at most 3 at once). Do not start sessions yourself. Their reports reach you as board messages.')
+    expect(teamBrief(db, 'lead').at(-2)).toBe('The user approves it and the app starts one session per piece. Do not start sessions yourself. Their reports reach you as board messages.')
     expect(teamBrief(db, 'lead').at(-1)).toContain('merging makes a commit, so ask first')
     child(db, 'imp', 'implementer', 'API')
     child(db, 'rev', 'reviewer', 'reviewer')
     expect(teamBrief(db, 'imp').slice(0, 3)).toEqual(['## Your role: implementer in a team', 'Lead session: Payments (lead). Your piece is your first message. Others in the team:', '- reviewer "reviewer" (rev)'])
-    expect(teamBrief(db, 'rev')).toContain('Review a piece with: git -C <folder> diff KA-1-pay...HEAD (committed) and git -C <folder> diff (not yet committed). Never edit code yourself.')
+    expect(teamBrief(db, 'rev')).toContain('Review a piece with: git -C <folder> diff KA-1-pay...HEAD (a piece is handed over with everything committed). Never edit code yourself.')
     db.prepare("UPDATE sessions SET base_branch = 'KA-1-pay', cwd = '/repo/.claude/worktrees/KA-1-imp' WHERE id = 'imp'").run()
     expect(teamBrief(db, 'imp')).toContain('You work in your own worktree, /repo/.claude/worktrees/KA-1-imp, on branch KA-1-imp, cut from KA-1-pay. Other team members cannot see your changes until they are merged.')
   })
@@ -90,15 +88,16 @@ describe('teams', () => {
     const db = setup('implement-review')
     child(db, 'imp', 'implementer', 'API')
     child(db, 'rev', 'reviewer', 'reviewer')
-    expect(passPiece(db, 'rev', 'imp', 'looks right')).toBe('lead')
-    expect(pendingMessages(db, 'lead').map((m) => m.text)).toEqual(['reviewer passed implementer "API" (imp): looks right. Merge branch KA-1-imp into KA-1-pay when ready (ask first: merging makes a commit), then remove its worktree /repo.'])
-    expect(() => passPiece(db, 'imp', 'rev', 'x')).toThrow('signoff pass is for the reviewer in a team')
-    expect(() => passPiece(db, 'rev', 'rev', 'x')).toThrow('rev is not an implementer in this team')
+    expect(passPiece(db, 'rev', 'imp', 'looks right', { state: 'green', sha: 'c0ffee1234567', commands: ['test'] })).toBe('lead')
+    expect(pendingMessages(db, 'lead').map((m) => m.text)).toEqual(['reviewer passed implementer "API" (imp): looks right. Gate green on commit c0ffee1234 (test); no findings. Merge branch KA-1-imp into KA-1-pay when ready (ask first: merging makes a commit), then remove its worktree /repo.'])
+    expect(() => passPiece(db, 'imp', 'rev', 'x', null)).toThrow('signoff pass is for the reviewer in a team')
+    expect(() => passPiece(db, 'rev', 'rev', 'x', null)).toThrow('rev is not an implementer in this team')
   })
 
   it('a session leads a team from the chat: use an existing setup, or propose one the user approves', () => {
     const db = setup(null)
-    expect(setupLines(db)).toEqual(['solo  Solo: one session (built in)', 'implement-review  Implement + review: 1 implementer + 1 reviewer (built in)', 'parallel  Parallel build: N implementers + 1 reviewer (built in)'])
+    // The three setups without stages come first; the factories (SIGNOFF-62, main/workflows.ts) follow them.
+    expect(setupLines(db).slice(0, 3)).toEqual(['solo  Solo: one session (built in)', 'implement-review  Implement + review: 1 implementer + 1 reviewer (built in)', 'parallel  Parallel build: N implementers + 1 reviewer (built in)'])
     expect(leadWith(db, 'lead', 'parallel')[0]).toBe('## Your team: Parallel build (N implementers + 1 reviewer)')
     expect(() => leadWith(db, 'lead', 'nope')).toThrow('no team setup nope; signoff team list shows them')
     expect(leadWith(db, 'lead', 'solo')).toEqual([])

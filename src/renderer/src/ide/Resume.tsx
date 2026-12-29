@@ -1,5 +1,6 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { press } from './press'
 import { useEffect, useState } from 'react'
 import { time } from '../board/types'
 import { errText } from './types'
@@ -25,7 +26,7 @@ export default function ResumePicker({ close, opened }: { close: () => void; ope
         <div className="palette-list">
           {all === null && !err && <div className="meta">Loading…</div>}
           {shown.map((c) => (
-            <div key={c.id} onClick={() => pick(c)} title={c.id}>{c.title}<span className="meta"> {time(c.at)}</span></div>
+            <div key={c.id} {...press(() => pick(c))} title={c.id}>{c.title}<span className="meta"> {time(c.at)}</span></div>
           ))}
           {all !== null && !shown.length && <div className="meta">No saved Claude conversations{q ? ' match' : ' for this folder'}.</div>}
           {err && <div className="err">{err}</div>}

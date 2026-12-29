@@ -1,11 +1,10 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { execFile } from 'child_process'
-import { promisify } from 'util'
+import { runGit } from './git-run'
 import * as b from '../shared/board'
 import { pieceMessage, recordStarted, roleReadsOnly, startPlan, type Piece } from '../shared/team'
 import type { Store } from './store'
-import { addWorktree } from './workspace'
+import { addAppWorktree } from './app-worktrees'
 
 // Starting a team (IDE/D22, IDE/D23): one child session per approved piece.
 // - Roles that edit code get their own branch and worktree, cut from the lead's branch,
@@ -18,8 +17,7 @@ export interface TeamChatPort {
   send(session: string, text: string): void
 }
 
-const run = promisify(execFile)
-const git = async (cwd: string, args: string[]): Promise<string> => (await run('git', args, { cwd })).stdout.trim()
+const git = async (cwd: string, args: string[]): Promise<string> => (await runGit(cwd, args)).trim()
 const slug = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30) || 'piece'
 
 export class Teams {
@@ -64,7 +62,7 @@ export class Teams {
       let branch = `${base}-${slug(piece.title)}`
       for (let n = 2; used.has(branch); n++) branch = `${base}-${slug(piece.title)}-${n}`
       used.add(branch)
-      places.push({ piece, cwd: await addWorktree(root, branch, base), branch, base })
+      places.push({ piece, cwd: await addAppWorktree(this.db, root, branch, base), branch, base })
     }
     const started = places.map((p) => {
       const session = this.chat.create(p.cwd, { parent: lead.id, title: p.piece.title, ticket: lead.ticket, branch: p.branch, role: p.piece.role })

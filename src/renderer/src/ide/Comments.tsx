@@ -1,5 +1,6 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { keys } from './platform'
 import { useState } from 'react'
 import Rich from '../board/Rich'
 import { time, type Comment } from '../board/types'
@@ -22,7 +23,7 @@ export function CommentBox({ sel, add, cancel }: { sel: Selection; add: (text: s
       <textarea autoFocus value={text} onChange={(e) => setText(e.target.value)} placeholder="What should change, or what do you want to know?"
         onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) go(true); if (e.key === 'Escape') cancel() }} />
       <div className="bar">
-        <button className="primary" disabled={!text.trim()} onClick={() => go(true)} title="⌘Enter">Send now</button>
+        <button className="primary" disabled={!text.trim()} onClick={() => go(true)} title={keys('⌘Enter')}>Send now</button>
         <button disabled={!text.trim()} onClick={() => go(false)} title="Keep it with other comments and send them together">Add to batch</button>
         <button onClick={cancel}>Cancel</button>
       </div>

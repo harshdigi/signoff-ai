@@ -1,9 +1,11 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { execFile, execFileSync } from 'child_process'
-import { promisify } from 'util'
-import { existsSync, readFileSync, realpathSync, statSync } from 'fs'
-import { dirname, join, relative } from 'path'
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'fs'
+import { basename, dirname, join, relative, sep } from 'path'
+import { realFolder } from '../shared/session-folder'
+import { worktreePlace } from '../shared/worktree-place'
+import { runGit, runGitBytes } from './git-run'
+import type { KeptChangeSets } from './kept-change-sets'
 import type { Store } from './store'
 
 // The open folder (IDE/D12) and its git changes (IDE/D11).
@@ -40,8 +42,21 @@ export function setTrust(db: Store, path: string, trusted: boolean): Workspace {
 
 export const isTrusted = (db: Store, path: string): boolean => getWorkspace(db).trusted.includes(path)
 
-const git = (cwd: string, args: string[]): string =>
-  execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] })
+// What a caller answers instead of running git in a folder that is not trusted yet (SIGNOFF-61).
+export const TRUST_FIRST = 'trust this folder first'
+
+// Whether the app may run git in `path` (security review M5).
+// - A folder can arrive with its own .git/config, and git runs the programs it names (core.fsmonitor, diff filters)
+//   during status, diff and grep. So: no git in the open folder, or anywhere inside it, until you trust it.
+// - Other places are a session's own folder or worktree: Claude Code already runs there, started by the app in a
+//   trusted folder or by you in a terminal.
+// - Paths are compared as given and as real paths (/var and /private/var are the same folder).
+export function gitAllowed(db: Store, path: string): boolean {
+  const w = getWorkspace(db)
+  if (!w.current || w.trusted.includes(w.current)) return true
+  const inside = (p: string, dir: string): boolean => p === dir || p.startsWith(dir + sep)
+  return !inside(path, w.current) && !inside(realFolder(path), realFolder(w.current))
+}
 
 const STATUS: Record<string, Change['status']> = { M: 'modified', T: 'modified', A: 'added', D: 'deleted', R: 'renamed', C: 'added', U: 'conflict' }
 
@@ -66,19 +81,15 @@ export function parseStatus(out: string): Change[] {
   return files.sort((a, b) => a.path.localeCompare(b.path))
 }
 
-export function changes(folder: string): Changes {
-  let root: string
-  try {
-    root = git(folder, ['rev-parse', '--show-toplevel']).trim()
-  } catch {
-    return { root: folder, git: false, branch: null, files: [] }
-  }
-  const branch = git(root, ['branch', '--show-current']).trim() || null
-  return { root, git: true, branch, files: parseStatus(git(root, ['status', '--porcelain=v1', '-z', '--untracked-files=all'])) }
+export async function changes(folder: string): Promise<Changes> {
+  const root = await tryGit(folder, ['rev-parse', '--show-toplevel'])
+  if (root === null) return { root: folder, git: false, branch: null, files: [] }
+  const branch = (await gitA(root, ['branch', '--show-current'])).trim() || null
+  return { root, git: true, branch, files: parseStatus(await gitA(root, ['status', '--porcelain=v1', '-z', '--untracked-files=all'])) }
 }
 
 // HEAD version against the file on disk. Missing on either side is an empty string (added or deleted file).
-export const fileDiff = (root: string, change: Change): FileDiff =>
+export const fileDiff = (root: string, change: Change): Promise<FileDiff> =>
   setFileDiff({ root, branch: null, base: null, ref: 'HEAD', main: true, files: [] }, change)
 
 // ---- worktree-aware review (IDE/D16 D) ---------------------------------------
@@ -91,8 +102,7 @@ export type ChangeSet = { root: string; branch: string | null; base: string | nu
 export type Review = { git: boolean; groups: ChangeSet[] }
 
 // Async git: the review runs in the main process, which must never block (the window would freeze).
-const run = promisify(execFile)
-const gitA = async (cwd: string, args: string[]): Promise<string> => (await run('git', args, { cwd, maxBuffer: 64 * 1024 * 1024 })).stdout
+const gitA = (cwd: string, args: string[]): Promise<string> => runGit(cwd, args)
 // A git command that may fail by design (no such branch, not a repo): null means "not there".
 export const tryGit = async (cwd: string, args: string[]): Promise<string | null> => {
   try {
@@ -148,12 +158,18 @@ export async function diffBase(root: string, branch: string | null, session?: Se
   return best
 }
 
-// A branch and its worktree under <repo>/.claude/worktrees (ticket subtasks, team implementers).
+// The main checkout of the repo `root` is in: root itself, or the checkout a worktree of it belongs to.
+export async function mainCheckout(root: string): Promise<string> {
+  return dirname((await gitA(root, ['rev-parse', '--path-format=absolute', '--git-common-dir'])).trim())
+}
+
+// A branch and its worktree at worktreePlace (ticket subtasks, team implementers), outside every checkout.
+// - root may itself be a worktree (a team lead working in one): the place comes from its main checkout.
 // An existing branch is checked out as is; a new one is cut from base.
 // - A worktree already registered at that folder on that same branch (left by an earlier start that failed after
 //   git made it) is reused. Any other existing folder is refused.
 export async function addWorktree(root: string, branch: string, base: string): Promise<string> {
-  const path = join(root, '.claude', 'worktrees', branch.replace(/\//g, '-'))
+  const path = worktreePlace(await mainCheckout(root), branch)
   if (existsSync(path)) {
     const list = (await tryGit(root, ['worktree', 'list', '--porcelain'])) ?? ''
     const mine = list.split('\n\n').some((w) => w.split('\n').includes(`worktree ${realpathSync(path)}`) && w.split('\n').includes(`branch refs/heads/${branch}`))
@@ -163,6 +179,78 @@ export async function addWorktree(root: string, branch: string, base: string): P
   if (await tryGit(root, ['rev-parse', '--verify', '--quiet', branch])) await gitA(root, ['worktree', 'add', path, branch])
   else await gitA(root, ['worktree', 'add', '-b', branch, path, base])
   return path
+}
+
+// Puts a worktree whose folder was deleted back at that folder, on its branch. prune first: git still lists the
+// missing folder and would refuse to add it again.
+export async function restoreWorktree(root: string, path: string, branch: string): Promise<void> {
+  if ((await tryGit(root, ['rev-parse', '--is-inside-work-tree'])) !== 'true') throw new Error(`${root} is not a git repo`)
+  if ((await tryGit(root, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`])) === null) throw new Error(`branch ${branch} no longer exists in ${root}`)
+  await gitA(root, ['worktree', 'prune'])
+  await gitA(root, ['worktree', 'add', path, branch])
+}
+
+// Work in a worktree that removing it would lose: uncommitted or untracked files, and commits on no remote branch.
+export async function unsavedWork(path: string): Promise<{ uncommitted: number; unpushed: number }> {
+  return { uncommitted: (await uncommittedFiles(path)) ?? 0, unpushed: (await unpushedCommits(path, [])) ?? 0 }
+}
+
+// Uncommitted and untracked files. null: git could not tell.
+export async function uncommittedFiles(path: string): Promise<number | null> {
+  const status = await tryGit(path, ['status', '--porcelain', '--untracked-files=normal'])
+  return status === null ? null : status.split('\n').filter(Boolean).length
+}
+
+// Commits at HEAD on no remote branch and in none of `saved` (refs known to be kept elsewhere). null: git could not tell.
+export async function unpushedCommits(path: string, saved: string[]): Promise<number | null> {
+  const count = await tryGit(path, ['rev-list', '--count', 'HEAD', '--not', '--remotes', ...saved])
+  return count === null ? null : Number(count)
+}
+
+// Other registered worktrees inside this one: `git worktree remove` would delete them with it, without a word.
+export async function nestedWorktrees(path: string): Promise<string[]> {
+  const inside = realpathSync(path) + '/'
+  return (await listWorktrees(path)).map((t) => t.path).filter((p) => p.startsWith(inside))
+}
+
+// Folders git ignores that hold nothing of yours: dependencies, caches, logs, build output. A worktree may go with them.
+export const SAFE_IGNORED_FOLDERS = ['node_modules', 'tmp', 'log', 'coverage', 'dist', 'out', '.bundle', 'vendor/bundle']
+// Files macOS drops into folders by itself.
+export const SAFE_IGNORED_FILES = ['.DS_Store']
+const SAFE_IGNORED = new RegExp(`(^|/)(${SAFE_IGNORED_FOLDERS.map((f) => f.replace(/[.]/g, '\\.')).join('|')})(/|$)`)
+const safeIgnored = (file: string): boolean => SAFE_IGNORED.test(file) || SAFE_IGNORED_FILES.includes(basename(file))
+
+// True when a folder holds at least one file, at any depth.
+function holdsFile(dir: string): boolean {
+  return readdirSync(dir, { withFileTypes: true }).some((e) => (e.isDirectory() ? holdsFile(join(dir, e.name)) : true))
+}
+
+// Files git ignores in a worktree, outside the safe folders: .env, local databases, keys. git does not count them as
+// work, so `git worktree remove` deletes them without a word. An ignored folder is one entry ("storage/"); an empty
+// one is left out. null: git could not tell.
+export async function ignoredFilesKept(path: string): Promise<string[] | null> {
+  // --ignored=matching: the ignored file or folder itself, not a parent folder that only holds ignored things.
+  const out = await tryGit(path, ['status', '--porcelain=v1', '-z', '--ignored=matching', '--untracked-files=normal'])
+  if (out === null) return null
+  return out.split('\0').filter((e) => e.startsWith('!! ')).map((e) => e.slice(3))
+    .filter((f) => !safeIgnored(f) && (!f.endsWith('/') || holdsFile(join(path, f)))).sort()
+}
+
+// Why such a worktree stays, for the kept reason: "holds files git ignores: .env, storage/, … (5 in all)".
+export function ignoredWords(files: string[] | null): string {
+  if (files === null) return 'could not list the files git ignores'
+  const shown = files.slice(0, 3).join(', ')
+  return `holds files git ignores: ${shown}${files.length > 3 ? `, … (${files.length} in all)` : ''}`
+}
+
+// Removes a worktree folder; its branch stays. force: also when it has uncommitted or untracked files.
+// Never when it holds other worktrees or files git ignores (outside the safe folders), force or not.
+export async function removeWorktree(path: string, force: boolean): Promise<void> {
+  const nested = await nestedWorktrees(path)
+  if (nested.length) throw new Error(`kept ${path}: holds other worktrees: ${nested.length}`)
+  const ignored = await ignoredFilesKept(path)
+  if (ignored === null || ignored.length) throw new Error(`kept ${path}: ${ignoredWords(ignored)}`)
+  await gitA(await mainCheckout(path), ['worktree', 'remove', ...(force ? ['--force'] : []), path])
 }
 
 // git diff --name-status -z: "M\0path\0", renames "R100\0old\0new\0".
@@ -198,14 +286,33 @@ export async function changeSetAt(root: string, branch: string | null, ref: stri
   return { root, branch, base: null, ref, main, files: files.sort((a, b) => a.path.localeCompare(b.path)) }
 }
 
-export async function review(folder: string, mode: DiffMode, sessionBase: (root: string) => SessionBase | null = () => null): Promise<Review> {
+// kept: change sets from earlier reviews; only worktrees that changed since are read again (kept-change-sets.ts).
+export async function review(folder: string, mode: DiffMode, sessionBase: (root: string) => SessionBase | null = () => null, kept?: KeptChangeSets): Promise<Review> {
   const trees = await listWorktrees(folder)
   if (!trees.length) return { git: false, groups: [] }
-  const groups = await Promise.all(trees.map((t, i) => changeSet(t.path, t.branch, i === 0, mode, sessionBase(t.path))))
-  // Worktrees kept inside the repo (Claude Code uses .claude/worktrees/) are not changes of the main folder.
-  const inOther = (g: ChangeSet, path: string): boolean =>
+  kept?.keepOnly(trees.map((t) => t.path))
+  const groups = await Promise.all(trees.map((t, i) => {
+    const base = sessionBase(t.path)
+    const read = (): Promise<ChangeSet> => changeSet(t.path, t.branch, i === 0, mode, base)
+    return kept ? kept.get(t.path, mode, JSON.stringify([t.branch, i === 0, base]), [t.path, trees[0].path], read) : read()
+  }))
+  return { git: true, groups: groups.map((g) => withoutNested(g, trees)) }
+}
+
+// Worktrees kept inside the repo (Claude Code uses .claude/worktrees/) are not changes of the main folder.
+function withoutNested(g: ChangeSet, trees: { path: string }[]): ChangeSet {
+  const inOther = (path: string): boolean =>
     trees.some((t) => t.path.startsWith(g.root + '/') && (join(g.root, path) + '/').startsWith(t.path + '/'))
-  return { git: true, groups: groups.map((g) => ({ ...g, files: g.files.filter((f) => !inOther(g, f.path)) })) }
+  return { ...g, files: g.files.filter((f) => !inOther(f.path)) }
+}
+
+// One worktree's changes, as review() gives them, without reading the repo's other worktrees (SIGNOFF-55).
+// undefined: root is not a worktree of the folder's repo.
+export async function worktreeChanges(folder: string, root: string, mode: DiffMode, sessionBase: (root: string) => SessionBase | null = () => null): Promise<ChangeSet | undefined> {
+  const trees = await listWorktrees(folder)
+  const at = trees.findIndex((t) => t.path === root)
+  if (at < 0) return undefined
+  return withoutNested(await changeSet(root, trees[at].branch, at === 0, mode, sessionBase(root)), trees)
 }
 
 // One session's changes (scopes.ts) start from the repos its edited files are in.
@@ -240,20 +347,21 @@ export async function rootsOf(dirs: string[]): Promise<string[]> {
 }
 
 // The diff for one file of a change set: the set's ref (merge-base or HEAD) against the file on disk.
-export function setFileDiff(set: ChangeSet, change: Change): FileDiff {
+export async function setFileDiff(set: ChangeSet, change: Change): Promise<FileDiff> {
   const res: FileDiff = { path: change.path, original: '', modified: '', binary: false, tooLarge: false }
   const old = change.status === 'untracked' || change.status === 'added' ? null : change.from ?? change.path
-  const original = old ? showAt(set.root, set.ref, old) : Buffer.alloc(0)
+  const original = old ? await showAt(set.root, set.ref, old) : Buffer.alloc(0)
   const disk = join(set.root, change.path)
-  const modified = change.status === 'deleted' ? Buffer.alloc(0) : set.to ? showAt(set.root, set.to, change.path) : existsSync(disk) ? readFileSync(disk) : Buffer.alloc(0)
+  const modified = change.status === 'deleted' ? Buffer.alloc(0) : set.to ? await showAt(set.root, set.to, change.path) : existsSync(disk) ? readFileSync(disk) : Buffer.alloc(0)
   if (original.length > MAX_BYTES || modified.length > MAX_BYTES) return { ...res, tooLarge: true }
   if (original.includes(0) || modified.includes(0)) return { ...res, binary: true }
   return { ...res, original: original.toString('utf8'), modified: modified.toString('utf8') }
 }
 
-function showAt(root: string, ref: string, path: string): Buffer {
+// Through the git line, not blocking the app (SIGNOFF-60: it was a sync git per diff opened).
+async function showAt(root: string, ref: string, path: string): Promise<Buffer> {
   try {
-    return execFileSync('git', ['show', `${ref}:${path}`], { cwd: root, maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] })
+    return await runGitBytes(root, ['show', `${ref}:${path}`])
   } catch {
     return Buffer.alloc(0) // not at that ref: shown as an added file
   }

@@ -1,0 +1,164 @@
+/* Signoff AI · written by harshdigi (https://github.com/harshdigi) */
+/* SPDX-License-Identifier: FSL-1.1-ALv2 */
+/* Looks (SIGNOFF-61). Three parts:
+   1. What a look's choices change beyond colours. Each block is keyed on an attribute that looks/look-apply.ts sets
+      on :root. The house look sets none, so nothing in part 1 applies to it.
+   2. The small drawing of the app that shows a look (LookPreview.tsx). It reads the tokens set on itself.
+   3. Settings → Look: the gallery and the editor.
+   Colours come only from the tokens of main.css. Checked with main.css and ide.css by css-tokens.test.ts. */
+
+/* ---- 1. a look's choices ---- */
+/* Fonts: one of the house's stacks (shared/look.ts UI_FONTS, MONO_FONTS). The terminal and the editor keep their own. */
+:root[data-look-font] body { font-family: var(--font-ui); }
+:root[data-look-mono] :is(code, pre, kbd, samp, .cmd, .ev, .tool-arg) { font-family: var(--font-mono); }
+
+/* Corners: sharp or round set --r-1..4; these put the main shapes on them (the house CSS has its radii written out).
+   :where() keeps the plain controls at their usual weight, so a button styled as a tab or a chip keeps its shape.
+   Status chips and count badges are left alone: their shape is part of what they say. */
+:where(:root[data-look-corners]) :is(button, select, input, textarea) { border-radius: var(--r-2); }
+/* Look part two: the chat box is now .composer-box (its textarea has no edge of its own), and the new shapes follow
+   too: the flag's tab end, the working strip, the spark and notice tiles, a header action, an option's letter.
+   The stamp and the seal keep their shape, like the status chips. */
+:root[data-look-corners] :is(.tb-btn, .tb-search, .choice, .card .opt, .set-nav-item, .side-item, .dropdown, .cmd, .look-card, .working-strip, .claude-mark, .need-notice-icon, .side-head .head-act, .steps-head) { border-radius: var(--r-2); }
+:root[data-look-corners] :is(.card, .ccard, .bubble, .palette, .slash-menu, .file-box, .setup-step, .need-notice, .run-card, .composer-box, .tour-card) { border-radius: var(--r-3); }
+:root[data-look-corners] .card .opt .opt-letter { border-radius: var(--r-1); }
+:root[data-look-corners] .flag { border-radius: var(--r-1) 0 0 var(--r-1); }
+:root[data-look-corners] .dialog { border-radius: var(--r-4); }
+
+/* Density: compact tightens the rows people scan all day. */
+:root[data-look-density=compact] body { font-size: 12px; line-height: 1.35; }
+:where(:root[data-look-density=compact]) button { padding: 2px 8px; }
+:root[data-look-density=compact] .toolbar { height: 34px; }
+:root[data-look-density=compact] .activity button { height: 44px; }
+:root[data-look-density=compact] .side-head { min-height: 26px; }
+:root[data-look-density=compact] .side-item { padding: 1px 6px; }
+:root[data-look-density=compact] .chat-log { padding: 8px; gap: 5px; }
+:root[data-look-density=compact] .bubble.you { padding: 5px 9px; }
+:root[data-look-density=compact] :is(.card, .ccard) { padding: 7px 10px; margin-bottom: 6px; }
+/* The flag hangs 9px off a card's left edge: its pull-back is the card's left padding, the 1px border and those 9px. */
+:root[data-look-density=compact] :is(.card-meta, .ccard) > .flag { margin-left: -20px; }
+:root[data-look-density=compact] .session-row { padding: 2px 6px; row-gap: 1px; }
+:root[data-look-density=compact] .composer-box { padding: 5px 6px 5px 9px; }
+:root[data-look-density=compact] .status { height: 22px; }
+:root[data-look-density=compact] .composer { padding: 6px; }
+:root[data-look-density=compact] .composer textarea { min-height: 48px; }
+:root[data-look-density=compact] .etab { padding: 4px 10px; }
+:root[data-look-density=compact] .subtabs { margin: 6px 0 8px; }
+:root[data-look-density=compact] .subtabs > button { padding: 4px 10px; }
+:root[data-look-density=compact] .view { padding: 10px 14px 40px; }
+:root[data-look-density=compact] .set-body .field { margin-bottom: 10px; padding-bottom: 10px; }
+
+/* Rail without words: each button keeps its name as its tooltip. */
+:root[data-look-rail=icons] .activity { width: 48px; }
+:root[data-look-rail=icons] .activity button { width: 46px; height: 40px; }
+:root[data-look-rail=icons] .activity .rail-label { display: none; }
+:root[data-look-rail=icons] .activity .badge { right: 5px; top: 2px; }
+
+/* "Waiting on you" above the chat instead of below it. */
+:root[data-look-dock=top] .chat .chat-waiting { order: -1; border-top: 0; border-bottom: 1px solid var(--edge); }
+
+/* How "needs you" is drawn: the house flag is a square tab; a ribbon has a swallow tail; a dot is a round pill.
+   The icon, the word and the count stay in all three. */
+:root[data-look-accent=ribbon] :is(.status-chip.needs-you, .tally-item.needs-you) { border-radius: 0; padding-right: 15px; clip-path: polygon(0 0, 100% 0, calc(100% - 5px) 50%, 100% 100%, 0 100%); }
+:root[data-look-accent=dot] :is(.status-chip.needs-you, .tally-item.needs-you) { border-radius: var(--r-full); }
+/* The flag on a card (look part two) takes the same three shapes: the house's arrow tab, a ribbon, a round pill.
+   The ribbon and the pill have no arrow tip, so they get their right edge back. */
+:root:is([data-look-accent=ribbon], [data-look-accent=dot]) .flag { border-right: 1px solid var(--brand-edge); }
+:root:is([data-look-accent=ribbon], [data-look-accent=dot]) .flag::before { display: none; }
+:root[data-look-accent=ribbon] .flag { border-radius: 0; padding-right: 15px; clip-path: polygon(0 0, 100% 0, calc(100% - 6px) 50%, 100% 100%, 0 100%); }
+:root[data-look-accent=dot] .flag { border-radius: var(--r-full); padding: 0 10px; }
+
+/* ---- 2. the drawing of a look ---- */
+.lk-win { display: flex; flex-direction: column; height: 24em; overflow: hidden; font: 7px/1.3 var(--font-ui); color: var(--ink); background: var(--page); border: 1px solid var(--line-strong); border-radius: 6px; user-select: none; }
+.lk-win.big { font-size: 9.5px; }
+.lk-top { display: flex; align-items: center; gap: .5em; flex: none; height: 2.2em; padding: 0 .9em; background: var(--desk); border-bottom: 1px solid var(--edge); }
+.lk-top i { width: .9em; height: .9em; border-radius: 50%; background: var(--line-strong); opacity: .6; }
+.lk-body { flex: 1; display: flex; min-height: 0; }
+.lk-rail { flex: none; display: flex; flex-direction: column; align-items: center; gap: .7em; width: 3.8em; padding-top: .8em; background: var(--desk); border-right: 1px solid var(--edge); }
+.lk-rail-item { position: relative; display: flex; flex-direction: column; align-items: center; gap: .3em; width: 100%; border-left: .25em solid transparent; }
+.lk-rail-item b { width: 1.5em; height: 1.5em; border: .2em solid var(--quiet); border-radius: .4em; }
+.lk-rail-item u { width: 2.2em; height: .4em; border-radius: .2em; background: var(--quiet); opacity: .75; }
+.lk-rail-item.on { border-left-color: var(--accent); }
+.lk-rail-item.on b { border-color: var(--ink); }
+.lk-rail-item.on u { background: var(--ink); }
+.lk-rail-item em { position: absolute; top: -.5em; right: .35em; min-width: 1.5em; padding: 0 .2em; font-style: normal; font-size: .85em; line-height: 1.5em; text-align: center; border-radius: 1em; background: var(--brand); color: var(--on-brand); box-shadow: inset 0 0 0 1px var(--brand-edge); }
+.lk-win[data-rail=icons] .lk-rail { width: 2.8em; }
+.lk-win[data-rail=icons] .lk-rail-item u { display: none; }
+.lk-side { flex: none; display: flex; flex-direction: column; gap: .35em; width: 11.5em; padding: .6em .4em; background: var(--desk); border-right: 1px solid var(--edge); }
+.lk-head { padding: 0 .4em .1em; font-size: .8em; letter-spacing: .08em; color: var(--quiet); }
+.lk-row { display: flex; flex-direction: column; align-items: flex-start; gap: .25em; padding: .3em .4em; border-radius: calc(var(--r-1) * .6); }
+.lk-row.on { background: var(--sel); }
+.lk-name { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.lk-glyph { flex: none; width: 1.2em; height: 1.2em; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.lk-chip { display: inline-flex; align-items: center; gap: .3em; padding: .1em .6em; border: 1px solid transparent; border-radius: 99em; font-size: .9em; font-weight: 600; white-space: nowrap; }
+.lk-chip.needs { background: var(--brand); border-color: var(--brand-edge); border-radius: calc(var(--r-1) * .6); color: var(--on-brand); }
+.lk-chip.needs b { min-width: 1.4em; border-radius: 1em; font-size: .9em; text-align: center; background: var(--on-brand); color: var(--brand); }
+.lk-chip.working { background: var(--accent-tint); color: var(--accent); }
+.lk-chip.done { background: var(--ok-tint); color: var(--ok); }
+.lk-chip.stuck { background: var(--bad-tint); color: var(--bad); }
+.lk-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: .6em; padding: .6em; background: var(--page); }
+.lk-you { align-self: flex-end; max-width: 92%; padding: .4em .7em; border-radius: calc(var(--r-3) * .6); background: var(--brand-tint); color: var(--ink); }
+.lk-claude span { color: var(--accent); }
+.lk-card { margin-top: auto; padding: .6em; background: var(--sheet); border: 1px solid var(--line); border-top: .3em solid var(--brand); border-radius: calc(var(--r-3) * .6); box-shadow: var(--shadow-1); }
+.lk-win[data-dock=top] .lk-card { order: -1; margin: 0 0 .3em; }
+.lk-flag { display: inline-flex; align-items: center; gap: .3em; margin-bottom: .4em; padding: .1em .6em; border: 1px solid var(--brand-edge); border-radius: calc(var(--r-1) * .6); font-size: .9em; font-weight: 700; background: var(--brand); color: var(--on-brand); }
+.lk-win[data-accent=ribbon] :is(.lk-chip.needs, .lk-flag) { border-radius: 0; padding-right: 1.5em; clip-path: polygon(0 0, 100% 0, calc(100% - .7em) 50%, 100% 100%, 0 100%); }
+.lk-win[data-accent=dot] :is(.lk-chip.needs, .lk-flag) { border-radius: 99em; }
+.lk-q { font-weight: 650; }
+.lk-meta { margin: .2em 0 .5em; font-size: .9em; color: var(--quiet); }
+.lk-acts { display: flex; gap: .4em; }
+.lk-btn { padding: .2em .55em; border: 1px solid var(--line-strong); border-radius: calc(var(--r-2) * .6); background: var(--sheet); color: var(--ink); white-space: nowrap; }
+.lk-btn.approve { font-weight: 600; background: var(--brand); border-color: var(--brand-edge); color: var(--on-brand); }
+.lk-btn.decline { border-color: var(--bad); color: var(--bad); }
+/* The status bar as it is drawn since look part two: a calm desk bar with the tally. */
+.lk-status { flex: none; display: flex; align-items: center; gap: .9em; height: 1.9em; padding: 0 .8em; font-size: .9em; font-weight: 650; background: var(--desk); border-top: 1px solid var(--edge); color: var(--ink-2); }
+.lk-tally.needs { padding: 0 .5em; border: 1px solid var(--brand-edge); border-radius: calc(var(--r-1) * .6); background: var(--brand); color: var(--on-brand); }
+.lk-tally.working { color: var(--accent); }
+.lk-tally.done { color: var(--ok); }
+.lk-win[data-accent=ribbon] .lk-tally.needs { border-radius: 0; padding-right: 1.2em; clip-path: polygon(0 0, 100% 0, calc(100% - .6em) 50%, 100% 100%, 0 100%); }
+.lk-win[data-accent=dot] .lk-tally.needs { border-radius: 99em; }
+.lk-win[data-density=compact] .lk-row { padding: .15em .5em; }
+.lk-win[data-density=compact] .lk-side { gap: .2em; }
+.lk-win[data-density=compact] .lk-main { gap: .4em; }
+
+/* ---- 3. Settings → Look ---- */
+.look-top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 8px 0 12px; }
+.look-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.look-card { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+.look-card.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.look-name { display: flex; align-items: baseline; gap: 6px; }
+.look-name b { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.look-inuse { flex: none; font-size: 11px; font-weight: 600; color: var(--ok); }
+.look-desc { min-height: 32px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.look-acts { display: flex; gap: 6px; margin: 0; }
+.look-more { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; font-size: 12px; }
+.look-broken { display: flex; align-items: center; justify-content: center; height: 168px; border: 1px dashed var(--line-strong); border-radius: 6px; color: var(--quiet); }
+.look-problems { margin: 0; padding-left: 16px; }
+.look-panel { margin: 0 0 12px; padding: 10px 12px; background: var(--well); border: 1px solid var(--line); border-radius: 8px; }
+.look-panel h4 { margin: 0 0 6px; }
+.look-panel textarea { min-height: 96px; font: 12px/1.4 var(--font-mono); }
+.look-incoming { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 12px; align-items: start; }
+.look-note { margin: 0 0 10px; color: var(--ok); }
+
+.look-editor { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; align-items: start; }
+.look-editor h4 { margin: 14px 0 6px; font-size: 12px; }
+.look-editor h4:first-child { margin-top: 0; }
+.look-form label { display: flex; align-items: center; gap: 8px; margin: 4px 0; }
+.look-form label > span:first-child { flex: none; width: 150px; }
+.look-form input[type=text] { flex: 1; min-width: 0; }
+.look-form input[type=color] { flex: none; width: 30px; height: 22px; padding: 0; background: none; border: 1px solid var(--line-strong); border-radius: 4px; }
+.look-form input.look-hex { flex: none; width: 92px; font: 12px var(--font-mono); }
+.look-form details { margin-top: 8px; }
+.look-form summary { cursor: pointer; color: var(--quiet); }
+.look-tabs { display: inline-flex; gap: 0; margin: 2px 0 6px; border: 1px solid var(--line-strong); border-radius: 6px; overflow: hidden; }
+.look-tabs button { border: 0; border-radius: 0; background: none; padding: 3px 12px; }
+.look-tabs button.on { background: var(--sel); color: var(--ink); font-weight: 600; }
+.look-side { position: sticky; top: 0; display: flex; flex-direction: column; gap: 8px; }
+.look-verdict { padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; font-size: 12px; }
+.look-verdict.ok b { color: var(--ok); }
+.look-verdict.no { border-color: var(--bad); background: var(--bad-tint); color: var(--ink); }
+.look-verdict.no b { color: var(--bad); }
+.look-verdict ul { margin: 4px 0 0; padding-left: 16px; }
+.look-verdict li { margin: 2px 0; }
+.look-verdict details { margin-top: 4px; }
+.look-verdict summary { cursor: pointer; }

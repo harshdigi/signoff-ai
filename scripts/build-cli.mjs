@@ -1,7 +1,12 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-// Bundles the decide CLI into out/cli/decide.cjs (run with node). better-sqlite3 stays external (native module).
+// Bundles the decide CLI into out/cli/decide.cjs and the status hook into out/cli/hook-activity.cjs (run with node).
+// better-sqlite3 stays external (native module).
+// Then the signoff command itself (native/cli/signoff-cli.c): a small client of the running app, built into
+// resources/decision-protocol/bin/signoff-cli. macOS: one binary for Apple Silicon and Intel, macOS 13 or newer, like
+// the app. Elsewhere: the machine's own cc.
 import { build } from 'esbuild'
+import { execFileSync } from 'child_process'
 import { readFileSync } from 'fs'
 import { relative } from 'path'
 
@@ -18,7 +23,12 @@ const sqlRaw = {
   }
 }
 
-await build({
-  entryPoints: ['src/cli/decide.ts'], outfile: 'out/cli/decide.cjs', bundle: true, platform: 'node', format: 'cjs',
-  target: 'node22', external: ['better-sqlite3'], plugins: [sqlRaw], logLevel: 'warning'
-})
+const common = { bundle: true, platform: 'node', format: 'cjs', target: 'node22', external: ['better-sqlite3'], plugins: [sqlRaw], logLevel: 'warning' }
+await build({ ...common, entryPoints: ['src/cli/decide.ts'], outfile: 'out/cli/decide.cjs' })
+// The status hooks run on every tool call: their own small bundle starts in a fraction of decide's time.
+await build({ ...common, entryPoints: ['src/cli/hook-activity-bin.ts'], outfile: 'out/cli/hook-activity.cjs' })
+
+// Windows: not built. The launchers there are shell scripts, so the command never ran on Windows.
+const mac = process.platform === 'darwin'
+if (process.platform === 'win32') console.log('build-cli: Windows, signoff-cli not built')
+else execFileSync('cc', ['-O2', '-Wall', '-Wextra', ...(mac ? ['-arch', 'arm64', '-arch', 'x86_64', '-mmacosx-version-min=13.0'] : []), '-o', 'resources/decision-protocol/bin/signoff-cli', 'native/cli/signoff-cli.c'], { stdio: 'inherit' })

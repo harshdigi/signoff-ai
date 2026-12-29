@@ -3,10 +3,11 @@
 import { useCallback, useEffect, useState } from 'react'
 import { pollWhileShown } from './hooks'
 import { errText } from './types'
+import { ConfirmAct } from '../components/ConfirmAct'
 
 // Monitor tab (SIGNOFF-34-WATCH/D4): the watches running for this session first, as cards; then + New watch, for a
 // change (no PR needed) or this branch's pull request. Repo setup is one Connections line, run when first needed.
-// The app follows GitHub itself; a failure opens fire fighting (PR) or asks the session to undo it (change).
+// The app follows GitHub itself; a failure opens fire fighting (PR, when its box is ticked) or asks the session to undo it (change).
 type Recipient = { app: string; where: string; tags: string[] }
 type Destination = { kind: 'channel' | 'person' | 'group'; name: string; id?: string }
 type Found = {
@@ -19,7 +20,8 @@ type Chosen = { deployWorkflow?: string; recipients?: Recipient[]; errors?: { ap
 type Event = { at: string; kind: string; text: string }
 type Asked = { app: string; where: string; found: boolean; in?: string; when?: string; link?: string; error?: string }
 type Request = { app: string; place: string; state: 'sent' | 'found' | 'approved'; message: string | null; by: string | null; at: string }
-type Mon = { id: string; stage: string; window_minutes: number; check_minutes: number; notify: number; session_id: string | null; deployed_at: string | null; events: Event[] }
+// notify, firefight: what the watch may do by itself (1 = on). recipients: JSON, null when it was started without any.
+type Mon = { id: string; stage: string; window_minutes: number; check_minutes: number; notify: number; firefight: number; recipients: string | null; firefight_session: string | null; session_id: string | null; deployed_at: string | null; events: Event[] }
 type Change = Mon & { subject: string; focus: string | null; deployed_at: string }
 type Pr = { number: number; url: string; title: string; state: string }
 type View = {
@@ -46,7 +48,7 @@ const left = (m: Mon): string | null => {
 
 // The panel's last view and your unsaved choices, per session (SIGNOFF-31/D8). The tab is dropped when you switch;
 // coming back shows these at once and refreshes quietly. Kept in memory only, until the app quits.
-type Kept = { v: View | null; win: number; every: number; notify: boolean; recipients: Recipient[] | null; asked: Asked[] | null }
+type Kept = { v: View | null; win: number; every: number; notify: boolean; firefight: boolean; recipients: Recipient[] | null; asked: Asked[] | null }
 const kept = new Map<string, Kept>()
 
 export default function MonitorPanel({ session }: { session: string }): React.JSX.Element {
@@ -58,9 +60,10 @@ export default function MonitorPanel({ session }: { session: string }): React.JS
   const [win, setWin] = useState(k?.win ?? 60)
   const [every, setEvery] = useState(k?.every ?? 30)
   const [notify, setNotify] = useState(k?.notify ?? false) // D2: opt-in, off by default
+  const [firefight, setFirefight] = useState(k?.firefight ?? false) // opt-in too, off by default (SIGNOFF-61)
   const [recipients, setRecipients] = useState<Recipient[] | null>(k?.recipients ?? null)
   const [asked, setAsked] = useState<Asked[] | null>(k?.asked ?? null)
-  useEffect(() => { kept.set(session, { v, win, every, notify, recipients, asked }) }, [session, v, win, every, notify, recipients, asked])
+  useEffect(() => { kept.set(session, { v, win, every, notify, firefight, recipients, asked }) }, [session, v, win, every, notify, firefight, recipients, asked])
   const load = useCallback(() => {
     window.api.monitor.forSession(session).then((x: View) => { setV(x); setErr(null) }, (e: unknown) => setErr(errText(e)))
   }, [session])
@@ -113,7 +116,7 @@ export default function MonitorPanel({ session }: { session: string }): React.JS
             ? <div className="meta">#{v.pr?.number} is already watched: see its card above.</div>
             : !v.pr ? <div className="meta">Open the pull request from Ship first; then start its watch here.</div>
               : <PrForm session={session} v={v} busy={busy} setBusy={setBusy} setErr={setErr} act={act} reload={load}
-                  win={win} setWin={setWin} every={every} setEvery={setEvery} notify={notify} setNotify={setNotify}
+                  win={win} setWin={setWin} every={every} setEvery={setEvery} notify={notify} setNotify={setNotify} firefight={firefight} setFirefight={setFirefight}
                   recipients={recipients} setRecipients={setRecipients} asked={asked} setAsked={setAsked} started={() => setAdding(null)} />)}
         </div>
       )}
@@ -126,7 +129,7 @@ export default function MonitorPanel({ session }: { session: string }): React.JS
               <span className="name">{t.title ?? t.session.slice(0, 8)}</span>
               <span className="meta">{t.pr ? `#${t.pr.number}` : 'no PR yet'}</span>
               <span className="meta">{t.monitor ? `${STAGE[t.monitor.stage]}${t.monitor.session_id === session ? '' : ' (its session)'}` : ''}</span>
-              {!t.monitor && t.pr ? <button className="sm" disabled={!!busy || !v.setup} onClick={() => act('start', window.api.monitor.start({ session: t.session, owner: session, windowMinutes: win, checkMinutes: every, notify: false, recipients: [] }))}>Watch</button> : <span />}
+              {!t.monitor && t.pr ? <button className="sm" disabled={!!busy || !v.setup} onClick={() => act('start', window.api.monitor.start({ session: t.session, owner: session, windowMinutes: win, checkMinutes: every, notify: false, firefight: false, recipients: [] }))}>Watch</button> : <span />}
             </div>
           ))}
         </div>
@@ -196,6 +199,15 @@ function WatchCard({ m, title, tag, focus, requests, reload }: { m: Mon; title: 
       {focus && <div className="meta">Focus: {focus}</div>}
       {!!requests?.length && <Requests requests={requests} />}
       {pr && track.includes(m.stage) && <div className="mon-track">{track.map((t, i) => <span key={t} className={'chip ' + (t === m.stage ? 'on' : i < track.indexOf(m.stage) ? 'ok' : 'todo')}>{t === 'stable' ? `Production (${m.window_minutes} min)` : TRACK[t]}</span>)}</div>}
+      {pr && LIVE(m) && (
+        <div className="bar mon-unattended">
+          <label className="inline" title={m.stage !== 'ci' ? 'CI has passed: the request is only posted when it passes' : !m.notify && !m.recipients ? 'This watch was started without recipients' : 'Posted by itself when CI passes, without asking again'}>
+            <input type="checkbox" checked={!!m.notify} disabled={!!busy || m.stage !== 'ci' || (!m.notify && !m.recipients)} onChange={(e) => run('unattended', window.api.monitor.setUnattended(m.id, { notify: e.target.checked }))} /> Post &quot;PR is up for review&quot; when CI passes</label>
+          <label className="inline" title="On an incident a Claude session starts by itself and prepares a revert and a fix. Pushing, merging and deploying still ask you.">
+            <input type="checkbox" checked={!!m.firefight} disabled={!!busy} onChange={(e) => run('unattended', window.api.monitor.setUnattended(m.id, { firefight: e.target.checked }))} /> Start fire fighting by itself on an incident</label>
+          {m.stage === 'incident' && !m.firefight_session && <button className="sm primary" disabled={!!busy} onClick={() => run('firefight', window.api.monitor.firefight(m.id))}>{busy === 'firefight' ? 'Starting…' : 'Start fire fighting'}</button>}
+        </div>
+      )}
       <div className={'mon-last ' + (last?.kind ?? '')}>{last ? <><span className="meta">{time(last.at)}</span> {last.text}</> : <span className="meta">{m.stage === 'stable' ? `First error check ${m.check_minutes} min in` : pr ? `Errors are checked every ${m.check_minutes} min once it is in production` : ''}</span>}</div>
       {LIVE(m) && (
         <div className="bar mon-controls">
@@ -205,7 +217,7 @@ function WatchCard({ m, title, tag, focus, requests, reload }: { m: Mon; title: 
             <option value="">Extend…</option>{WINDOWS.map(([n, l]) => <option key={n} value={n}>+ {l}</option>)}
           </select>
           <span className="grow" />
-          <button className="sm" disabled={!!busy} onClick={() => run('stop', window.api.monitor.stop(m.id, 'stopped from the Monitor tab'))}>Stop</button>
+          <ConfirmAct label="Stop" ask="Stop watching?" yes="Stop" no="Keep watching" className="sm" disabled={!!busy} run={() => run('stop', window.api.monitor.stop(m.id, 'stopped from the Monitor tab'))} />
         </div>
       )}
       {err && <div className="err">{err}</div>}
@@ -268,9 +280,10 @@ function ChangeForm({ session, done }: { session: string; done: () => void }): R
 type PrFormProps = {
   session: string; v: View; busy: string | null; setBusy: (b: string | null) => void; setErr: (e: string | null) => void; act: (what: string, p: Promise<unknown>) => void; reload: () => void
   win: number; setWin: (n: number) => void; every: number; setEvery: (n: number) => void; notify: boolean; setNotify: (b: boolean) => void
+  firefight: boolean; setFirefight: (b: boolean) => void
   recipients: Recipient[] | null; setRecipients: (r: Recipient[]) => void; asked: Asked[] | null; setAsked: (a: Asked[]) => void; started: () => void
 }
-function PrForm({ session, v, busy, setBusy, setErr, act, reload, win, setWin, every, setEvery, notify, setNotify, recipients, setRecipients, asked, setAsked, started }: PrFormProps): React.JSX.Element {
+function PrForm({ session, v, busy, setBusy, setErr, act, reload, win, setWin, every, setEvery, notify, setNotify, firefight, setFirefight, recipients, setRecipients, asked, setAsked, started }: PrFormProps): React.JSX.Element {
   const found = v.setup!.found
   const chosen = v.setup?.chosen ?? {}
   const apps = found.messaging
@@ -323,11 +336,13 @@ function PrForm({ session, v, busy, setBusy, setErr, act, reload, win, setWin, e
       </div>
       <div className="meta">{notify ? 'Posts when CI passes. Not posted again where it was already raised; each channel is searched for the PR link first.' : 'Off: nothing is posted. You can still check the channels above.'}</div>
       <div className="mon-sub"><b>Production</b></div>
+      <label className="inline"><input type="checkbox" checked={firefight} onChange={(e) => setFirefight(e.target.checked)} /> Start fire fighting by itself on an incident</label>
+      <div className="meta">{firefight ? 'On an incident a Claude session starts by itself and prepares a revert and a fix. Pushing, merging and deploying still ask you.' : 'Off: an incident only notifies you. You can start fire fighting from the card of the watch.'}</div>
       <div className="mon-form">
         <label>Watch for <select value={win} onChange={(e) => setWin(Number(e.target.value))}>{WINDOWS.map(([n, l]) => <option key={n} value={n}>{l}</option>)}</select> after deploy</label>
         <label>Check errors <select value={every} onChange={(e) => setEvery(Number(e.target.value))}>{CHECKS.filter(([n]) => n <= win).map(([n, l]) => <option key={n} value={n}>{l}</option>)}</select></label>
         <button className="primary sm" disabled={!!busy || (notify && !named.length)}
-          onClick={() => act('start', window.api.monitor.start({ session, windowMinutes: win, checkMinutes: every, notify, recipients: notify ? named : [] }).then(started))}>
+          onClick={() => act('start', window.api.monitor.start({ session, windowMinutes: win, checkMinutes: every, notify, firefight, recipients: notify ? named : [] }).then(started))}>
           {busy === 'start' ? 'Starting…' : `Watch #${v.pr!.number}`}
         </button>
       </div>

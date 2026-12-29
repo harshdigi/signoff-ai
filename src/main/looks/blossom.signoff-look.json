@@ -1,0 +1,38 @@
+{
+  "look": 1,
+  "name": "Blossom",
+  "author": "Signoff AI",
+  "description": "Warm paper, rose flags, lavender links. Round and roomy.",
+  "base": "both",
+  "tokens": {
+    "light": {
+      "desk": "#FBF0EC", "page": "#FFF9F6", "sheet": "#FFFFFF", "raise": "#F4E3DD", "well": "#FCF3EF",
+      "ink": "#3A2226", "ink-2": "#57383D", "quiet": "#755459",
+      "edge": "#F0DCD6", "line": "#EAD2CB", "line-strong": "#9C7B80",
+      "brand": "#FF8FAB", "brand-hover": "#FFA6BC", "brand-press": "#F27798", "on-brand": "#3D0A1A",
+      "brand-ink": "#A8205A", "brand-tint": "#FFE7EE", "brand-edge": "#C0406C",
+      "accent": "#5750B5", "accent-solid": "#5750B5", "on-accent": "#FFFFFF", "accent-tint": "#ECEAFB", "sel": "#E0DDF8", "focus": "#5750B5",
+      "ok": "#2A7450", "ok-solid": "#2A7450", "on-ok": "#FFFFFF", "ok-tint": "#E2F4EA",
+      "bad": "#A83A12", "bad-solid": "#A83A12", "on-bad": "#FFFFFF", "bad-tint": "#FDE8DD",
+      "parked": "#9A2686", "parked-tint": "#FAE7F6",
+      "mark": "#FF8FAB70"
+    },
+    "dark": {
+      "desk": "#1C1517", "page": "#221A1C", "sheet": "#2B2124", "raise": "#382B2F", "well": "#1C1517",
+      "ink": "#F5E9EA", "ink-2": "#D6C3C6", "quiet": "#B49DA1",
+      "edge": "#33272A", "line": "#413236", "line-strong": "#8E767B",
+      "brand": "#FF8FAB", "brand-hover": "#FFA6BC", "brand-press": "#F27798", "on-brand": "#3D0A1A",
+      "brand-ink": "#FF9DB5", "brand-tint": "#45202B", "brand-edge": "#FF8FAB",
+      "accent": "#B8B2FF", "accent-solid": "#9A93F5", "on-accent": "#14103A", "accent-tint": "#2A2850", "sel": "#343162", "focus": "#B8B2FF",
+      "ok": "#7FDDA8", "ok-solid": "#5CCB8F", "on-ok": "#05241A", "ok-tint": "#1B3327",
+      "bad": "#F5B454", "bad-solid": "#F5B454", "on-bad": "#2E1A00", "bad-tint": "#3A2A14",
+      "parked": "#F5B5EE", "parked-tint": "#3F2440",
+      "mark": "#FF8FAB50"
+    }
+  },
+  "fonts": { "ui": "rounded", "mono": "system" },
+  "density": "comfortable",
+  "corners": "round",
+  "accentStyle": "dot",
+  "editorTheme": { "light": "Light+" }
+}

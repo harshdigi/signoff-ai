@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { randomBytes } from 'crypto'
 import type { Store } from '../main/store'
+import type { Check, Hit } from './sensitive'
+import type { Impact } from './graph'
 
 // Board operations shared by the app (main process) and the decide CLI.
 // Ported from the prototype's store.py + decide; same rules, same IDs, same messages.
@@ -87,11 +89,15 @@ export function setRemoved(db: Store, id: string, removed: boolean): void {
 
 // Delete permanently (SIGNOFF-28/D2, D5): a removed session and everything on the board it made.
 // - Deleted: its chat, inbox, permission prompts, comments, test plan, search entries, the decisions and reviews it
-//   posted (with their threads and files) and the monitors it started.
+//   posted (with their threads and files), the monitors it started, and its gate runs, hand-overs and the review
+//   findings on its piece.
+//   A requirement version goes with the card that carried it: without the card nothing shows you approved it.
 // - Unlinked: sessions under it move to the top level; tickets, subtasks and fire-fighting links lose it.
 // - Claude Code's own transcript file stays, so claude --resume still finds the conversation.
 const DELETE_SESSION = [
   'DELETE FROM decision_thread WHERE decision_id IN (SELECT id FROM decisions WHERE session_id = ?)',
+  'DELETE FROM requirement_criteria WHERE (plan, version) IN (SELECT plan, version FROM requirements WHERE decision IN (SELECT id FROM decisions WHERE session_id = ?))',
+  'DELETE FROM requirements WHERE decision IN (SELECT id FROM decisions WHERE session_id = ?)',
   'DELETE FROM decisions WHERE session_id = ?',
   'DELETE FROM review_thread WHERE review_id IN (SELECT id FROM reviews WHERE session_id = ?)',
   'DELETE FROM review_changes WHERE review_id IN (SELECT id FROM reviews WHERE session_id = ?)',
@@ -104,6 +110,10 @@ const DELETE_SESSION = [
   'DELETE FROM approvals WHERE session_id = ?',
   'DELETE FROM comments WHERE session_id = ?',
   'DELETE FROM test_cases WHERE plan = ?',
+  "DELETE FROM signatures WHERE kind = 'gate' AND ref IN (SELECT CAST(id AS TEXT) FROM gate_runs WHERE session_id = ?)",
+  'DELETE FROM gate_runs WHERE session_id = ?',
+  'DELETE FROM hand_overs WHERE session_id = ?',
+  'DELETE FROM review_findings WHERE piece = ?',
   'DELETE FROM memory WHERE session = ?',
   'UPDATE sessions SET parent_id = NULL WHERE parent_id = ?',
   'UPDATE tickets SET plan_session = NULL WHERE plan_session = ?',
@@ -415,39 +425,82 @@ export const nextId = (db: Store, table: 'reviews' | 'backlog' | 'runs' | 'monit
   return `${prefix}-${1 + Math.max(0, ...rows.map((r) => Number(r.id.split('-')[1]) || 0))}`
 }
 
-// A new review replaces the session's older open reviews for the same ticket (SIGNOFF-10/D2): they are closed as
-// "replaced", and a file whose diff is unchanged from one you accepted there stays accepted (SIGNOFF-10/D1).
-export function addReview(db: Store, p: { ticket: string; session: string; title: string; summary?: string; patch: string; defaultFile?: string }):
-  { id: string; changes: { id: string; file: string }[]; replaced: string[]; kept: string[] } {
+// Proposes a change for review: a new card, or a new version of one that is still open (SIGNOFF-67).
+// - The open review it updates: the one named in `updates`, else this session's open review on the ticket that shares
+//   a file with the patch (the newest, if several). None: a new review. An unrelated change never touches an open one.
+// - A new version is the whole change: a file it no longer has leaves the review and is listed in `removed`.
+// - A file keeps its id, conversation and your question. A request for changes comes back to you with the new version;
+//   on a file whose diff did not change, its words stay, so the card can say nothing changed there.
+// sensitive: the areas it touches (SIGNOFF-44-REVIEW), empty when none; checks: what must be ticked or answered.
+type Proposal = { ticket: string; session: string; title: string; summary?: string; patch: string; defaultFile?: string; sensitive: Hit[]; checks: Check[]; impact: Impact | null; updates?: string }
+export type Proposed = { id: string; version: number; changes: { id: string; file: string }[]; updated: string[]; removed: string[] }
+type HeldFile = { change_id: string; file: string; diff: string; verdict: Verdict; comment: string | null; version: number }
+
+export function addReview(db: Store, p: Proposal): Proposed {
   const parts = splitPatch(p.patch, p.defaultFile)
   need(parts.length, 'the patch is empty')
   return db.transaction(() => {
-    const id = nextId(db, 'reviews', 'R')
     const t = now()
     const ticket = p.ticket.toUpperCase()
     touchSession(db, p.session, { ticket })
-    const replaced = (db.prepare("SELECT id FROM reviews WHERE session_id = ? AND ticket = ? AND status = 'open' ORDER BY rowid").all(p.session, ticket) as { id: string }[]).map((r) => r.id)
-    const accepted = replaced.length
-      ? db.prepare(`SELECT review_id, file, diff FROM review_changes WHERE verdict = 'accept' AND review_id IN (${replaced.map(() => '?').join(', ')})`).all(...replaced) as { review_id: string; file: string; diff: string }[]
-      : []
-    for (const r of replaced) db.prepare("UPDATE reviews SET status = 'replaced', note = ?, updated_at = ? WHERE id = ?").run(`Replaced by ${id}`, t, r)
-    db.prepare(`INSERT INTO reviews (id, ticket, session_id, title, summary, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'open', ?, ?)`)
-      .run(id, ticket, p.session, p.title.trim(), (p.summary ?? '').trim(), t, t)
-    const ins = db.prepare(`INSERT INTO review_changes (review_id, change_id, file, diff, verdict) VALUES (?, ?, ?, ?, ?)`)
-    const kept: string[] = []
-    const changes = parts.map((c, i) => {
-      const cid = `C${i + 1}`
-      const same = accepted.find((a) => a.file === c.file && a.diff === c.diff)
-      ins.run(id, cid, c.file, c.diff, same ? 'accept' : 'pending')
-      if (same) {
-        kept.push(cid)
-        db.prepare('INSERT INTO review_thread (review_id, change_id, who, text, verdict, at) VALUES (?, ?, ?, ?, ?, ?)')
-          .run(id, cid, 'board', `You accepted this in ${same.review_id}; the diff is unchanged.`, 'accept', t)
+    const facts = [p.title.trim(), (p.summary ?? '').trim(), p.sensitive.length ? JSON.stringify(p.sensitive) : null, p.checks.length ? JSON.stringify(p.checks) : null, p.impact ? JSON.stringify(p.impact) : null]
+    const ins = db.prepare('INSERT INTO review_changes (review_id, change_id, file, diff, verdict, version) VALUES (?, ?, ?, ?, ?, ?)')
+    const open = p.updates ? namedOpenReview(db, p.updates.toUpperCase(), p.session, ticket) : sharedOpenReview(db, p.session, ticket, parts.map((c) => c.file))
+    if (!open) {
+      const id = nextId(db, 'reviews', 'R')
+      db.prepare(`INSERT INTO reviews (id, ticket, session_id, title, summary, status, sensitive, checks, impact, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?)`)
+        .run(id, ticket, p.session, ...facts, t, t)
+      const changes = parts.map((c, i) => {
+        ins.run(id, `C${i + 1}`, c.file, c.diff, 'pending', 1)
+        return { id: `C${i + 1}`, file: c.file }
+      })
+      return { id, version: 1, changes, updated: [], removed: [] }
+    }
+    const { id, version } = open
+    const held = db.prepare('SELECT change_id, file, diff, verdict, comment, version FROM review_changes WHERE review_id = ? ORDER BY rowid').all(id) as HeldFile[]
+    let last = Math.max(...held.map((h) => Number(h.change_id.slice(1))))
+    const updated: string[] = []
+    const changes = parts.map((c) => {
+      const at = held.findIndex((h) => h.file === c.file)
+      if (at < 0) {
+        const cid = `C${++last}`
+        ins.run(id, cid, c.file, c.diff, 'pending', version)
+        updated.push(cid)
+        return { id: cid, file: c.file }
       }
-      return { id: cid, file: c.file }
+      const [h] = held.splice(at, 1)
+      const same = h.diff === c.diff
+      if (!same) updated.push(h.change_id)
+      const question = h.verdict === 'question'
+      db.prepare('UPDATE review_changes SET diff = ?, verdict = ?, comment = ?, version = ? WHERE review_id = ? AND change_id = ?')
+        .run(c.diff, question ? 'question' : 'pending', question || same ? h.comment : null, same ? h.version : version, id, h.change_id)
+      return { id: h.change_id, file: c.file }
     })
-    return { id, changes, replaced, kept }
+    for (const gone of held) {
+      db.prepare('DELETE FROM review_thread WHERE review_id = ? AND change_id = ?').run(id, gone.change_id)
+      db.prepare('DELETE FROM review_changes WHERE review_id = ? AND change_id = ?').run(id, gone.change_id)
+    }
+    const removed = held.map((h) => h.file)
+    db.prepare('UPDATE reviews SET title = ?, summary = ?, sensitive = ?, checks = ?, impact = ?, version = ?, removed = ?, updated_at = ? WHERE id = ?')
+      .run(...facts, version, removed.length ? JSON.stringify(removed) : null, t, id)
+    return { id, version, changes, updated, removed }
   })()
+}
+
+// The open review a new version goes to, with the number that version gets.
+type NextVersion = { id: string; version: number }
+function namedOpenReview(db: Store, rid: string, session: string, ticket: string): NextVersion {
+  need(reviewStatus(db, rid) === 'open', `${rid} is already ${reviewStatus(db, rid)}`)
+  const r = db.prepare('SELECT session_id, ticket, version FROM reviews WHERE id = ?').get(rid) as { session_id: string | null; ticket: string; version: number }
+  need(r.session_id === session, `${rid} was posted by another session`)
+  need(r.ticket === ticket, `${rid} is on ${r.ticket}, not ${ticket}`)
+  return { id: rid, version: r.version + 1 }
+}
+function sharedOpenReview(db: Store, session: string, ticket: string, files: string[]): NextVersion | null {
+  const open = db.prepare("SELECT id, version FROM reviews WHERE session_id = ? AND ticket = ? AND status = 'open' ORDER BY rowid DESC").all(session, ticket) as { id: string; version: number }[]
+  const has = db.prepare('SELECT 1 FROM review_changes WHERE review_id = ? AND file = ?')
+  const hit = open.find((r) => files.some((f) => has.get(r.id, f)))
+  return hit ? { id: hit.id, version: hit.version + 1 } : null
 }
 
 // You close an open review without submitting it (stale or unwanted). Its session is told not to apply it.
@@ -482,42 +535,55 @@ const reviewStatus = (db: Store, id: string): string => {
   return r!.status
 }
 
-// A question on a file is also sent to the review's session, which answers in the file's thread (signoff review-reply).
-// Returns the session to wake when a message was queued for it.
-export function setVerdict(db: Store, rid: string, cid: string, verdict: Verdict, comment?: string | null): string | null {
+// What you say about one file: ask for changes ('reject'), ask a question, or take it back ('pending').
+// There is no approving one file: a review is signed off as a whole (submitReview).
+// Each reaches the review's session at once; the review stays open meanwhile. Returns the session to wake.
+export function setVerdict(db: Store, rid: string, cid: string, verdict: Exclude<Verdict, 'accept'>, comment?: string | null): string | null {
   need(reviewStatus(db, rid) === 'open', `${rid} is already ${reviewStatus(db, rid)}`)
-  need(VERDICTS.includes(verdict), `bad verdict ${verdict}`)
-  need(verdict !== 'question' || (comment || '').trim(), 'write the question')
+  need((['pending', 'reject', 'question'] as string[]).includes(verdict), `bad verdict ${verdict}: a file is not accepted on its own, sign off the review`)
   const c = (comment || '').trim() || null
+  need(verdict !== 'question' || c, 'write the question')
+  need(verdict !== 'reject' || c, 'write what should change')
   const rv = db.prepare('SELECT session_id, title FROM reviews WHERE id = ?').get(rid) as { session_id: string | null; title: string }
-  need(verdict !== 'question' || (rv.session_id && db.prepare('SELECT 1 FROM sessions WHERE id = ?').get(rv.session_id)), `${rid} has no session to answer it`)
+  const session = rv.session_id && db.prepare('SELECT 1 FROM sessions WHERE id = ?').get(rv.session_id) ? rv.session_id : null
+  need(verdict === 'pending' || session, `${rid} has no session to answer it`)
   return db.transaction(() => {
-    const r = db.prepare('UPDATE review_changes SET verdict = ?, comment = ? WHERE review_id = ? AND change_id = ?').run(verdict, c, rid, cid)
-    need(r.changes === 1, `no change ${cid} in ${rid}`)
+    const f = db.prepare('SELECT file, verdict FROM review_changes WHERE review_id = ? AND change_id = ?').get(rid, cid) as { file: string; verdict: Verdict } | undefined
+    need(f, `no change ${cid} in ${rid}`)
+    db.prepare('UPDATE review_changes SET verdict = ?, comment = ? WHERE review_id = ? AND change_id = ?').run(verdict, c, rid, cid)
     if (c) db.prepare('INSERT INTO review_thread (review_id, change_id, who, text, verdict, at) VALUES (?, ?, ?, ?, ?, ?)').run(rid, cid, 'you', c, verdict, now())
     db.prepare('UPDATE reviews SET updated_at = ? WHERE id = ?').run(now(), rid)
-    if (verdict !== 'question') return null
-    const f = db.prepare('SELECT file FROM review_changes WHERE review_id = ? AND change_id = ?').get(rid, cid) as { file: string }
-    queueMessage(db, rv.session_id!, `The user asks about ${rid} ${cid} (${f.file}, in "${rv.title}"): ${c}\nAnswer in the file's thread as short points, one per line ("- ..."), written to a file: signoff review-reply --id ${rid} --change ${cid} --text-file <file>. Do not apply the file until the review is submitted.`, 'board')
-    return rv.session_id
+    const where = `${rid} ${cid} (${f!.file}, in "${rv.title}")`
+    if (verdict === 'question')
+      queueMessage(db, session!, `The user asks about ${where}: ${c}\nAnswer in the file's thread as short points, one per line ("- ..."), written to a file: signoff review-reply --id ${rid} --change ${cid} --text-file <file>. Do not apply the file until the review is submitted.`, 'board')
+    else if (verdict === 'reject')
+      queueMessage(db, session!, `The user asks for a change in ${where}: ${c}\nRework it and propose the whole change again with signoff propose --review ${rid}: that updates ${rid} in place, and it stays open for the user. Keep waiting on ${rid}; apply nothing before it is signed off. If you think it should stay as it is, say why in the file's thread instead: signoff review-reply --id ${rid} --change ${cid} --text-file <file>`, 'board')
+    else if (session && f!.verdict === 'reject') queueMessage(db, session, `The user took back the change they asked for in ${where}. Leave that file as it was proposed.`, 'board')
+    else return null
+    return session
   })()
 }
 
-export function submitReview(db: Store, rid: string, opts: { acceptRest?: boolean; note?: string | null } = {}): 'accepted' | 'changes_requested' {
+// Whether you asked for a change that its session has not come back with yet: nothing for you to do meanwhile.
+export const askedForChanges = (db: Store, rid: string): boolean =>
+  !!db.prepare("SELECT 1 FROM review_changes WHERE review_id = ? AND verdict = 'reject'").get(rid)
+
+// You sign off the whole review: every file is accepted, also one with a question still open.
+// - version: the one on your screen. A newer one refuses it, so you never sign a diff you have not been shown.
+// - Refused while a change you asked for is still being made: it would accept the version you turned down.
+export function submitReview(db: Store, rid: string, opts: { version: number; note?: string | null }): 'accepted' {
   need(reviewStatus(db, rid) === 'open', `${rid} is already ${reviewStatus(db, rid)}`)
-  return db.transaction(() => {
-    if (opts.acceptRest) db.prepare(`UPDATE review_changes SET verdict = 'accept' WHERE review_id = ? AND verdict = 'pending'`).run(rid)
-    const v = db.prepare('SELECT change_id, verdict FROM review_changes WHERE review_id = ?').all(rid) as { change_id: string; verdict: string }[]
-    const pending = v.filter((x) => x.verdict === 'pending').map((x) => x.change_id)
-    need(!pending.length, `still pending: ${pending.join(', ')} (accept, reject or ask about each, or Accept all)`)
-    const status = v.every((x) => x.verdict === 'accept') ? 'accepted' : 'changes_requested'
-    db.prepare('UPDATE reviews SET status = ?, note = ?, submitted_at = ?, updated_at = ? WHERE id = ?')
-      .run(status, (opts.note || '').trim() || null, now(), now(), rid)
+  return db.transaction((): 'accepted' => {
+    const rv = db.prepare('SELECT session_id, title, version FROM reviews WHERE id = ?').get(rid) as { session_id: string | null; title: string; version: number }
+    need(rv.version === opts.version, `Claude updated ${rid} just now (version ${rv.version}). Nothing was signed: look at the files marked updated, then sign off.`)
+    need(!askedForChanges(db, rid), `${rid} waits for a change you asked for. Take the request back on the file to sign off without it.`)
+    db.prepare("UPDATE review_changes SET verdict = 'accept' WHERE review_id = ?").run(rid)
+    db.prepare("UPDATE reviews SET status = 'accepted', note = ?, submitted_at = ?, updated_at = ? WHERE id = ?")
+      .run((opts.note || '').trim() || null, now(), now(), rid)
     // Also told to the session, so it arrives even when no `signoff wait --review` is running.
-    const rv = db.prepare('SELECT session_id, title FROM reviews WHERE id = ?').get(rid) as { session_id: string | null; title: string }
     if (rv.session_id && db.prepare('SELECT 1 FROM sessions WHERE id = ?').get(rv.session_id))
-      queueMessage(db, rv.session_id, `The user submitted ${rid} ("${rv.title}"): ${status === 'accepted' ? 'all files accepted' : 'changes requested'}. See it with: signoff review --id ${rid}\nApply only the accepted files; rework the others from their comments and propose again.`, 'board')
-    return status
+      queueMessage(db, rv.session_id, `The user signed off ${rid} ("${rv.title}")${rv.version > 1 ? `, version ${rv.version}` : ''}: all files accepted. See it with: signoff review --id ${rid}\nApply exactly that version.`, 'board')
+    return 'accepted'
   })()
 }
 
@@ -525,4 +591,6 @@ export function reviewReply(db: Store, rid: string, cid: string, who: string, te
   need(text.trim(), 'text is empty')
   need(db.prepare('SELECT 1 FROM review_changes WHERE review_id = ? AND change_id = ?').get(rid, cid), `no change ${cid} in ${rid}`)
   db.prepare('INSERT INTO review_thread (review_id, change_id, who, text, at) VALUES (?, ?, ?, ?, ?)').run(rid, cid, who, text.trim(), now())
+  // Claude answered a request for changes in words: it is your move again. Your words stay on the file.
+  if (who !== 'you') db.prepare("UPDATE review_changes SET verdict = 'pending' WHERE review_id = ? AND change_id = ? AND verdict = 'reject' AND (SELECT status FROM reviews WHERE id = ?) = 'open'").run(rid, cid, rid)
 }

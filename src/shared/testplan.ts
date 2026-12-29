@@ -10,6 +10,10 @@ export type CaseStatus = (typeof STATUSES)[number]
 export type TestCase = {
   plan: string; idx: number; title: string; steps: string; expected: string; status: CaseStatus
   verified_by: 'claude' | 'you' | null; evidence: string | null; created_at: string; updated_at: string
+  // The criterion it proves and the requirement version it was tied in (shared/requirement.ts tieCase); null: not tied.
+  criterion: number | null; criterion_version: number | null
+  // The session that recorded the status; null: you did, or the row is from before sessions were recorded.
+  verified_session: string | null
 }
 
 const need = (cond: unknown, msg: string): void => {
@@ -35,12 +39,13 @@ export function addCase(db: Store, plan: string, c: { title: string; steps?: str
 }
 
 // Status changes record who verified it; evidence is what was run and what it showed.
-export function setCase(db: Store, plan: string, idx: number, f: { status?: CaseStatus; by?: 'claude' | 'you'; evidence?: string | null; title?: string; steps?: string; expected?: string }): TestCase {
+// session: the session that ran it (signoff test set), kept so the result can tell a builder's own check from another's.
+export function setCase(db: Store, plan: string, idx: number, f: { status?: CaseStatus; by?: 'claude' | 'you'; session?: string | null; evidence?: string | null; title?: string; steps?: string; expected?: string }): TestCase {
   const c = cases(db, plan).find((x) => x.idx === idx)
   need(c, `no test case ${idx} in ${plan}`)
   if (f.status) need(STATUSES.includes(f.status), `status is one of ${STATUSES.join(', ')}`)
-  db.prepare(`UPDATE test_cases SET status = ?, verified_by = ?, evidence = ?, title = ?, steps = ?, expected = ?, updated_at = ? WHERE plan = ? AND idx = ?`).run(
-    f.status ?? c!.status, f.status ? f.by ?? null : c!.verified_by, f.evidence !== undefined ? f.evidence : c!.evidence,
+  db.prepare(`UPDATE test_cases SET status = ?, verified_by = ?, verified_session = ?, evidence = ?, title = ?, steps = ?, expected = ?, updated_at = ? WHERE plan = ? AND idx = ?`).run(
+    f.status ?? c!.status, f.status ? f.by ?? null : c!.verified_by, f.status ? f.session ?? null : c!.verified_session, f.evidence !== undefined ? f.evidence : c!.evidence,
     f.title ?? c!.title, f.steps ?? c!.steps, f.expected ?? c!.expected, now(), plan, idx)
   return cases(db, plan).find((x) => x.idx === idx)!
 }

@@ -8,6 +8,9 @@ import type { Setup } from './monitor-setup'
 // child of the session that owns the monitor, with the evidence. It investigates, prepares a revert branch and a fix
 // branch in its own worktree, and posts the cause and both plans on the board. Pushing, merging, deploying and rolling
 // back stay with you, each as an approval card.
+// - By itself (the watch found an incident, no one asked): only when the watch has fire fighting on, its own opt-in,
+//   off for a new watch (SIGNOFF-61, security review M6). Off: nothing starts, nothing is sent; the timeline says so.
+// - You can always start it yourself from the watch's card (Start fire fighting).
 export type Chats = { create: (cwd: string, o: { ticket?: string | null; title?: string; parent?: string }) => string; send: (session: string, text: string) => void }
 
 export function firefightBrief(m: Monitor, what: string, events: { at: string; kind: string; text: string }[], setup: Setup | null): string {
@@ -38,8 +41,15 @@ export function firefightBrief(m: Monitor, what: string, events: { at: string; k
 }
 
 // Starts the fire-fighting session once per monitor; a second incident on the same monitor goes to the same session.
-export function startFirefight(db: Store, chats: Chats, m: Monitor, what: string): string | null {
+// by: 'watch' = the watcher found an incident (needs the opt-in); 'you' = the card's button (always allowed).
+// null: nothing was started.
+export const FIREFIGHT_OFF = 'Fire fighting not started: it is off for this watch. Start it from the watch\'s card, or tick "Start fire fighting by itself" there.'
+export function startFirefight(db: Store, chats: Chats, m: Monitor, what: string, by: 'watch' | 'you'): string | null {
   const fresh = getMonitor(db, m.id)
+  if (by === 'watch' && !fresh.firefight) {
+    addEvent(db, m.id, 'firefight-off', FIREFIGHT_OFF)
+    return null
+  }
   if (fresh.firefight_session) {
     chats.send(fresh.firefight_session, `Monitor ${m.id} saw another problem: ${what}`)
     return fresh.firefight_session
@@ -53,4 +63,18 @@ export function startFirefight(db: Store, chats: Chats, m: Monitor, what: string
   setStage(db, m.id, 'incident', `Fire fighting started (session ${id.slice(0, 8)})`, { firefight_session: id })
   chats.send(id, firefightBrief(fresh, what, monitorEvents(db, m.id), getSetup<Setup>(db, m.repo)))
   return id
+}
+
+// The card's Start fire fighting: for a pull-request watch that stopped on an incident. Returns the session.
+// The evidence is the incident line the watcher recorded.
+export function firefightNow(db: Store, chats: Chats, id: string): string {
+  const m = getMonitor(db, id)
+  if (m.kind !== 'pr') throw new Error('a change watch has no pull request to prepare a fix for; its session is asked instead')
+  if (m.stage !== 'incident') throw new Error(`${id} has no incident (${m.stage})`)
+  if (m.firefight_session) throw new Error(`fire fighting already runs in session ${m.firefight_session.slice(0, 8)}`)
+  const what = monitorEvents(db, id).filter((e) => e.kind === 'incident').at(-1)?.text
+  if (!what) throw new Error(`${id} has no incident on its timeline`)
+  const session = startFirefight(db, chats, m, what, 'you')
+  if (!session) throw new Error(`could not start fire fighting: ${monitorEvents(db, id).at(-1)?.text}`)
+  return session
 }

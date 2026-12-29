@@ -1,12 +1,12 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { execFile } from 'child_process'
-import { promisify } from 'util'
+import { runGit } from './git-run'
 import * as b from '../shared/board'
 import * as tk from '../shared/tickets'
 import type { Settings } from './settings'
 import type { Store } from './store'
-import { addWorktree, baseBranch } from './workspace'
+import { addAppWorktree } from './app-worktrees'
+import { baseBranch } from './workspace'
 
 // The ticket pipeline (IDE/D16 C): ticket -> planning chat -> decisions -> subtasks ->
 // one branch + worktree + chat per subtask -> implement decision by decision -> PR.
@@ -16,13 +16,14 @@ export interface ChatPort {
   send(session: string, text: string): void
 }
 
-const run = promisify(execFile)
-const git = async (cwd: string, args: string[]): Promise<string> => (await run('git', args, { cwd })).stdout.trim()
+const git = async (cwd: string, args: string[]): Promise<string> => (await runGit(cwd, args)).trim()
 
-export function planPrompt(key: string, description: string, hasSkill: boolean): string {
+// brief: the ticket's text when someone else wrote it (an issue, intake.ts), with its own first step. It stands in
+// place of "as the user pasted it", which would not be true of it.
+export function planPrompt(key: string, description: string, hasSkill: boolean, brief?: string): string {
   return [
     `Plan ticket ${key}.`,
-    description.trim() ? `The ticket, as the user pasted it:\n${description.trim()}` : `1. Read the ticket: use the Jira tool if one is connected; otherwise ask me to paste it.`,
+    brief ?? (description.trim() ? `The ticket, as the user pasted it:\n${description.trim()}` : `1. Read the ticket: use the Jira tool if one is connected; otherwise ask me to paste it.`),
     '2. Read the code it touches, and any flow docs for that area.',
     '3. Post every open question as a decision. The decision levels apply: do not ask what the code already settles.',
     `4. When the decisions you need are settled, split the work into small subtasks, each one PR, in order:\n   signoff subtask add --ticket ${key} --title "..." --decision D1 --decision D2   (the decisions it implements)`,
@@ -49,11 +50,11 @@ export function implementPrompt(t: tk.Ticket, s: tk.Subtask, base: string, decis
 export class Pipeline {
   constructor(private db: Store, private chat: ChatPort, private settings: () => Settings) {}
 
-  start(folder: string, key: string, o: { title?: string; description?: string; hasStartSkill?: boolean }): { ticket: tk.Ticket; session: string } {
+  start(folder: string, key: string, o: { title?: string; description?: string; hasStartSkill?: boolean; brief?: string }): { ticket: tk.Ticket; session: string } {
     const ticket = tk.createTicket(this.db, { key, title: o.title, folder, strategy: this.settings().branching })
     const session = this.chat.create(folder, { ticket: ticket.key, title: `${ticket.key} · plan` })
     tk.setPlanSession(this.db, ticket.key, session)
-    this.chat.send(session, planPrompt(ticket.key, o.description ?? '', !!o.hasStartSkill))
+    this.chat.send(session, planPrompt(ticket.key, o.description ?? '', !!o.hasStartSkill, o.brief))
     return { ticket, session }
   }
 
@@ -71,7 +72,7 @@ export class Pipeline {
     } else base = await baseBranch(root)
     if (!base) throw new b.BoardError('no base branch found (no origin/HEAD, main or master)')
     const branch = tk.branchName(this.settings().branchTemplate, t, s)
-    const worktree = await addWorktree(root, branch, base)
+    const worktree = await addAppWorktree(this.db, root, branch, base)
     // Under the ticket's plan session in the Sessions list, like a team's members under their lead.
     const session = this.chat.create(worktree, { ticket: t.key, branch, title: `${t.key} #${idx} · ${s.title}`, parent: t.plan_session ?? undefined })
     if (t.strategy === 'stacked') this.db.prepare('UPDATE sessions SET base_branch = ? WHERE id = ?').run(base, session)

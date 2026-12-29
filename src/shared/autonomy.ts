@@ -1,5 +1,6 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { ESCALATION_ITEM } from './review-findings'
 import { BoardError, now } from './board'
 import type { Store } from '../main/store'
 
@@ -13,14 +14,14 @@ export const PHASES: Phase[] = [
     { id: 'plan.approach', label: 'Implementation approach' },
     { id: 'plan.naming', label: 'Naming and structure' },
     { id: 'plan.tests', label: 'Test plan cases' },
-    { id: 'plan.split', label: 'Splitting the work into steps or team pieces' }
+    { id: 'plan.split', label: 'How to split the work into steps' }
   ] },
   { id: 'impl', label: 'Implementing', items: [
     { id: 'impl.reviews', label: 'Accept its own code reviews' },
     { id: 'impl.details', label: 'Small design details inside the plan' },
     { id: 'impl.fixes', label: 'Fix failing tests and lint' },
-    { id: 'impl.patterns', label: 'Choose between equivalent patterns already in the repo' },
-    { id: 'impl.surprise', label: 'Record a surprise and carry on (otherwise stop and ask)' }
+    { id: 'impl.patterns', label: 'Pick between ways the project already does something' },
+    { id: 'impl.surprise', label: 'Keep going when something unexpected turns up (and note it)' }
   ] },
   { id: 'ship', label: 'Shipping', items: [
     { id: 'ship.commit', label: 'Commit' },
@@ -30,8 +31,8 @@ export const PHASES: Phase[] = [
     { id: 'ship.comments', label: 'Answer PR review comments' }
   ] },
   { id: 'after', label: 'After merge', items: [
-    { id: 'after.monitor', label: 'Start the monitor' },
-    { id: 'after.firefight', label: 'Prepare fire-fighting branches (pushing them still asks)' }
+    { id: 'after.monitor', label: 'Watch the change after it is merged' },
+    { id: 'after.firefight', label: 'Prepare a fix branch if something breaks (pushing it still asks)' }
   ] }
 ]
 // Always ask, whatever the mode (D2): shown greyed and locked.
@@ -52,12 +53,24 @@ export const ITEMS = PHASES.flatMap((p) => p.items.map((i) => i.id))
 export const MODES = {
   ask: { label: 'Ask as you go', items: [] as string[], plan: false },
   planFirst: { label: 'Plan first, then run', items: [...PHASES[1].items.map((i) => i.id), 'ship.commit', 'ship.branch'], plan: true },
+  // Factory (SIGNOFF-62): inside the requirement you signed, Claude names, tests, splits, builds, commits and branches
+  // alone. No plan switch: the requirement card is the gate, and only you answer it and the result card.
+  // The approach, pushing, the pull request and everything after stay yours, like every locked item.
+  factory: { label: 'Factory: sign the requirement, key decisions and result', items: ['plan.naming', 'plan.tests', 'plan.split', ...PHASES[1].items.map((i) => i.id), 'ship.commit', 'ship.branch'], plan: false },
   full: { label: 'Full auto', items: ITEMS, plan: false }
 } as const
 export type Mode = keyof typeof MODES | 'custom'
 export type Autonomy = { mode: Mode; items: string[]; plan: boolean; discuss?: boolean }
 export const ASK: Autonomy = { mode: 'ask', items: [], plan: false }
 export const PLAN_ITEM = 'plan' // marks the plan's approval card; never settled by Claude
+// The requirement card and the result card (SIGNOFF-62, shared/requirement.ts): yours alone to answer, like the plan.
+export const REQUIREMENT_ITEM = 'requirement'
+export const RESULT_ITEM = 'result'
+// The card that proposes a repo's gate commands (SIGNOFF-62, shared/gate-setup.ts): yours alone, in every mode.
+// No autonomy item, so nothing hands it to Claude and signoff post --item refuses it.
+export const GATE_SETUP_ITEM = 'gate.setup'
+// Cards whose text (draft) your signature covers too (shared/proof.ts signedFields).
+export const SIGNED_TEXT_ITEMS: readonly string[] = [REQUIREMENT_ITEM, RESULT_ITEM, GATE_SETUP_ITEM]
 
 // The preset these boxes (and the plan switch) match, else custom.
 export function modeOf(items: string[], plan = false): Mode {
@@ -104,7 +117,9 @@ export function setAutonomy(db: Store, session: string, a: { mode?: string; item
 export const allows = (a: Autonomy, item: string): boolean => !item.startsWith('lock.') && a.items.includes(item)
 
 // Whether this session hands an item to Claude, and the name the board records it under.
-export function delegate(db: Store, session: string, item: string | undefined, fallback: Autonomy = ASK): { by: string } | { reason: string } | null {
+// signed: whether a decision carries your own answer (the app signed it, main/signer.ts). Plan first counts only such a plan.
+export type Signed = (decision: string) => boolean
+export function delegate(db: Store, session: string, item: string | undefined, fallback: Autonomy, signed: Signed): { by: string } | { reason: string } | null {
   if (!item) return null
   if (item.startsWith('lock.')) return { reason: `${item} always asks` }
   if (!ITEMS.includes(item)) throw new BoardError(`unknown autonomy item: ${item}`)
@@ -113,14 +128,50 @@ export function delegate(db: Store, session: string, item: string | undefined, f
   // Autonomy applies only while the session's Claude Code mode is Auto (in Manual it would stop at every permission).
   const cc = (db.prepare('SELECT mode FROM sessions WHERE id = ?').get(session) as { mode: string | null } | undefined)?.mode
   if (cc !== 'auto') return { reason: `Claude Code is in ${cc ?? 'an unknown'} mode, not Auto: autonomy is paused` }
-  if (a.plan && !planApproved(db, session)) return { reason: 'Plan first: the plan is not approved yet; post it with signoff plan and wait for the answer' }
+  if (a.plan && !planApproved(db, session, signed)) return { reason: 'Plan first: the plan is not approved yet; post it with signoff plan and wait for the answer' }
   return { by: `claude (${a.mode === 'custom' ? 'Custom' : MODES[a.mode].label})` }
 }
 
 // Plan first: the user approved this session's latest plan card.
-export function planApproved(db: Store, session: string): boolean {
-  const r = db.prepare("SELECT status, answer FROM decisions WHERE session_id = ? AND autonomy_item = ? ORDER BY created_at DESC, rowid DESC LIMIT 1").get(session, PLAN_ITEM) as { status: string; answer: string | null } | undefined
-  return !!r && ['answered', 'applied'].includes(r.status) && /^approve/i.test(r.answer ?? '')
+// An approval nobody signed (a row written by another program, or by the session) does not count.
+export function latestPlan(db: Store, session: string): { id: string; status: string; answer: string | null } | undefined {
+  return db.prepare("SELECT id, status, answer FROM decisions WHERE session_id = ? AND autonomy_item = ? ORDER BY created_at DESC, rowid DESC LIMIT 1").get(session, PLAN_ITEM) as { id: string; status: string; answer: string | null } | undefined
+}
+export function planApproved(db: Store, session: string, signed: Signed): boolean {
+  const r = latestPlan(db, session)
+  return !!r && ['answered', 'applied'].includes(r.status) && /^approve/i.test(r.answer ?? '') && signed(r.id)
+}
+
+// The one switch for a decision the user settled in the chat instead of on its card (SIGNOFF-60).
+// - true: the session cannot close it. It notes what was decided on the card (signoff reply) and the user confirms.
+// - false: the session closes it itself with signoff settle, as before SIGNOFF-60.
+// Either way a plan, an approval, a terminal action and anything on the always-ask list stay the user's.
+export const CHAT_SETTLED_NEEDS_CARD = true
+
+// Why a session may not answer one of its decisions itself; null when it may.
+// - how: 'answer' (signoff answer) or 'settle' (signoff settle, "the chat decided it").
+// - ordinary: a plain question, not a plan, an action or an always-ask item. Only these can be noted and carried on
+//   with; the others wait for the user.
+export type SelfAnswerRule = { how: 'answer' | 'settle'; chatSettledNeedsCard: boolean; fallback: Autonomy; signed: Signed }
+export type SelfAnswerRefusal = { why: string; ordinary: boolean }
+export function whyNotSelfAnswer(db: Store, session: string, decision: string, rule: SelfAnswerRule): SelfAnswerRefusal | null {
+  const d = db.prepare('SELECT autonomy_item, action FROM decisions WHERE id = ?').get(decision) as { autonomy_item: string | null; action: string | null } | undefined
+  if (!d) throw new BoardError(`no decision ${decision}`)
+  const item = d.autonomy_item
+  if (item === PLAN_ITEM) return { why: 'only the user approves a plan', ordinary: false }
+  if (item === REQUIREMENT_ITEM) return { why: 'only the user approves a requirement', ordinary: false }
+  if (item === RESULT_ITEM) return { why: 'only the user accepts a result', ordinary: false }
+  if (item === ESCALATION_ITEM) return { why: 'only the user rules on a review disagreement', ordinary: false }
+  if (item === GATE_SETUP_ITEM) return { why: 'only the user approves a repo\'s gate', ordinary: false }
+  if (d.action === 'terminal') return { why: 'only the user runs a terminal action', ordinary: false }
+  if (d.action === 'consent') return { why: 'only the user approves or declines an action', ordinary: false }
+  if (item?.startsWith('lock.')) return { why: `${item} always asks`, ordinary: false }
+  // Handed to Claude by this session's autonomy, in Auto mode: the session's own to settle.
+  const handed = item && ITEMS.includes(item) ? delegate(db, session, item, rule.fallback, rule.signed) : null
+  if (handed && 'by' in handed) return null
+  if (rule.how === 'settle' && !rule.chatSettledNeedsCard) return null
+  if (!item) return { why: 'it was posted without an autonomy item (--item), so it is the user\'s to answer', ordinary: true }
+  return { why: handed && 'reason' in handed ? handed.reason : `${item} is not something a session can settle`, ordinary: true }
 }
 
 // A review Claude may accept itself (impl.reviews): every file accepted, recorded with who accepted it.
@@ -154,6 +205,6 @@ export function setDiscuss(db: Store, session: string, on: boolean, fallback: Au
 export function autonomyBrief(a: Autonomy): string {
   const mode = a.mode === 'custom' ? 'Custom' : MODES[a.mode].label
   if (!a.items.length) return `Autonomy: ${mode}. Nothing is handed to you: every decision and action waits for the user.`
-  const plan = a.plan ? ' Plan first: ask the user everything now, then post the plan with signoff plan; until they approve it, nothing is settled by you.' : ''
+  const plan = a.plan ? ' Plan first: agree the shape with the user in the chat, post only what is still open (at most 3 decisions at a time), then post the plan with signoff plan; until they approve it, nothing is settled by you.' : ''
   return `Autonomy: ${mode}. You may settle these yourself (name them with --item): ${a.items.join(', ')}. Everything else waits for the user. This applies only while your Claude Code mode is Auto.${plan}`
 }

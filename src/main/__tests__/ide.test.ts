@@ -24,7 +24,7 @@ describe('git changes', () => {
     ])
   })
 
-  it('reads changes and HEAD-vs-disk diffs from a real repo', () => {
+  it('reads changes and HEAD-vs-disk diffs from a real repo', async () => {
     const root = tmp()
     const g = (...a: string[]): string => execFileSync('git', a, { cwd: root, encoding: 'utf8' })
     g('init', '-q', '-b', 'main')
@@ -33,12 +33,12 @@ describe('git changes', () => {
     g('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'init')
     write(root, 'a.txt', 'two\n')
     write(root, 'n.txt', 'new\n')
-    const c = changes(root)
+    const c = await changes(root)
     expect(c.git && c.branch).toBe('main')
     expect(c.files).toEqual([{ path: 'a.txt', status: 'modified' }, { path: 'n.txt', status: 'untracked' }])
-    expect(fileDiff(c.root!, c.files[0])).toEqual({ path: 'a.txt', original: 'one\n', modified: 'two\n', binary: false, tooLarge: false })
-    expect(fileDiff(c.root!, c.files[1])).toMatchObject({ original: '', modified: 'new\n' })
-    expect(changes(tmp())).toMatchObject({ git: false, files: [] })
+    expect(await fileDiff(c.root!, c.files[0])).toEqual({ path: 'a.txt', original: 'one\n', modified: 'two\n', binary: false, tooLarge: false })
+    expect(await fileDiff(c.root!, c.files[1])).toMatchObject({ original: '', modified: 'new\n' })
+    expect(await changes(tmp())).toMatchObject({ git: false, files: [] })
   })
 })
 
