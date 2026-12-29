@@ -1,5 +1,6 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { ESCALATION_ITEM } from './review-findings'
 import { BoardError, now } from './board'
 import type { Store } from '../main/store'
 
@@ -52,12 +53,24 @@ export const ITEMS = PHASES.flatMap((p) => p.items.map((i) => i.id))
 export const MODES = {
   ask: { label: 'Ask as you go', items: [] as string[], plan: false },
   planFirst: { label: 'Plan first, then run', items: [...PHASES[1].items.map((i) => i.id), 'ship.commit', 'ship.branch'], plan: true },
+  // Factory (SIGNOFF-62): inside the requirement you signed, Claude names, tests, splits, builds, commits and branches
+  // alone. No plan switch: the requirement card is the gate, and only you answer it and the result card.
+  // The approach, pushing, the pull request and everything after stay yours, like every locked item.
+  factory: { label: 'Factory: sign the requirement, key decisions and result', items: ['plan.naming', 'plan.tests', 'plan.split', ...PHASES[1].items.map((i) => i.id), 'ship.commit', 'ship.branch'], plan: false },
   full: { label: 'Full auto', items: ITEMS, plan: false }
 } as const
 export type Mode = keyof typeof MODES | 'custom'
 export type Autonomy = { mode: Mode; items: string[]; plan: boolean; discuss?: boolean }
 export const ASK: Autonomy = { mode: 'ask', items: [], plan: false }
 export const PLAN_ITEM = 'plan' // marks the plan's approval card; never settled by Claude
+// The requirement card and the result card (SIGNOFF-62, shared/requirement.ts): yours alone to answer, like the plan.
+export const REQUIREMENT_ITEM = 'requirement'
+export const RESULT_ITEM = 'result'
+// The card that proposes a repo's gate commands (SIGNOFF-62, shared/gate-setup.ts): yours alone, in every mode.
+// No autonomy item, so nothing hands it to Claude and signoff post --item refuses it.
+export const GATE_SETUP_ITEM = 'gate.setup'
+// Cards whose text (draft) your signature covers too (shared/proof.ts signedFields).
+export const SIGNED_TEXT_ITEMS: readonly string[] = [REQUIREMENT_ITEM, RESULT_ITEM, GATE_SETUP_ITEM]
 
 // The preset these boxes (and the plan switch) match, else custom.
 export function modeOf(items: string[], plan = false): Mode {
@@ -146,6 +159,10 @@ export function whyNotSelfAnswer(db: Store, session: string, decision: string, r
   if (!d) throw new BoardError(`no decision ${decision}`)
   const item = d.autonomy_item
   if (item === PLAN_ITEM) return { why: 'only the user approves a plan', ordinary: false }
+  if (item === REQUIREMENT_ITEM) return { why: 'only the user approves a requirement', ordinary: false }
+  if (item === RESULT_ITEM) return { why: 'only the user accepts a result', ordinary: false }
+  if (item === ESCALATION_ITEM) return { why: 'only the user rules on a review disagreement', ordinary: false }
+  if (item === GATE_SETUP_ITEM) return { why: 'only the user approves a repo\'s gate', ordinary: false }
   if (d.action === 'terminal') return { why: 'only the user runs a terminal action', ordinary: false }
   if (d.action === 'consent') return { why: 'only the user approves or declines an action', ordinary: false }
   if (item?.startsWith('lock.')) return { why: `${item} always asks`, ordinary: false }

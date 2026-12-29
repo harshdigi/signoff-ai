@@ -8,6 +8,9 @@ import { PLAIN } from './plain-words'
 // A decision waits on you while open, not sent to the product team and not set aside.
 export const onYou = (d: { status: string; product_at: string | null; later_at: string | null }): boolean =>
   d.status === 'open' && !d.product_at && !d.later_at
+// A review waits on you while open, except while its session still works on a change you asked for (SIGNOFF-67).
+export const reviewOnYou = (r: { status: string; changes: { verdict: string }[] }): boolean =>
+  r.status === 'open' && !r.changes.some((c) => c.verdict === 'reject')
 
 // A session's name: its title, else its ticket, else the start of its id.
 export const sessionLabel = (s: { id: string; title: string | null; ticket: string | null } | undefined): string =>

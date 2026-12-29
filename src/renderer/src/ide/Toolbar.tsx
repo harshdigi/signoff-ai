@@ -3,6 +3,7 @@
 import { Chev, Icon } from './icons'
 import { Menu } from './Menu'
 import { base, type CatalogItem, type Task, type Workspace } from './types'
+import { IntakeCount } from './Intake'
 
 // Top bar, one line at a fixed height:
 // - left: where you are (folder ▾, and the git branch when the folder is a repo);
@@ -81,7 +82,7 @@ export default function Toolbar(p: Props): React.JSX.Element {
         <button className="tb-btn tb-icon" onClick={p.palette} title="Commands (⇧⌘P)"><Icon name="command" /></button>
         <span className="tb-div" />
         <button className="tb-btn tb-primary" disabled={!trusted} onClick={p.startTicket} title="Plan a ticket, then a branch, worktree and chat per subtask">
-          <Icon name="ticket" />Start ticket
+          <Icon name="ticket" />Start ticket<IntakeCount />
         </button>
       </div>
     </div>

@@ -1,0 +1,100 @@
+// Signoff AI · written by harshdigi (https://github.com/harshdigi)
+// SPDX-License-Identifier: FSL-1.1-ALv2
+import { refusal, type AccessPage, type AccessView, type DayCounts } from '../shared/access-view'
+import { CHECK_EVERY_MS, type AccessKeeper, type SignedIn } from './access-keeper'
+import type { SignInWait } from './browser-sign-in'
+
+// Access as the app uses it (SIGNOFF-68): what the window shows, and whether a session may start or a message go out.
+// - A copy built without the account service has no desk behind it (NO_ACCESS_SERVICE): always allowed, nothing sent.
+// - need() is asked at the two places everything passes: chat.create and chat.send. Nothing else is stopped.
+export type AccessDesk = {
+  view(): AccessView
+  need(): void
+  start(): () => void
+  signIn(): Promise<void>
+  cancel(): void
+  signOut(): void
+  check(): Promise<void>
+  request(): Promise<void>
+  open(page: AccessPage): void
+}
+export const NO_ACCESS_SERVICE: AccessDesk = {
+  view: () => ({ on: false }), need: () => {}, start: () => () => {}, signIn: async () => {}, cancel: () => {}, signOut: () => {}, check: async () => {}, request: async () => {}, open: () => {}
+}
+
+export type DeskParts = {
+  keeper: AccessKeeper
+  waitForBrowser: () => Promise<SignInWait>
+  whoSignedIn: (refreshToken: string) => Promise<SignedIn>
+  requestAccess: (who: SignedIn) => Promise<void>
+  openUrl: (url: string) => void
+  openUpdate: () => void
+  counts: () => DayCounts[]
+  changed: () => void
+}
+
+export function accessDesk(p: DeskParts): AccessDesk {
+  let waiting: SignInWait | null = null
+  let opening = false
+  let signInProblem: string | null = null
+  let requested = false
+  const show = (): void => p.changed()
+  const policy = (): { payUrl: string | null; contributeUrl: string | null } | null => { const s = p.keeper.standing(); return 'policy' in s ? s.policy : null }
+  return {
+    view() {
+      const s = p.keeper.standing()
+      const known = 'policy' in s ? s : null
+      return {
+        on: true, state: s.state, email: 'email' in s ? s.email : null, message: known?.policy.message ?? '', price: known?.policy.price ?? '', notice: known?.notice ?? null,
+        releaseNotes: known?.policy.releaseNotes ?? '', canPay: !!known?.policy.payUrl, canContribute: !!known?.policy.contributeUrl, requested, counts: p.counts(),
+        checkedAt: known?.checkedAt ?? null, problem: 'problem' in s ? s.problem : null, signingIn: !!waiting, signInProblem
+      }
+    },
+    need() {
+      const { state } = p.keeper.standing()
+      if (state !== 'ok') throw new Error(refusal(state))
+    },
+    // Checks now and then every few hours, for as long as the app runs.
+    start() {
+      void p.keeper.check()
+      const timer = setInterval(() => void p.keeper.check(), CHECK_EVERY_MS)
+      return () => clearInterval(timer)
+    },
+    async signIn() {
+      if (waiting || opening) return
+      opening = true
+      signInProblem = null
+      let mine: SignInWait | null = null
+      try {
+        waiting = mine = await p.waitForBrowser()
+        show()
+        p.openUrl(mine.url)
+        const token = await mine.token
+        if (token) await p.keeper.signedIn(await p.whoSignedIn(token))
+      } catch (e) {
+        signInProblem = (e as Error).message
+      } finally {
+        opening = false
+        if (waiting === mine) waiting = null
+      }
+      show()
+    },
+    cancel() { waiting?.stop() },
+    signOut() { requested = false; p.keeper.signOut() },
+    check: () => p.keeper.check(),
+    async request() {
+      const who = p.keeper.who()
+      if (!who) throw new Error(refusal('sign-in'))
+      await p.requestAccess(who)
+      requested = true
+      show()
+    },
+    // The window names a page, never an address.
+    open(page) {
+      if (page === 'update') return p.openUpdate()
+      const url = page === 'sign-in' ? waiting?.url : page === 'pay' ? policy()?.payUrl : policy()?.contributeUrl
+      if (!url) throw new Error('there is no page to open')
+      p.openUrl(url)
+    }
+  }
+}

@@ -1,5 +1,6 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { press } from './press'
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Chev } from './icons'
@@ -105,9 +106,9 @@ export default function FilesView({ folder, active, openTab }: { folder: string 
       </div>
       {menu && createPortal(
         <div className="dropdown floating" style={{ top: menu.y, left: menu.x }} onMouseDown={(e) => e.stopPropagation()}>
-          <div onClick={() => copy(menu.path ? `${menu.root}/${menu.path}` : menu.root)}>Copy path</div>
-          <div onClick={() => copy(menu.path || '.')}>Copy relative path</div>
-          <div onClick={() => { void window.api.code.reveal(menu.root, menu.path).catch((e: unknown) => setErr(errText(e))); setMenu(null) }}>Reveal in Finder</div>
+          <div {...press(() => copy(menu.path ? `${menu.root}/${menu.path}` : menu.root))}>Copy path</div>
+          <div {...press(() => copy(menu.path || '.'))}>Copy relative path</div>
+          <div {...press(() => { void window.api.code.reveal(menu.root, menu.path).catch((e: unknown) => setErr(errText(e))); setMenu(null) })}>Reveal in Finder</div>
         </div>, document.body)}
     </>
   )

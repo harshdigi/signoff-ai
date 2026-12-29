@@ -6,6 +6,7 @@ import { dirname, join, relative, resolve } from 'path'
 import { addonFolders, folderHash, inside, readManifest } from './addon-manifest'
 import { addonStatus, approvalReason, type AddonApproval } from './addon-approvals'
 import type { AddonStateData } from './addon-state'
+import { NOW_BUILT_IN } from './first-party-addons'
 
 // signoff addon check | list (SIGNOFF-59 step 3). Nothing here runs an add-on's code.
 const CODE = /\.m?js$/
@@ -39,12 +40,14 @@ export function checkAddon(dir: string, id: string, node: NodeRunner): string[] 
 // One line per add-on: id, version and status, or why it is not loaded.
 // approvals: the ones that count. Only the app can tell (it holds the key that signs them, addon-approvals.ts), so
 // `signoff addon list` asks the running app for these lines; with none given every code add-on reads as waiting.
-export function listAddons(dir: string, state: AddonStateData, approvals: Record<string, AddonApproval>, path: string): string[] {
+// builtIn: whether an add-on is one whose work moved into the app (the host knows; first-party-addons.ts).
+export function listAddons(dir: string, state: AddonStateData, approvals: Record<string, AddonApproval>, path: string, builtIn: (id: string) => boolean): string[] {
   const folders = addonFolders(dir)
   if (!folders.length) return [`no add-ons in ${dir}`]
   return folders.map((id) => {
     const m = readManifest(join(dir, id), id)
     if (!m.ok) return `${id}  not loaded: ${m.reason}`
+    if (builtIn(id)) return `${id}  v${m.manifest.version}  built-in (${NOW_BUILT_IN}; not loaded)`
     const { status, need, adds, addsPrograms } = addonStatus(m.manifest, folderHash(join(dir, id)), state.disabled, approvals[id], path)
     // The status already says "needs-approval": the reason goes in without repeating it.
     const why = approvalReason(need, adds, addsPrograms)?.replace(/^needs approval: /, '')

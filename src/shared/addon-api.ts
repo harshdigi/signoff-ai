@@ -58,7 +58,8 @@ export type LoadedContributions = {
 
 // A language server the app starts for you (main/lsp-host.ts): on the first open of a file in one of `languages`,
 // one per repo, stopped after 10 idle minutes and on quit. It speaks LSP over stdin/stdout. The app ships no servers:
-// the command must be installed on the Mac (for example typescript-language-server --stdio, or ruby-lsp).
+// the command must be installed on the Mac. The app runs the usual servers itself (Settings → General → Languages);
+// declare one here only for a language it does not serve.
 export type LanguageServerCheck = { id: string; command: string; found: string | null } // found: the program's path
 
 export type LanguageServerSpec = {
@@ -111,7 +112,8 @@ export type LanguageContribution = {
   configuration?: unknown                        // a VS Code language-configuration.json object (comments, brackets)
 }
 
-// Icon themes the app ships, for fileIcons.useBuiltinTheme.
+// Icon themes the app ships, for fileIcons.useBuiltinTheme. Seti is on for everyone already (Settings → Look →
+// File icons), so an add-on has no need to call it; the call stays for add-ons written for version 1.
 export const BUILTIN_ICON_THEMES = ['seti'] as const
 export type BuiltinIconTheme = (typeof BUILTIN_ICON_THEMES)[number]
 
@@ -158,7 +160,8 @@ export type AddonModule = {
 }
 
 // The host's view of one add-on, sent to the window (main/addon-host.ts list()).
-export type AddonStatus = 'ready' | 'disabled' | 'invalid' | 'needs-approval'
+// built-in: one of the add-ons whose work moved into the app (main/first-party-addons.ts): listed, never loaded.
+export type AddonStatus = 'ready' | 'disabled' | 'invalid' | 'needs-approval' | 'built-in'
 export type AddonInfo = {
   id: string                       // the folder name
   status: AddonStatus
@@ -168,7 +171,6 @@ export type AddonInfo = {
   entryUrl: string | null          // the entry module, as the add-on's own frame imports it; null for a data-only add-on
   frameUrl?: string | null         // the add-on's frame document (main/addon-scheme.ts); null for a data-only add-on
   dataOnly?: boolean               // no entry: only JSON contributions, applied by the app (shared/addon-kind.ts)
-  ask?: boolean                    // waits for you and was not asked about this version yet: the app asks once by itself
   trustChanges?: boolean           // you let changes to its code load without asking again
   granted?: AddonPermission[]      // the permissions it asks for AND you approved (by an approval the app signed); [] until it is ready
   adds: AddonPermission[]          // permissions waiting for approval
@@ -178,7 +180,7 @@ export type AddonInfo = {
   lastError: string | null
   canUndo: boolean
 }
-export type AddonActivity = { at: number; id: string; what: 'loaded' | 'disabled' | 'enabled' | 'rolled back' | 'undo' | 'approved' | 'declined' | 'crashed' | 'refused'; detail: string }
+export type AddonActivity = { at: number; id: string; what: 'loaded' | 'disabled' | 'enabled' | 'rolled back' | 'undo' | 'approved' | 'declined' | 'crashed' | 'refused' | 'removed'; detail: string }
 // A version that went live: one snapshot or undo commit in the add-ons folder's history (main/addon-host.ts changes()).
 export type AddonChange = { at: number; id: string; what: 'snapshot' | 'undo'; detail: string }
 // off: why code add-ons are not listed (developer tools are off, main/developer-mode.ts); absent when they may load.

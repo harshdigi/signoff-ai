@@ -5,6 +5,7 @@ import { tmpdir } from 'os'
 import { join } from 'path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { openStore, SCHEMA_VERSION, type Store } from '../store'
+import { UNDO_V40 } from '../store/__tests__/undo'
 import { touchSession } from '../../shared/board'
 import { getMonitor, monitorEvents, saveSetup, setStage, setUnattended, startChange, startMonitor } from '../../shared/monitors'
 import { FIREFIGHT_OFF, firefightNow, startFirefight, type Chats } from '../monitor-firefight'
@@ -135,7 +136,7 @@ describe('watches from before v38', () => {
     startMonitor(old, { session: 'owner', repo: REPO, pr: 8, windowMinutes: 60, checkMinutes: 15 })
     setStage(old, startMonitor(old, { session: 'owner', repo: REPO, pr: 9, windowMinutes: 60, checkMinutes: 15 }).id, 'done', 'Closed without merging')
     startChange(old, { session: 'owner', repo: REPO, subject: 'merchant X', since: '2026-10-17T10:00:00Z', windowMinutes: 60, checkMinutes: 15 })
-    old.exec('ALTER TABLE monitors DROP COLUMN firefight')
+    old.exec(`${UNDO_V40} ALTER TABLE monitors DROP COLUMN firefight`) // what v40 added comes off too: it runs again
     old.pragma('user_version = 37')
     old.close()
     return path

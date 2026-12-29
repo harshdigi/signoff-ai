@@ -4,15 +4,19 @@ import { describe, expect, it } from 'vitest'
 import { ITEMS, LOCKED, MODES, modeOf, normalize, PHASES } from '../../shared/autonomy'
 import { PLAIN } from '../../shared/plain-words'
 import { resolve, type Catalog } from '../../renderer/src/chat/autonomy-choice'
+import { readFileSync } from 'fs'
+import { join } from 'path'
+import { MODES as PERMISSION_MODES, MODE_SAYS, modeStandsOut } from '../../renderer/src/chat/modes'
 import { alwaysAsks, ASK_CHOICES, ASK_DETAIL, askLabel, autoModeState, chipLabel, LOCKED_WORDS, needsAutoMode } from '../../renderer/src/chat/claude-asks'
 
-// SIGNOFF-60: the Claude asks control. Its three choices are the autonomy presets; nothing new is stored.
+// SIGNOFF-60: the Claude asks control. Its choices are the autonomy presets; nothing new is stored.
+// SIGNOFF-62 added the fourth, Factory.
 const catalog: Catalog = { phases: PHASES, locked: LOCKED, modes: MODES as unknown as Catalog['modes'] }
 
-describe('Claude asks: the three choices', () => {
-  it('are the presets ask, planFirst and full, 1:1, in that order', () => {
+describe('Claude asks: the choices', () => {
+  it('are the presets ask, planFirst, factory and full, 1:1, in that order', () => {
     expect([...ASK_CHOICES]).toEqual(Object.keys(MODES))
-    expect(ASK_CHOICES.map((k) => PLAIN.asks[k])).toEqual(['Everything', 'The important things', 'Nothing, runs on its own'])
+    expect(ASK_CHOICES.map((k) => PLAIN.asks[k])).toEqual(['Everything', 'The important things', 'Key decisions and the result', 'Nothing, runs on its own'])
     for (const k of ASK_CHOICES) expect(ASK_DETAIL[k].length, k).toBeGreaterThan(20)
   })
   it('picking one stores exactly that preset, and reading a preset back names the choice', () => {
@@ -38,6 +42,10 @@ describe('Claude asks: the three choices', () => {
     expect(MODES.planFirst.items).toEqual(expect.arrayContaining(['impl.fixes', 'ship.commit']))
     expect(MODES.planFirst.items.filter((i) => i === 'ship.push' || i === 'ship.pr')).toEqual([])
     expect(MODES.full.items).toEqual(expect.arrayContaining(['ship.push', 'ship.pr']))
+    // Factory: one plain line that names everything that still waits; none of it is in the preset.
+    expect(ASK_DETAIL.factory).toBe('For a factory job. Claude names, tests, splits, builds and commits inside the requirement you signed. Still waits for you: the requirement, behaviour, data and product choices, sensitive changes, pushing, and the result.')
+    expect(MODES.factory.items.filter((i) => ['plan.approach', 'ship.push', 'ship.pr', 'ship.comments', 'after.monitor', 'after.firefight'].includes(i))).toEqual([])
+    expect(chipLabel(resolve(catalog, { items: [...MODES.factory.items], plan: false }).mode)).toBe('Claude asks: Key decisions and the result')
   })
 })
 
@@ -62,6 +70,23 @@ describe('Claude asks: Auto mode', () => {
     expect(autoModeState(important, 'default', true)).toBe('declined')
     expect(autoModeState(nothing, null, true)).toBe('declined')
     expect(autoModeState(important, 'auto', true)).toBe('in-effect')
+  })
+})
+
+// One place for how much you are asked: the chip never names a choice that is not acting.
+describe('Claude asks: Just talk and the permission mode', () => {
+  const read = (p: string): string => readFileSync(join(__dirname, '../../renderer/src', p), 'utf8')
+  it('says Just talking while it is on, and its menu can turn it off', () => {
+    const chip = read('chat/ClaudeAsks.tsx')
+    expect(chip).toContain('{talking ? <b>{TALKING.chip}</b> : <>{PLAIN.asks.chip}: <b>{askLabel(a.mode)}</b></>}')
+    expect(chip).toContain('window.api.autonomy.discuss(session, false)')
+  })
+  it('has every permission mode, each with what it means', () => {
+    expect(Object.keys(MODE_SAYS)).toEqual(PERMISSION_MODES.map(([v]) => v))
+  })
+  it('Simple hides the mode in the chat box unless it stands out', () => {
+    expect(['default', 'auto', null, undefined, 'plan', 'acceptEdits'].map(modeStandsOut)).toEqual([false, false, false, false, true, true])
+    expect(read('chat/ChatPanel.tsx')).toContain("{(!simple || modeStandsOut(current?.mode)) && <select className=\"mode-pick\"")
   })
 })
 

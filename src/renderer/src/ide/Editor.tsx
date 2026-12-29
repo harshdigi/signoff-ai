@@ -1,5 +1,6 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { press } from './press'
 import { lazy, useSyncExternalStore, type ComponentProps } from 'react'
 import { closeBuffer, dirtyFiles } from './open-buffers'
 import { mayClose } from './buffer-state'
@@ -12,6 +13,7 @@ import { base, tabKey, type Changes, type ChangeSet, type DiffMode, type EditorT
 import { ordered } from './review-order'
 import { FileIcon } from '../addons/AddonParts'
 import { LazyPart } from '../components/LazyPart'
+import { PLAIN } from './plain-words'
 
 // The file and diff editors are in the editor platform's chunk (several MB), loaded the first time one is shown.
 const LazyFileView = lazy(() => import('./FileView'))
@@ -33,9 +35,10 @@ type Props = {
   openChat: (session: string) => void
   ask: (text: string) => void
   sessionTitle: string; sessionPage: React.ReactNode
+  folder: string | null
 }
 
-export default function Editor({ tabs, page, active, setActive, close, board, refresh, changes, scoped, reloadScoped, openTab, replaceTab, dark, mode, breakAt, commentSession, openChat, ask, sessionTitle, sessionPage }: Props): React.JSX.Element {
+export default function Editor({ tabs, page, active, setActive, close, board, refresh, changes, scoped, reloadScoped, openTab, replaceTab, dark, mode, breakAt, commentSession, openChat, ask, sessionTitle, sessionPage, folder }: Props): React.JSX.Element {
   const tab = tabs.find((t) => tabKey(t) === active) ?? tabs[0]
   const isPage = (t: EditorTab): boolean => t.kind === 'session' || t.kind === 'decisions'
   const lastPage: EditorTab = { kind: page } // the page to go back to: the one shown now, else the one shown last
@@ -49,7 +52,7 @@ export default function Editor({ tabs, page, active, setActive, close, board, re
     close(k)
   }
   const title = (t: EditorTab): string =>
-    t.kind === 'decisions' ? 'All decisions'
+    t.kind === 'decisions' ? PLAIN.needsYou
     : t.kind === 'session' ? sessionTitle
     : t.kind === 'diff' || t.kind === 'file' ? base(t.path)
     : t.kind === 'review' ? `${t.id} review`
@@ -59,23 +62,23 @@ export default function Editor({ tabs, page, active, setActive, close, board, re
     <div className="editor">
       {opened.length > 0 && (
         <div className="editor-tabs">
-          <div className={'etab page' + (isPage(tab) ? ' on' : '')} onClick={() => setActive(page)} title="Back to the page">
+          <div className={'etab page' + (isPage(tab) ? ' on' : '')} {...press(() => setActive(page))} title="Back to the page">
             {isPage(tab) ? '' : '← '}{title(lastPage)}
           </div>
           {opened.map((t) => {
             const k = tabKey(t)
             return (
-              <div key={k} className={'etab' + (k === tabKey(tab) ? ' on' : '')} onClick={() => setActive(k)} title={t.kind === 'diff' || t.kind === 'file' ? t.path : undefined}>
+              <div key={k} className={'etab' + (k === tabKey(tab) ? ' on' : '')} {...press(() => setActive(k))} title={t.kind === 'diff' || t.kind === 'file' ? t.path : undefined}>
                 {(t.kind === 'diff' || t.kind === 'file') && <FileIcon path={t.path} />}{title(t)}
                 {dirtyFiles.has(k) ? <span className="dirty" title="Unsaved changes">●</span> : null}
-                <span className="x" onClick={(e) => { e.stopPropagation(); closeTab(t) }}>×</span>
+                <span className="x" aria-label="Close" {...press((e) => { e.stopPropagation(); closeTab(t) })}>×</span>
               </div>
             )
           })}
         </div>
       )}
       <div className="editor-body">
-        {tab.kind === 'decisions' && <General b={board} refresh={refresh} open={openChat} />}
+        {tab.kind === 'decisions' && <General b={board} refresh={refresh} open={openChat} folder={folder} />}
         {/* Always mounted, so the session's chat keeps its state while another tab is shown. */}
         <div className="session-host" hidden={tab.kind !== 'session'}>{sessionPage}</div>
         {tab.kind === 'review' && (() => {

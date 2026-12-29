@@ -5,15 +5,15 @@ import { createRequire } from 'module'
 import { join } from 'path'
 import { describe, expect, it } from 'vitest'
 import { contrast, hex6 } from '../../shared/colour'
-import { declared, drawnOn, fillPairs, isDarkRule, pairContrast, parseCss, resolveValue, rootTokens, surfacePairs, SURFACE_TEXT, themeTokens, THEMES, type CssRule, type Theme } from '../../shared/css-tokens'
+import { BLOCK_CSS, blockPairs, declared, drawnOn, fillPairs, isDarkRule, pairContrast, parseCss, resolveValue, rootTokens, surfacePairs, SURFACE_TEXT, themeTokens, THEMES, type CssRule, type Theme } from '../../shared/css-tokens'
 import { TERM_TOKENS } from '../../renderer/src/components/terminal-screen'
 
-// The colour tokens (assets/main.css, :root) and how main.css, ide.css and looks.css use them.
+// The colour tokens (assets/main.css, :root) and how main.css, ide.css, looks.css and visuals.css (visual blocks) use them.
 // - :root outside any @media is light; :root under prefers-color-scheme: dark holds the dark values.
 // - A token whose value names a colour must be set in both; an alias (only var(...)) follows its target.
 // - The reading of the CSS and the contrast check are shared/css-tokens.ts: the look gate (shared/look-gate.ts) runs
 //   the same check on every look.
-const FILES = ['main.css', 'ide.css', 'looks.css']
+const FILES = ['main.css', 'ide.css', 'looks.css', 'visuals.css']
 const assets = join(__dirname, '../../renderer/src/assets')
 
 const rules = FILES.flatMap((f) => parseCss(f, readFileSync(join(assets, f), 'utf8')))
@@ -158,6 +158,36 @@ describe('look, part two: contrast', () => {
     expect(low).toEqual([])
     expect(rule('.term-host', 'background')).toBe('var(--well)')
     expect(rule('.bottom', 'background')).toBe('var(--well)')
+  })
+})
+
+// Visual blocks (SIGNOFF-61): their own stylesheet, measured without a list to keep.
+describe('visual blocks: contrast', () => {
+  it('every text colour of the blocks’ stylesheet reads at 4.5:1 on the sheet a block is drawn on, in both themes', () => {
+    const pairs = blockPairs(rules)
+    expect(pairs.length).toBeGreaterThan(45)
+    expect(pairs.every((p) => p.file === BLOCK_CSS)).toBe(true)
+    expect(pairs.find((p) => p.selector === '.vb-ln i')?.fill).toBe('var(--code-bg)') // line numbers sit on the code
+    const low: string[] = []
+    for (const p of pairs) for (const theme of THEMES) {
+      const ratio = pairContrast(tokens[theme], p.fill, p.text)
+      if (ratio === null || ratio < 4.5) low.push(`${p.selector} on ${p.fill} ${theme} ${ratio === null ? 'not a plain colour' : ratio.toFixed(2)}`)
+    }
+    expect(low).toEqual([])
+    // A rule with a fill of its own is measured with the other fills, not here.
+    expect(pairs.some((p) => p.selector === '.vb-badge')).toBe(false)
+    expect(fillPairs(rules).some((p) => p.selector === '.vb-badge')).toBe(true)
+  })
+  it('the blocks set no colour of their own: every colour is a token', () => {
+    const css = readFileSync(join(assets, BLOCK_CSS), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    expect(css.match(/#[0-9a-fA-F]{3,8}\b|\b(?:rgb|hsl)a?\(/g)).toBeNull()
+  })
+  it('chart series: six colours in both themes, each 3:1 on a card, neighbours told apart', () => {
+    for (const theme of THEMES) {
+      const series = [1, 2, 3, 4, 5, 6].map((n) => token(theme, `--chart-${n}`))
+      expect(new Set(series).size).toBe(6)
+      for (const [i, c] of series.entries()) expect(contrast(c, token(theme, '--sheet')), `${theme} chart-${i + 1}`).toBeGreaterThanOrEqual(3)
+    }
   })
 })
 

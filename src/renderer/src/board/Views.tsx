@@ -1,6 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { DecisionCard, ReviewCard } from './Cards'
+import ApprovalCard from '../chat/ApprovalCard'
 import { forLater, forProduct, label, onYou, time, type BoardState, type Decision, type Review, type Session } from './types'
 import { productMarkdown } from './product'
 import TerminalView from '../components/TerminalView'
@@ -41,14 +42,13 @@ function DecisionRow({ d, b, refresh }: { d: Decision; b: BoardState; refresh: (
 }
 
 function ReviewRow({ r, b, refresh }: { r: Review; b: BoardState; refresh: () => void }): React.JSX.Element {
-  const done = r.changes.filter((c) => c.verdict !== 'pending').length
   const plainWords = usePlainWords()
   const { opened, onToggle } = useOpenedOnce()
   return (
     <details className="crow" onToggle={onToggle}>
       <summary>
         <span className="id">{plainWords ? <>{plainWords.review} <span className="plain-id">{r.id}</span></> : r.id}</span><span className={'pill ' + r.status}>{r.status.replace('_', ' ')}</span>
-        <span className="crow-q">{r.title}</span><span className="crow-a">{done} of {r.changes.length} files reviewed</span>
+        <span className="crow-q">{r.title}</span><span className="crow-a">{r.changes.length} file{r.changes.length === 1 ? '' : 's'}{r.version > 1 ? ` · version ${r.version}` : ''}</span>
         <span className="meta">{time(r.submitted_at || r.created_at)}</span>
       </summary>
       {opened && <ReviewCard r={r} b={b} refresh={refresh} />}
@@ -56,7 +56,8 @@ function ReviewRow({ r, b, refresh }: { r: Review; b: BoardState; refresh: () =>
   )
 }
 
-export function General({ b, refresh, open }: { b: BoardState; refresh: () => void; open: (sid: string) => void }): React.JSX.Element {
+// folder: the open folder; a permission prompt says when it wants a path outside it.
+export function General({ b, refresh, open, folder }: { b: BoardState; refresh: () => void; open: (sid: string) => void; folder: string | null }): React.JSX.Element {
   // A closed session's open items are no longer waited on: General drops them, its own tab keeps them.
   const live = b.decisions.filter((d) => d.status === 'open' && !closed(b, d.session))
   const openReviews = b.reviews.filter((r) => r.status === 'open' && !closed(b, r.session))
@@ -72,10 +73,11 @@ export function General({ b, refresh, open }: { b: BoardState; refresh: () => vo
   return (
     <div className="view" data-tour="decisions">
       {actions.length > 0 && <><h2>Actions for you ({actions.length})</h2>{actions.map((d) => <DecisionCard key={d.id} d={d} b={b} refresh={refresh} />)}</>}
-      <h2>Waiting on you ({asks.length + reviews.length})</h2>
+      <h2>Waiting on you ({b.approvals.length + asks.length + reviews.length})</h2>
+      {b.approvals.map((a) => <div key={a.id} tabIndex={-1} data-needs-you><ApprovalCard a={a} who={label(b.sessions.find((s) => s.id === a.session_id))} folder={folder} /></div>)}
       {reviews.map((r) => <ReviewCard key={r.id} r={r} b={b} refresh={refresh} />)}
       {asks.map((d) => <DecisionCard key={d.id} d={d} b={b} refresh={refresh} />)}
-      {!asks.length && !reviews.length && <EmptyState art="signed" title="Nothing needs your sign-off" mark="sign-off">Claude flags you here when it needs a choice, a review or a permission.</EmptyState>}
+      {!b.approvals.length && !asks.length && !reviews.length && <EmptyState art="signed" title="Nothing needs your sign-off" mark="sign-off">Claude flags you here when it needs a choice, a review or a permission.</EmptyState>}
       {product.length > 0 && <ProductList list={product} b={b} refresh={refresh} />}
       {later.length > 0 && <><h2>Later ({later.length})</h2>{later.map((d) => <DecisionCard key={d.id} d={d} b={b} refresh={refresh} />)}</>}
       <h2>Sessions</h2>
@@ -111,7 +113,7 @@ function ProductList({ list, b, refresh }: { list: Decision[]; b: BoardState; re
 
 type SessionTab = 'waiting' | 'decisions' | 'reviews'
 
-export function SessionView({ s, b, refresh, terminal }: { s: Session; b: BoardState; refresh: () => void; terminal: string | null }): React.JSX.Element {
+export function SessionView({ s, b, refresh, terminal, folder }: { s: Session; b: BoardState; refresh: () => void; terminal: string | null; folder: string | null }): React.JSX.Element {
   const [err, setErr] = useState<string | null>(null)
   const mine = b.decisions.filter((d) => d.session === s.id)
   const stillOpen = mine.filter((d) => d.status === 'open')
@@ -123,7 +125,9 @@ export function SessionView({ s, b, refresh, terminal }: { s: Session; b: BoardS
   const open = mine.filter((d) => d.status === 'open' || (justLeft.includes(d.id) && !!decisionStamp(d)))
   const openReviews = reviews.filter((r) => r.status === 'open' || (justLeft.includes(r.id) && !!reviewStamp(r)))
   const sameTicket = s.ticket ? b.decisions.filter((d) => d.ticket === s.ticket && d.session !== s.id && d.status === 'open') : []
-  const blocking = stillOpen.filter(onYou).length + reviewsOpen.length
+  const approvals = b.approvals.filter((a) => a.session_id === s.id)
+  const blocking = approvals.length + stillOpen.filter(onYou).length + reviewsOpen.length
+  const plainWords = usePlainWords()
   const lingering = open.length + openReviews.length > stillOpen.length + reviewsOpen.length
   const [picked, setTab] = useState<SessionTab | null>(null)
   const [who, setWho] = useState<'all' | 'ask' | 'claude'>('all')
@@ -141,7 +145,7 @@ export function SessionView({ s, b, refresh, terminal }: { s: Session; b: BoardS
     : undefined
   const tabs: [SessionTab, string, number][] = [
     ...(waitingShown ? [['waiting', 'Waiting on you', blocking] as [SessionTab, string, number]] : []),
-    ['decisions', 'Decisions', settled.length], ['reviews', 'Reviews', reviews.length]
+    ['decisions', plainWords ? plainWords.inner.decisions : 'Decisions', settled.length], ['reviews', plainWords ? plainWords.inner.reviews : 'Reviews', reviews.length]
   ]
   return (
     <div className="split">
@@ -159,6 +163,7 @@ export function SessionView({ s, b, refresh, terminal }: { s: Session; b: BoardS
         {tab === 'waiting' && (
           <>
             {s.state === 'waiting' && <div className="card open"><b>Paused until you answer {blocking}.</b> <span className="meta">It continues as soon as you answer below.</span></div>}
+            {approvals.map((a) => <ApprovalCard key={a.id} a={a} who={label(s)} folder={folder} />)}
             {open.filter((d) => d.action).map((d) => <DecisionCard key={d.id} d={d} b={b} refresh={refresh} onRun={runInTerminal} />)}
             {openReviews.map((r) => <ReviewCard key={r.id} r={r} b={b} refresh={refresh} />)}
             {open.filter((d) => !d.action).map((d) => <DecisionCard key={d.id} d={d} b={b} refresh={refresh} />)}
@@ -174,7 +179,7 @@ export function SessionView({ s, b, refresh, terminal }: { s: Session; b: BoardS
             {shown.length ? shown.map((d) => <DecisionRow key={d.id} d={d} b={b} refresh={refresh} />) : <p className="empty">Nothing here yet.</p>}
           </>
         )}
-        {tab === 'reviews' && (reviews.length ? [...reviewsOpen, ...reviews.filter((r) => r.status !== 'open').reverse()].map((r) => <ReviewRow key={r.id} r={r} b={b} refresh={refresh} />) : <p className="empty">No reviews yet.</p>)}
+        {tab === 'reviews' && (reviews.length ? [...reviewsOpen, ...reviews.filter((r) => r.status !== 'open').reverse()].map((r) => <ReviewRow key={r.id} r={r} b={b} refresh={refresh} />) : <p className="empty">{plainWords ? 'No changes yet.' : 'No reviews yet.'}</p>)}
         {sameTicket.length > 0 && (
           <details className="also">
             <summary>Also open on {s.ticket} in other sessions ({sameTicket.length})</summary>

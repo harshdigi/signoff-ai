@@ -6,7 +6,7 @@ import { tmpdir } from 'os'
 import { join } from 'path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { planApproved, PLAN_ITEM } from '../../shared/autonomy'
-import { addReview, postDecision, setVerdict, touchSession } from '../../shared/board'
+import { addReview, postDecision, touchSession } from '../../shared/board'
 import { approveTarget, firstPick, optionClick, optionKey, optionNames, recommendedOption, type OptionAct } from '../../renderer/src/board/sign-off'
 import { Signer } from '../signer'
 import { openStore, type Store } from '../store'
@@ -90,10 +90,9 @@ describe('answering a card in the window is signed', () => {
     expect(proof(push)).toEqual(signedAs('Decline'))
   })
 
-  it('a submitted review is signed with its verdicts', () => {
+  it('a signed-off review is signed with its files', () => {
     const r = addReview(db, { ticket: 'ABC-1', session: 's', title: 'PR', patch: '# a.rb  (new)\n+x\n# b.rb  (new)\n+y\n', sensitive: [], checks: [], impact: null }).id
-    setVerdict(db, r, 'C1', 'accept')
-    expect(handlers.get('board:submit')!({}, r, true, 'fine')).toBe('accepted')
+    expect(handlers.get('board:submit')!({}, r, 1, 'fine')).toBe('accepted')
     expect([signer.who(db, 'review', r), db.prepare("SELECT origin FROM signatures WHERE kind = 'review' AND ref = ?").get(r)]).toEqual(['user', { origin: 'window' }])
   })
 })
@@ -116,9 +115,16 @@ describe('every place that records an answer', () => {
     for (const line of ["answer: (id: string, text: string) => ipcRenderer.invoke('board:answer', id, text)", "ipcRenderer.invoke('approval:answer', id, ans)", "ipcRenderer.invoke('board:submit'", "ipcRenderer.invoke('split:start'", "ipcRenderer.invoke('workflows:adopt'"]) expect(preload).toContain(line)
     // The restyled card: its option clicks, its Approve button and ⌘Enter all call the one `answer` helper.
     const cards = read('src/renderer/src/board/Cards.tsx')
-    expect(cards).toContain('const answer = (text: string): Promise<void> => run(() => window.api.board.answer(d.id, text))')
-    expect(cards).toContain("const take = (a: OptionAct): void => { if ('answer' in a) void answer(a.answer); else setPicked(a.select) }")
-    expect(cards).toMatch(/onClick=\{\(\) => void answer\(approve\)\}/)
-    expect(cards).toMatch(/const text = d\.action === 'consent' \? 'Approve' : approve\n(.*\n){3}\s+void answer\(text\)/)
+    // The helper has one way out to main, board.answer. Before it, only this: "Neither" on a review disagreement
+    // opens the comment box (SIGNOFF-62), whose own button sends what you wrote through board.answer too.
+    expect(cards).toContain("const answer = async (text: string): Promise<void> => (asksComment(d.kind, text) ? setPanel('other') : run(() => window.api.board.answer(d.id, text)))")
+    // A one-click answer is held a few seconds with Undo (SIGNOFF-64), then leaves by the same board.answer.
+    expect(cards).toContain("if (confirm || asksComment(d.kind, text)) return void answer(text)\n    heldAnswers.hold(d.id, text, () => act(() => window.api.board.answer(d.id, text), refresh))")
+    expect(cards.match(/heldAnswers\.hold\(/g)).toHaveLength(1)
+    expect(cards).toContain("const take = (a: OptionAct): void => { if (holding) return; if ('answer' in a) answerOption(a.answer); else setPicked(a.select) }")
+    expect(cards).toMatch(/onClick=\{\(\) => answerOption\(approve\)\}/)
+    // An approval answers with its own yes word (sign-off.ts consentWords): Approve, or Accept on a result card.
+    expect(cards).toMatch(/const text = d\.action === 'consent' \? words\.yes : approve\n(.*\n){3}\s+if \(d\.action === 'consent'\) void answer\(text\)\n\s+else answerOption\(text\)/)
+    expect(cards).toMatch(/onClick=\{\(\) => void answer\(words\.yes\)\}/)
   })
 })

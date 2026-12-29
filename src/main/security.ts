@@ -1,9 +1,10 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { app, ipcMain, session, shell, type BrowserWindow, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron'
+import { app, ipcMain, session, shell, type BrowserWindow, type IpcMainEvent, type IpcMainInvokeEvent, type WebFrameMain } from 'electron'
 import { chmodSync, existsSync, readdirSync, statSync } from 'fs'
 import { join } from 'path'
-import { allowedPermission, externalAllowed, isAppUrl } from './security-rules'
+import { ADDON_SCHEME } from './addon-scheme'
+import { allowedPermission, externalAllowed, isAppUrl, isSealedFrameLeaving } from './security-rules'
 
 // Applies the rules in security-rules.ts to Electron. See SECURITY.md for the full list and why each exists.
 type AppPage = { rendererDir: string; devUrl?: string | null }
@@ -14,12 +15,28 @@ export function openExternalSafely(url: string): void {
   else console.warn(`blocked opening ${url.slice(0, 120)}: only https, http and mailto links leave the app`)
 }
 
+// Where a frame is now. null when Electron cannot say (the frame is gone): the rule then refuses the navigation.
+function frameUrlOf(frame: WebFrameMain | null): string | null {
+  try {
+    return frame ? frame.url : null
+  } catch {
+    return null
+  }
+}
+
 // The window stays on the app's page: no navigation away, no new windows, no embedded web views.
+// A sealed frame inside it (an add-on's, a live visual's) stays on its own page too.
 export function hardenWindow(win: BrowserWindow, page: AppPage): void {
   win.webContents.on('will-navigate', (e, url) => {
     if (isAppUrl(url, page)) return
     e.preventDefault()
     openExternalSafely(url)
+  })
+  // Stopped here, in the main process, before any request for the new address is made.
+  win.webContents.on('will-frame-navigate', (e) => {
+    if (!isSealedFrameLeaving({ isMainFrame: e.isMainFrame, frameUrl: frameUrlOf(e.frame) }, ADDON_SCHEME)) return
+    e.preventDefault()
+    console.warn(`blocked a sealed frame from leaving its page for ${e.url.slice(0, 120)}`)
   })
   win.webContents.on('will-redirect', (e, url) => {
     if (!isAppUrl(url, page)) e.preventDefault()

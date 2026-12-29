@@ -66,17 +66,19 @@ describe('languageServers in addon.json', () => {
 describe('allowing a program', () => {
   const manifest = (over: Partial<AddonManifest> = {}): Partial<AddonManifest> => ({ permissions: ['process.spawn'], languageServers: [ts], ...over })
 
-  it('the dialog shows the exact file, arguments and fingerprint; "trust changes" is not offered; what is kept is what was shown', async () => {
+  it('the dialog names the program; its exact file, arguments and hash are under Details; "trust changes" is not offered; what is kept is what was shown', async () => {
     const { dir, program, h, approvals, asked, confirm } = setup()
     await h.init()
     writeAddon(dir, 'srv', 'export function activate() {}', manifest())
     let a = (await h.list()).addons[0]
     expect([a.status, a.reason, a.addsPrograms]).toEqual(['needs-approval', 'needs approval: not allowed yet; adds permission process.spawn; runs typescript-language-server --stdio', ['typescript-language-server --stdio']])
-    expect(await h.review('srv', confirm)).toEqual({ asked: true, approved: true })
+    expect(await h.review('srv', confirm)).toEqual({ approved: true })
     const q = asked[0]
     expect([q.message, q.yes, q.no, q.checkbox]).toEqual(['Allow the add-on "srv"?', 'Allow', 'Not now', null])
-    expect(q.detail).toContain('• Start the programs listed below on this Mac (process.spawn)')
-    expect(q.detail).toContain(`• Run ${program} --stdio\n   for typescript files (file fingerprint ${sha256File(program).slice(0, 16)})`)
+    expect(q.detail).toContain('• Run typescript-language-server on this Mac for typescript files. It runs as you, like any program you start.')
+    expect(q.detail).not.toContain(program)
+    expect(q.details).toContain(`Program ts: ${program} --stdio\n   for typescript files, file hash (SHA-256) ${sha256File(program)}`)
+    expect(q.details).toContain('Permissions: process.spawn')
     a = (await h.list()).addons[0]
     expect([a.status, a.addsPrograms, a.manifest?.languageServers]).toEqual(['ready', [], [ts]])
     expect(approvals.read().approvals.srv).toMatchObject({
@@ -142,7 +144,8 @@ describe('allowing a program', () => {
     const ruby: LanguageServerSpec = { id: 'ruby', languages: ['ruby'], command: 'ruby-lsp', args: [] }
     writeAddon(dir, 'srv', 'export function activate() {}', manifest({ languageServers: [ts, ruby] }))
     await h.review('srv', confirm)
-    expect(asked[0].detail).toContain('• ruby-lsp is not installed, so it is NOT allowed now. Install it and review this add-on again.')
+    expect(asked[0].detail).toContain('Not installed, so not allowed now: ruby-lsp. Install it and review this add-on again.')
+    expect(asked[0].details).toContain('Program ruby: ruby-lsp is not installed')
     const a = (await h.list()).addons[0]
     expect([a.status, a.reason, a.addsPrograms]).toEqual(['ready', 'will not run until you review it: ruby-lsp', ['ruby-lsp']])
     expect(approvals.read().approvals.srv.programs.map((p) => p.path)).toEqual([program])
@@ -163,21 +166,71 @@ describe('allowing a program', () => {
   it('signoff addon list says what waits, by the approvals it is given', async () => {
     const { dir } = setup()
     writeAddon(dir, 'srv', 'export function activate() {}', manifest())
-    expect(listAddons(dir, memoryState().read(), {}, '')).toEqual(['srv  v1.0.0  needs-approval (not allowed yet; adds permission process.spawn; runs typescript-language-server --stdio)'])
+    expect(listAddons(dir, memoryState().read(), {}, '', () => false)).toEqual(['srv  v1.0.0  needs-approval (not allowed yet; adds permission process.spawn; runs typescript-language-server --stdio)'])
   })
 
-  it('the dialog words: what an add-on with no permission and one that reads files are told', () => {
-    const m: AddonManifest = { id: 'a', name: 'A', version: '2.0.0', api: 1, entry: 'main.js', permissions: [], description: 'Adds a view.' }
-    const none = approvalQuestion(m, 'first', [])
-    expect(none.detail.split('\n').slice(0, 4)).toEqual(['A (a), version 2.0.0', 'Adds a view.', '', 'It has not run on this Mac yet.'])
-    expect(none.detail).toContain('It asks for no extra permission.')
-    expect(none.checkbox).toMatch(/^Trust changes to this add-on: load new versions of its code without asking/)
-    const reads = approvalQuestion({ ...m, permissions: ['files.read'] }, 'changed', [])
-    expect(reads.detail).toContain('Its files changed since you allowed it.')
-    expect(reads.detail).toContain('It asks to:\n• Read files in the folder you have open (files.read)')
-    expect(approvalQuestion(m, 'manifest', []).detail).toContain('Its addon.json changed since you allowed it.')
-    // What it is told of your work is a permission too, and the dialog says what that covers.
-    expect(none.detail).toContain('it is told nothing of your sessions, files or cards unless you allow that below')
-    expect(approvalQuestion({ ...m, permissions: ['board.read'] }, 'first', []).detail).toContain('It asks to:\n• See session titles, the paths of files you open, and what your decision cards say (board.read)')
+  // SIGNOFF-63: the dialog is short. One line of description, one to four plain bullets, and everything technical
+  // (id, version, folder hash, permission ids, program paths and hashes, how the frame works) under Details.
+  describe('the dialog words', () => {
+    const m: AddonManifest = { id: 'a', name: 'A', version: '2.0.0', api: 1, entry: 'main.js', permissions: [], description: 'Adds a view.\nA second line nobody needs here.' }
+    const HASH = 'f'.repeat(64)
+    const found = { spec: ts, found: { path: '/opt/bin/typescript-language-server', sha256: 'c'.repeat(64) } }
+    const missing = { spec: { id: 'ruby', languages: ['ruby'], command: 'ruby-lsp', args: [] }, found: null }
+
+    it('no permissions', () => {
+      const q = approvalQuestion(m, 'first', [], HASH)
+      expect(q.message).toBe('Allow the add-on "A"?')
+      expect(q.detail).toBe('Adds a view.\n\nWhat it can do:\n• Add commands, icons and a side panel inside the app. It cannot see your sessions, files or the network.')
+      expect(q.checkbox).toBe('Trust changes: load new versions of this add-on without asking')
+      expect([q.yes, q.no]).toEqual(['Allow', 'Not now'])
+      expect(q.details).toBe([
+        'A (a), version 2.0.0', `Folder hash: ${HASH}`, 'Permissions: none', '',
+        'It runs its own code in a closed frame inside Signoff AI. It cannot reach the app\'s window, your terminals, Claude\'s permission requests or the network. Lines it adds to a decision card are shown under its name.',
+        'Trust changes: Customize Signoff changes this add-on, and so can anything else that writes its folder. You are still asked when addon.json changes.',
+        'If the add-on or a program file changes, you are asked again.'
+      ].join('\n'))
+      // Nothing technical in what you read first.
+      for (const word of ['process.spawn', 'frame', 'fingerprint', 'hash', '(a)', '2.0.0']) expect(q.detail, word).not.toContain(word)
+    })
+
+    it('board.read', () => {
+      const q = approvalQuestion({ ...m, permissions: ['board.read'] }, 'first', [], HASH)
+      expect(q.detail).toBe('Adds a view.\n\nWhat it can do:\n• Add commands, icons and a side panel inside the app. It cannot see your files or the network.\n• See session titles, the paths of files you open, and what your decision cards say.')
+      expect(q.details).toContain('Permissions: board.read')
+    })
+
+    it('files.read, and why it asks again', () => {
+      const q = approvalQuestion({ ...m, permissions: ['files.read'] }, 'changed', [], HASH)
+      expect(q.detail).toBe('Adds a view.\n\nIts files changed since you allowed it.\n\nWhat it can do:\n• Add commands, icons and a side panel inside the app. It cannot see your sessions or the network.\n• Read files in the folder you have open.')
+      expect(approvalQuestion(m, 'manifest', [], HASH).detail).toContain('What it asks for changed since you allowed it.')
+      expect(approvalQuestion({ ...m, description: ' ' }, 'first', [], HASH).detail.split('\n')[0]).toBe('It gives no description.')
+    })
+
+    it('a language server that is installed', () => {
+      const q = approvalQuestion({ ...m, permissions: ['process.spawn'], languageServers: [ts] }, 'first', [found], HASH)
+      expect(q.detail).toBe('Adds a view.\n\nWhat it can do:\n• Add commands, icons and a side panel inside the app. It cannot see your sessions, files or the network.\n• Run typescript-language-server on this Mac for typescript files. It runs as you, like any program you start.')
+      expect(q.checkbox).toBeNull()
+      expect(q.details).toContain(`Program ts: /opt/bin/typescript-language-server --stdio\n   for typescript files, file hash (SHA-256) ${'c'.repeat(64)}`)
+      expect(q.details).toContain('A program it names runs outside the frame, with your account\'s full access. Allow it only if you know it.')
+      expect(q.details).not.toContain('Trust changes')
+    })
+
+    it('a language server that is missing', () => {
+      const q = approvalQuestion({ ...m, permissions: ['process.spawn'], languageServers: [ts, missing.spec] }, 'first', [found, missing], HASH)
+      expect(q.detail.split('\n').slice(-2)).toEqual(['', 'Not installed, so not allowed now: ruby-lsp. Install it and review this add-on again.'])
+      expect(q.details).toContain('Program ruby: ruby-lsp is not installed')
+      const none = approvalQuestion({ ...m, permissions: ['process.spawn'], languageServers: [missing.spec] }, 'first', [missing], HASH)
+      expect(none.detail).toBe('Adds a view.\n\nWhat it can do:\n• Add commands, icons and a side panel inside the app. It cannot see your sessions, files or the network.\n\nNot installed, so not allowed now: ruby-lsp. Install it and review this add-on again.')
+    })
+
+    it('never more than four bullets, with every permission and two programs', () => {
+      const all = approvalQuestion({ ...m, permissions: ['files.read', 'process.spawn', 'board.read'], languageServers: [ts] }, 'first', [found, { spec: { ...ts, id: 'go', command: 'gopls', languages: ['go'] }, found: { path: '/opt/bin/gopls', sha256: 'd'.repeat(64) } }], HASH)
+      expect(all.detail.split('\n').filter((l) => l.startsWith('• '))).toEqual([
+        '• Add commands, icons and a side panel inside the app. It cannot reach the network.',
+        '• See session titles, the paths of files you open, and what your decision cards say.',
+        '• Read files in the folder you have open.',
+        '• Run typescript-language-server and gopls on this Mac for typescript, go files. It runs as you, like any program you start.'
+      ])
+    })
   })
 })

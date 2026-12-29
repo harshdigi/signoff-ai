@@ -3,6 +3,7 @@
 import { PLAIN } from '../../../shared/plain-words'
 
 // Settings in seven sections (SIGNOFF-60; Look added by SIGNOFF-61): which row sits where, and what search finds it by.
+// Languages and file icons (SIGNOFF-63) are rows of General and Look: for everyone, developer tools on or off.
 // Kept out of Settings.tsx so tests can check that every stored setting has a place.
 export const SECTIONS = [
   { id: 'general', title: 'General', developerOnly: false },
@@ -22,16 +23,20 @@ export type SectionId = (typeof SECTIONS)[number]['id']
 // - find: extra words search matches, such as the row's old name.
 type Row = { id: string; section: SectionId; title: string; fields: readonly string[]; find: string }
 export const ROWS = [
+  { id: 'account', section: 'general', title: 'Account', fields: ['sendDailyCounts'], find: 'sign in out github access subscription privacy sent contribute coffee' },
   { id: 'advancedTools', section: 'general', title: PLAIN.advancedTools, fields: ['layout'], find: 'layout simple pro tabs more rail' },
   { id: 'notifications', section: 'general', title: 'Notifications', fields: ['showNeedNotices'], find: 'notices alerts needs you' },
   { id: 'voice', section: 'general', title: 'Voice typing', fields: ['speechLocale', 'speechAutoSend'], find: 'voice input microphone dictation language speech' },
   { id: 'quit', section: 'general', title: 'When you quit', fields: ['keepSessionsOnQuit'], find: 'on quit keep sessions running' },
   { id: 'health', section: 'general', title: 'App health', fields: [], find: 'cpu memory sessions running slow background' },
+  // Opens the Languages page. languageServersOff and languageServerChoice are saved by main (languages:setNever, languages:pick).
+  { id: 'languages', section: 'general', title: 'Languages', fields: ['fileTypes', 'languageServersOff', 'languageServerChoice'], find: 'language servers smarter help go to definition hover error marks file types endings extensions lsp ruby typescript python' },
   // Not a stored setting: the switch is its own file, changed only through a macOS dialog (main/developer-mode.ts).
-  { id: 'developerMode', section: 'general', title: 'Developer tools', fields: [], find: 'developer mode add-ons language servers customize your own builds advanced extensions' },
+  { id: 'developerMode', section: 'general', title: 'Developer tools', fields: [], find: 'developer mode add-ons customize your own builds advanced extensions' },
 
   // Saved by the main process when a look is used (looks:use), after it passed the check; not through settings:save.
   { id: 'look', section: 'look', title: 'Looks', fields: ['look'], find: 'theme colours colors appearance dark light font corners density skin style import export share' },
+  { id: 'fileIcons', section: 'look', title: 'File icons', fields: ['fileIcons'], find: 'seti icons files tree tabs changes search' },
 
   { id: 'profile', section: 'claude', title: 'How technical are you?', fields: ['profile'], find: 'who is deciding developer code product' },
   { id: 'asks', section: 'claude', title: 'How much should Claude ask you?', fields: ['autonomy', 'defaultMode', 'discuss'], find: 'claude asks autonomy auto mode permission plan just talk discuss decide default' },
@@ -41,9 +46,12 @@ export const ROWS = [
   { id: 'idle', section: 'claude', title: 'Idle sessions', fields: ['idleSuspendMinutes'], find: 'pause suspend memory minutes' },
   { id: 'tidy', section: 'claude', title: 'Questions settled in the chat', fields: ['tidyDecisions'], find: 'tidy close decisions extra turn' },
   { id: 'signOff', section: 'claude', title: 'Signing off a question', fields: ['confirmBeforeSignOff'], find: 'sign-off sign off approve confirm pick an option one click answer decision card' },
+  { id: 'costRecording', section: 'claude', title: 'Cost and plan use', fields: ['recordClaudeUsage'], find: 'record money estimate usage limits 5-hour weekly subscription status line statusline' },
 
   { id: 'ticketAsk', section: 'tickets', title: 'Tickets', fields: ['askTicket'], find: 'jira ticket ask when starting a task' },
   { id: 'branching', section: 'tickets', title: 'Branches for ticket subtasks', fields: ['branching', 'branchTemplate'], find: 'stacked branch name template pull request' },
+  // Not in the app's settings row: kept per repo under its own key (main/intake.ts), saved by its own button.
+  { id: 'issueIntake', section: 'tickets', title: 'Work from issues', fields: [], find: 'intake github issue label gh start ticket prefix' },
 
   { id: 'trusted', section: 'safety', title: 'Trusted folders', fields: [], find: 'trust untrust remove folder' },
   { id: 'protected', section: 'safety', title: 'Protected areas', fields: ['sensitiveRules'], find: 'sensitive areas sign-in payments personal data secrets database public api' },

@@ -19,6 +19,14 @@ export function worktreePlace(mainRoot: string, branch: string): string {
 
 export const isAppWorktree = (path: string): boolean => path.includes(OLD_PLACE) || NEW_PLACE.test(path)
 
+// The main checkout a worktree at one of these places belongs to (worktreePlace, the other way); null: any other folder.
+export function mainRootOf(path: string): string | null {
+  const old = path.indexOf(OLD_PLACE)
+  if (old >= 0) return path.slice(0, old)
+  const m = NEW_PLACE.exec(path)
+  return m ? `${path.slice(0, m.index)}/${m[1]}` : null
+}
+
 // "api-service ⎇ worktree" for a worktree the app made; null for any other folder.
 export function worktreeLabel(path: string): string | null {
   const old = path.indexOf(OLD_PLACE)

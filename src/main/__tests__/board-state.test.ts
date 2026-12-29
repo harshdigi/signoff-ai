@@ -6,7 +6,7 @@ import { join } from 'path'
 import { describe, expect, it } from 'vitest'
 import { decisionThread, readBoard } from '../board-state'
 import { openStore } from '../store'
-import { addReview, addToThread, postDecision, setVerdict, submitReview, touchSession } from '../../shared/board'
+import { addReview, addToThread, postDecision, submitReview, touchSession } from '../../shared/board'
 import { getApproval, requestApproval } from '../../shared/approvals'
 import { recordActivity } from '../../shared/activity'
 
@@ -38,8 +38,7 @@ describe('board state', () => {
     const patch = 'diff --git a/x.rb b/x.rb\n--- a/x.rb\n+++ b/x.rb\n@@ -1 +1 @@\n-a\n+b\n'
     const open = addReview(db, { ticket: 'KA-1', session: 's1', title: 'open one', patch, sensitive: [], checks: [], impact: null })
     const done = addReview(db, { ticket: 'KA-2', session: 's1', title: 'done one', patch, sensitive: [], checks: [], impact: null })
-    setVerdict(db, done.id, 'C1', 'accept')
-    submitReview(db, done.id)
+    submitReview(db, done.id, { version: 1 })
     const reviews = readBoard(db).reviews
     const change = (id: string): { diff: string | null; lines: number } => reviews.find((r) => r.id === id)!.changes[0]
     expect(change(open.id).diff).toContain('+b')

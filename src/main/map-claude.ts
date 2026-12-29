@@ -6,6 +6,7 @@ import type { At, FlowStep, ProductFlow, ProductModel, ProductNode, StateMachine
 import type { WalkStep } from '../shared/product-walk'
 import { blockEnd } from '../shared/rails-product'
 import { headlessArgs } from './headless'
+import { usageOf, type Usage } from '../shared/session-cost'
 import type { Store } from './store'
 
 // Claude on Map β (SIGNOFF-51): plain-words text for flows, and a map of repos no reader knows.
@@ -26,16 +27,15 @@ export type Runner = (args: string[]) => Promise<{ code: number; out: string }>
 export type CheckoutReader = { read: (file: string) => Promise<string | null>; stat: (file: string) => Promise<{ size: number; mtimeMs: number } | null> }
 
 // ---- one run ------------------------------------------------------------------------------------------------------
-export type Usage = { input: number; output: number; costUsd: number | null }
 // claude -p --output-format json: { result, usage: { input_tokens, cache_*_input_tokens, output_tokens }, total_cost_usd }.
+// The usage part is read by usageOf (shared/session-cost.ts), the one reader of Claude Code's usage record.
+export type { Usage }
 export function parseRun(out: string): { reply: string; usage: Usage | null } {
   let v: { result?: unknown; is_error?: boolean; usage?: Record<string, unknown>; total_cost_usd?: unknown }
   try { v = JSON.parse(out) } catch { throw new Error(`Claude's run did not return JSON: ${out.slice(0, 200)}`) }
   if (typeof v.result !== 'string') throw new Error(`Claude's run returned no reply: ${out.slice(0, 200)}`)
   if (v.is_error) throw new Error(`Claude's run failed: ${v.result.slice(0, 200)}`)
-  const n = (k: string): number => (typeof v.usage?.[k] === 'number' ? (v.usage[k] as number) : 0)
-  const usage = v.usage ? { input: n('input_tokens') + n('cache_creation_input_tokens') + n('cache_read_input_tokens'), output: n('output_tokens'), costUsd: typeof v.total_cost_usd === 'number' ? v.total_cost_usd : null } : null
-  return { reply: v.result, usage }
+  return { reply: v.result, usage: usageOf(v.usage, v.total_cost_usd) }
 }
 // The JSON between <map> and </map> in Claude's reply.
 export function replyJson(reply: string): unknown {

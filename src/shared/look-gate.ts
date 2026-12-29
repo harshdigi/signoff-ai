@@ -1,7 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { colourDistance, contrast, hex6 } from './colour'
-import { drawnOn, fillPairs, pairContrast, parseCss, resolveValue, surfacePairs, themeTokens, THEMES, tokenOf, type FillPair, type Theme, type Tokens } from './css-tokens'
+import { colourDistance, contrast, hex6, over } from './colour'
+import { blockPairs, drawnOn, fillPairs, pairContrast, parseCss, resolveValue, surfacePairs, themeTokens, THEMES, tokenOf, type FillPair, type Theme, type Tokens } from './css-tokens'
 import { appliedLook, parseLook, type AppliedLook, type Look } from './look'
 
 // The house keeps the keys (SIGNOFF-61): a look may recolour the app, never into confusion.
@@ -25,7 +25,8 @@ export function houseOf(files: { file: string; css: string }[]): House {
   const seen = new Set<string>()
   // Text on its own fill, then text that takes its fill from the surface under it (css-tokens.ts SURFACE_TEXT): the
   // stamp, the sign line, the tally, the History button, empty states and the rest of the "Sign Here" parts.
-  const fills = [...fillPairs(rules), ...surfacePairs(rules).pairs].filter((p) => {
+  // Then the text of visual blocks, on the sheet they are drawn on (css-tokens.ts blockPairs).
+  const fills = [...fillPairs(rules), ...surfacePairs(rules).pairs, ...blockPairs(rules)].filter((p) => {
     const key = `${p.fill}|${p.text}`
     return seen.has(key) ? false : !!seen.add(key)
   })
@@ -59,7 +60,9 @@ export const HOUSE_CHECKS: readonly Check[] = [
   t('"Parked" text on a card', 'parked', 'sheet'), t('"Parked" text on its tint', 'parked', 'parked-tint'),
   // Shapes that must be seen without text.
   ui('The focus ring on a card', 'focus', 'sheet'), ui('The focus ring on the page', 'focus', 'page'), ui('The focus ring on the sidebar', 'focus', 'desk'),
-  ui('Control borders on a card', 'line-strong', 'sheet'), ui('Control borders on the sidebar', 'line-strong', 'desk')
+  ui('Control borders on a card', 'line-strong', 'sheet'), ui('Control borders on the sidebar', 'line-strong', 'desk'),
+  // A chart's bars, lines and slices in a visual block: each series colour must show on the block's sheet.
+  ...[1, 2, 3, 4, 5, 6].map((n) => ui(`Chart colour ${n} on a card`, `chart-${n}`, 'sheet'))
 ]
 
 // Text drawn over a see-through colour: the highlighter swipe (--mark) under a display title and a search hit.
@@ -67,6 +70,12 @@ export const HOUSE_CHECKS: readonly Check[] = [
 export const HOUSE_OVERLAYS: readonly { what: string; text: string; over: string; on: readonly [where: string, token: string][] }[] = [
   { what: 'Text under the highlighter swipe', text: '--ink', over: '--mark', on: [['on a card', '--sheet'], ['on the page', '--page'], ['on the sidebar', '--desk']] }
 ]
+
+// A status chip of a visual block (visuals.css .vb-st): the word in the status colour, on that colour's own tint over
+// a card. The stylesheet writes the tint as color-mix, which the rule-by-rule check cannot read, so it is measured here.
+export const STATUS_TINT = 9 // per cent of the status colour in the tint
+export const HOUSE_TINTED: readonly { what: string; text: string; on: string }[] =
+  ['live', 'branch', 'new', 'changed', 'removed', 'missing', 'planned', 'problem'].map((s) => ({ what: `The "${s}" status chip of a visual`, text: `--st-${s}`, on: '--sheet' }))
 
 // Colours that must not be mistaken for each other. Each pair is also told apart by shape and words.
 export const HOUSE_DISTINCT: readonly { what: string; a: string; b: string }[] = [
@@ -100,6 +109,10 @@ export function measureLook(house: House, applied: AppliedLook): Measure[] {
       const fill = under ? drawnOn(tokens, `var(${o.over})`, under) : null
       return { what: `${o.what} ${where}`, theme, got: text && fill ? contrast(text, fill) : null, min: TEXT_MIN, used: null }
     }))
+    const tinted = HOUSE_TINTED.map((c): Measure => {
+      const [text, under] = [hex6(resolveValue(tokens, `var(${c.text})`)), hex6(resolveValue(tokens, `var(${c.on})`))]
+      return { what: c.what, theme, got: text && under ? contrast(text, over(text, STATUS_TINT / 100, under)) : null, min: TEXT_MIN, used: null }
+    })
     const fromCss = house.fills.flatMap((p): Measure[] => {
       const [text, on] = [tokenOf(tokens, p.text), tokenOf(tokens, p.fill)]
       const got = pairContrast(tokens, p.fill, p.text)
@@ -109,7 +122,7 @@ export function measureLook(house: House, applied: AppliedLook): Measure[] {
       done.add(`${text}|${on}`)
       return [{ what: `"${bare(text)}" text on "${bare(on)}"`, theme, got, min: TEXT_MIN, used: p.selector }]
     })
-    return [...named, ...overlays, ...fromCss]
+    return [...named, ...overlays, ...tinted, ...fromCss]
   })
 }
 

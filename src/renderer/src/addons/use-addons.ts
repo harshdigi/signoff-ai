@@ -34,9 +34,8 @@ export function useAddons(board: BoardLike | null, notify: (text: string) => voi
     void window.api.addons.list().then((s) => {
       setState(s)
       setLanguageServerOffers(s)
-      // A code add-on you have not been asked about at this version: main asks once, in a macOS dialog. Its answer
-      // comes back as an addons:changed, which lists again.
-      for (const a of s.addons) if (a.ask) void window.api.addons.review(a.id, true).catch((e: unknown) => console.error(`add-on ${a.id}: could not ask`, e))
+      // An add-on that waits for your OK stays unloaded. Nothing here asks: the dialog opens only from the Review
+      // button in Extensions & health (SIGNOFF-63; waiting.ts has the notice's words).
       return addonRuntime.sync(s)
     }, (e: unknown) => console.error('add-ons: could not list', e))
     void window.api.core.state().then(setCore, (e: unknown) => console.error('add-ons: could not read your copy of the app', e))

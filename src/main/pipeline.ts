@@ -18,10 +18,12 @@ export interface ChatPort {
 
 const git = async (cwd: string, args: string[]): Promise<string> => (await runGit(cwd, args)).trim()
 
-export function planPrompt(key: string, description: string, hasSkill: boolean): string {
+// brief: the ticket's text when someone else wrote it (an issue, intake.ts), with its own first step. It stands in
+// place of "as the user pasted it", which would not be true of it.
+export function planPrompt(key: string, description: string, hasSkill: boolean, brief?: string): string {
   return [
     `Plan ticket ${key}.`,
-    description.trim() ? `The ticket, as the user pasted it:\n${description.trim()}` : `1. Read the ticket: use the Jira tool if one is connected; otherwise ask me to paste it.`,
+    brief ?? (description.trim() ? `The ticket, as the user pasted it:\n${description.trim()}` : `1. Read the ticket: use the Jira tool if one is connected; otherwise ask me to paste it.`),
     '2. Read the code it touches, and any flow docs for that area.',
     '3. Post every open question as a decision. The decision levels apply: do not ask what the code already settles.',
     `4. When the decisions you need are settled, split the work into small subtasks, each one PR, in order:\n   signoff subtask add --ticket ${key} --title "..." --decision D1 --decision D2   (the decisions it implements)`,
@@ -48,11 +50,11 @@ export function implementPrompt(t: tk.Ticket, s: tk.Subtask, base: string, decis
 export class Pipeline {
   constructor(private db: Store, private chat: ChatPort, private settings: () => Settings) {}
 
-  start(folder: string, key: string, o: { title?: string; description?: string; hasStartSkill?: boolean }): { ticket: tk.Ticket; session: string } {
+  start(folder: string, key: string, o: { title?: string; description?: string; hasStartSkill?: boolean; brief?: string }): { ticket: tk.Ticket; session: string } {
     const ticket = tk.createTicket(this.db, { key, title: o.title, folder, strategy: this.settings().branching })
     const session = this.chat.create(folder, { ticket: ticket.key, title: `${ticket.key} · plan` })
     tk.setPlanSession(this.db, ticket.key, session)
-    this.chat.send(session, planPrompt(ticket.key, o.description ?? '', !!o.hasStartSkill))
+    this.chat.send(session, planPrompt(ticket.key, o.description ?? '', !!o.hasStartSkill, o.brief))
     return { ticket, session }
   }
 

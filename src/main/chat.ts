@@ -49,7 +49,7 @@ const MAX_IMAGE_BYTES = 5 * 1024 * 1024
 export type ChatStatus = { session: string; running: boolean; busy: boolean; sending: boolean; terminal: string | null; menu: TerminalMenu | null }
 export type Handoff = { from: string; to: string; reason: 'auto' | 'manual' }
 // approvals, cli: for Antigravity sessions (agy.ts): their permission prompts, and the start-up brief from the CLI hook.
-type Deps = { settings: () => Settings; files: (cwd: string) => string[] | Promise<string[]>; attachments: string; host: SessionHost; copies: TranscriptCopies; approvals: ApprovalDesk; cli: RunCli }
+type Deps = { mayStart: () => void; settings: () => Settings; files: (cwd: string) => string[] | Promise<string[]>; attachments: string; host: SessionHost; copies: TranscriptCopies; approvals: ApprovalDesk; cli: RunCli }
 
 // Claude Code asks once per folder whether to trust it, and its default answer is "No, exit": typing a message there
 // would answer it and end the session. E.g. "Quick safety check: Is this a project you created or one you trust?".
@@ -184,9 +184,16 @@ export class ChatManager {
     return () => this.handoffListeners.delete(l)
   }
 
+  // Throws while the app may not start sessions or send messages (access-desk.ts). Asked here and in create and send,
+  // which everything passes; callers that make a worktree first ask before they do.
+  needAccess(): void {
+    try { this.deps.mayStart() } catch (e) { throw new b.BoardError((e as Error).message) }
+  }
+
   // A new chat is a board session too, so its decisions and reviews land in the same place.
   // engine: the agent it runs on (SIGNOFF-49); not given: a sub-session takes its parent's, else Settings' default.
   create(cwd: string, o: { ticket?: string | null; branch?: string | null; title?: string; parent?: string; mode?: string | null; model?: string | null; workflow?: string | null; role?: string | null; engine?: 'claude' | 'antigravity' } = {}): string {
+    this.needAccess()
     const id = randomUUID()
     b.touchSession(this.db, id, { cwd, via: 'chat', state: 'starting', title: o.title ?? 'New chat', ticket: o.ticket ?? undefined, branch: o.branch ?? undefined })
     this.db.prepare('UPDATE sessions SET mode = ?, model = ?, parent_id = ?, workflow = ?, role = ? WHERE id = ?').run(o.mode ?? this.deps.settings().defaultMode, o.model ?? null, o.parent ?? null, o.workflow ?? null, o.role ?? null, id)
@@ -301,6 +308,7 @@ export class ChatManager {
 
   // Files go by their path on disk (Claude reads them as they are); pasted images are saved as a copy first.
   send(session: string, text: string, images: ChatImage[] = [], files: string[] = []): void {
+    this.needAccess()
     if (!text.trim() && !images.length && !files.length) throw new b.BoardError('message is empty')
     const gone = files.find((f) => !existsSync(f))
     if (gone) throw new b.BoardError(`${gone} no longer exists`)

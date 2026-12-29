@@ -7,15 +7,16 @@ import { join } from 'path'
 import { randomBytes } from 'crypto'
 import type { Readable } from 'stream'
 import { PERMISSION_WAIT_MS } from '../shared/approvals'
-import { ALIVE_MS, CLIENT_ENV, exitFrame, frame, FRAME, type PermissionAsk, type Request } from '../shared/cli-wire'
+import { ALIVE_MS, CLIENT_ENV, exitFrame, frame, FRAME, type DeliveryReply, type GateReply, type PermissionAsk, type Request } from '../shared/cli-wire'
 import { PROOF_KINDS, type ProofKind, type Who } from '../shared/proof'
 
 // The app's end of the signoff command (shared/cli-wire.ts; SIGNOFF-61, finding H7).
 // - Listens on a unix socket in the data folder (the folder is 700, the socket 600: your macOS user only).
 // - A command runs as a child of the app (out/cli/decide.cjs), with the folder the client ran in. Its environment is
 //   the app's, plus the few variables a client may set (CLIENT_ENV).
-// - Done here, without a child: status hooks (they fire on every tool call), and what needs the signing key, which
-//   stays in this process: the permission hook, proof of who answered, and which add-on approvals are yours.
+// - Done here, without a child: status hooks (they fire on every tool call), the status line (after every reply),
+//   and what needs the signing key, which stays in this process: the permission hook, proof of who answered, and
+//   which add-on approvals are yours.
 // - Any program of yours can connect. It can run signoff commands; it cannot run its own code as the app.
 
 const MAX_HEADER = 4 * 1024 * 1024 // one request line: a long --text or --draft still fits
@@ -31,6 +32,9 @@ export type CliServerDeps = {
   env(client: Record<string, string>, clientPid: number): Record<string, string>
   // hook activity <Event>: recorded in this process.
   activity(event: string, stdin: string, atMs: number): void
+  // hook statusline: records Claude Code's numbers and gives the app's own line for the terminal (statusline.ts).
+  // startedAs: the session the app started that terminal as, or null. Never throws.
+  statusline(startedAs: string | null, stdin: string, atMs: number): Promise<string>
   // A permission prompt: the decision for Claude Code, or null (answer in the terminal, or nobody answered).
   permission(ask: PermissionAsk, until: number | null, alive: () => boolean): Promise<Record<string, unknown> | null>
   who(kind: ProofKind, ref: string): Who | null
@@ -38,6 +42,12 @@ export type CliServerDeps = {
   confirmAnswer(id: string, text: string): Promise<boolean>
   // signoff addon list: each add-on's line, with approvals counted only when the app signed them (addon-host.ts lines).
   addons(): string[]
+  // signoff deliver: the result report for a plan (delivery-facts.ts), or why there is none.
+  delivery(plan: string, session: string, built: string): Promise<DeliveryReply>
+  // signoff done and signoff pass: a piece's gate (gate-runner.ts). run: run its commands now.
+  gate(session: string, run: boolean): Promise<GateReply>
+  // signoff job: the ids of a piece's gate runs that carry the app's seal.
+  gateSeals(session: string): number[]
   // Where a hook's stdin is kept for the child to read (it cannot be piped to a utility process).
   stdinDir: string
   log(line: string): void
@@ -204,6 +214,22 @@ export class CliServer {
       json({ lines: this.deps.addons() })
       return done(0)
     }
+    if (r.op === 'delivery') {
+      if (typeof r.plan !== 'string' || typeof r.session !== 'string' || typeof r.built !== 'string') throw new Error('bad request')
+      json(await this.deps.delivery(r.plan, r.session, r.built))
+      return done(0)
+    }
+    if (r.op === 'gate') {
+      if (typeof r.session !== 'string' || typeof r.run !== 'boolean') throw new Error('bad request')
+      // The beat keeps the asking command alive while the commands run; if it goes away, the run still finishes.
+      json(await this.deps.gate(r.session, r.run))
+      return done(0)
+    }
+    if (r.op === 'gate-seals') {
+      if (typeof r.session !== 'string') throw new Error('bad request')
+      json({ sealed: this.deps.gateSeals(r.session) })
+      return done(0)
+    }
     if (r.op !== 'run' || !Array.isArray(r.argv) || r.argv.some((a) => typeof a !== 'string')) throw new Error('bad request')
     const [cmd, sub] = r.argv
     if (cmd === 'hook' && sub === 'activity') {
@@ -214,6 +240,15 @@ export class CliServer {
       } catch (e) {
         this.deps.log(`signoff hook activity: ${(e as Error).message}`)
       }
+      return done(0)
+    }
+    if (cmd === 'hook' && sub === 'statusline') {
+      // Answered here, without a child: Claude Code runs it after every reply and the client waits only briefly.
+      // The client prints this line, or your own status line when you have one (it runs yours; the app never does).
+      const at = Date.now()
+      const startedAs = typeof r.env?.DECISION_IDE_SESSION === 'string' && r.env.DECISION_IDE_SESSION ? r.env.DECISION_IDE_SESSION : null
+      const line = await this.deps.statusline(startedAs, await stdin(), at)
+      if (alive()) socket.write(frame(FRAME.out, line + '\n'))
       return done(0)
     }
     if (cmd === 'hook' && sub === 'permission') {

@@ -1,5 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { press } from './ide/press'
+import { menuMove } from './ide/menu-keys'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Group, Panel, Separator } from 'react-resizable-panels'
 import { useBoard } from './board/useBoard'
@@ -12,8 +14,11 @@ import Palette, { type Command } from './ide/Palette'
 import Settings, { type SettingsStart } from './ide/Settings'
 import TestsView from './ide/Tests'
 import { StartTicket } from './ide/Ticket'
+import { CostChip } from './ide/Cost'
 import SearchView from './ide/Search'
 import SetupScreen, { useSetup } from './ide/Setup'
+import { AccessScreens } from './ide/Access'
+import { useAccess } from './ide/use-access'
 import IntegrationsView from './ide/Integrations'
 import ShortcutsHelp from './ide/Shortcuts'
 import { DecisionsSideView, SessionsView, SkillsView, type View } from './ide/Sidebar'
@@ -34,10 +39,15 @@ import { addonViewKey, MORE_LABEL, moreEntries, RAIL, SETTINGS_LABEL, type Addon
 import { Menu } from './ide/Menu'
 import { useDeveloperMode } from './ide/use-developer-mode'
 import { useAddons } from './addons/use-addons'
+import { waitingLine } from './addons/waiting'
+import { addonRegistry } from './addons/window-addons'
+import { applyFileIcons, type FileIconsChoice } from './ide/builtin-icons'
+import { setFileTypes } from './ide/languages'
+import type { FileTypes } from '../../shared/file-types'
 import { addonEvents } from './addons/window-addons'
 import { AddonSideView } from './addons/AddonParts'
 import { ReviewCard } from './board/Cards'
-import { onYou } from './board/types'
+import { onYou, reviewOnYou } from './board/types'
 import { SignOffContext } from './board/sign-off-context'
 import { reviewStamp } from './board/sign-off'
 import { useLingering } from './board/use-lingering'
@@ -127,7 +137,7 @@ export default function App(): React.JSX.Element {
   // Simple or Pro (Settings and View → Show advanced tools: off = simple). null until read: the window waits rather than guess.
   const [layout, setLayout] = useState<Layout | null>(null)
   const loadPrefs = useCallback(() => {
-    window.api.settings.get().then((s: { pins: Pin[]; onOpen: string | null; layout: Layout; customizeSession: string | null; confirmBeforeSignOff?: boolean }) => { setPrefs({ pins: s.pins, onOpen: s.onOpen, customizeSession: s.customizeSession, confirmBeforeSignOff: s.confirmBeforeSignOff === true }); setLayout(s.layout) })
+    window.api.settings.get().then((s: { pins: Pin[]; onOpen: string | null; layout: Layout; customizeSession: string | null; confirmBeforeSignOff?: boolean; fileIcons: FileIconsChoice; fileTypes: FileTypes }) => { applyFileIcons(addonRegistry, s.fileIcons); setFileTypes(s.fileTypes); setPrefs({ pins: s.pins, onOpen: s.onOpen, customizeSession: s.customizeSession, confirmBeforeSignOff: s.confirmBeforeSignOff === true }); setLayout(s.layout) })
   }, [])
   useEffect(loadPrefs, [loadPrefs])
   useEffect(() => window.api.settings.onLayout(setLayout), [])
@@ -144,6 +154,7 @@ export default function App(): React.JSX.Element {
   }, [loadWorkflows])
   // Setup opens by itself on start when Claude Code, sign-in or git is missing; dismissing hides it for this run.
   const setup = useSetup()
+  const access = useAccess()
   const [setupOpen, setSetupOpen] = useState<boolean | null>(null)
   useEffect(() => {
     if (setup.state && setupOpen === null) setSetupOpen(!(setup.state.claude.ok && setup.state.auth.ok && setup.state.git.ok && setup.state.tmux.ok))
@@ -200,6 +211,9 @@ export default function App(): React.JSX.Element {
   const fail = (e: unknown): void => setNotice(errText(e))
   // Your add-ons (addons/): their commands, side views and keys; their notices use the notice line.
   const addons = useAddons(board, setNotice)
+  // Add-ons that wait for your OK: one quiet line, never a dialog (addons/waiting.ts). Closed for this run by its ×.
+  const addonsWaiting = waitingLine(addons.state)
+  const [addonsWaitingClosed, setAddonsWaitingClosed] = useState(false)
   const addonView = view.startsWith('addon:') ? addons.sideViews.find((s) => addonViewKey({ addon: s.addon, id: s.view.id }) === view) ?? null : null
   const openSearch = (): void => { setView('search'); setSidebar(true); setSearchFocus((n) => n + 1) }
   const openTab = useCallback((t: EditorTab) => {
@@ -407,24 +421,41 @@ export default function App(): React.JSX.Element {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [catalog, prefs])
 
-  // Keyboard: ⇧⌘P commands, ⌘K search (in both layouts), ⌘J terminal panel, ⌘B sidebar.
+  // ⇧⌘J: the Needs you page, on the next card waiting there (after the one that has the keyboard; the last wraps to the
+  // first). ⌘Enter then signs a question or an approval, as its button does.
+  const nextNeedsYou = (): void => {
+    openTab({ kind: 'decisions' })
+    // Once the page has rendered.
+    setTimeout(() => {
+      const cards = [...document.querySelectorAll<HTMLElement>('[data-tour="decisions"] [data-needs-you]')]
+      const to = menuMove('ArrowDown', cards.findIndex((c) => c.contains(document.activeElement)), cards.length)
+      if (to === null) return
+      cards[to].focus({ preventScroll: true })
+      cards[to].scrollIntoView({ block: 'start', behavior: 'smooth' })
+    }, 150)
+  }
+
+  // Keyboard: ⌘N new session, ⇧⌘J next card waiting on you, ⇧⌘P commands, ⌘K search (in both layouts), ⌘J terminal panel, ⌘B sidebar.
   useEffect(() => {
     const on = (e: KeyboardEvent): void => {
       if (!(e.metaKey || e.ctrlKey)) return
       const k = e.key.toLowerCase()
       if (k === 'p' && e.shiftKey) { e.preventDefault(); setPalette(true) }
       if (k === 'k') { e.preventDefault(); openSearch() }
+      // ⌘ only: Ctrl+N belongs to a shell in a terminal.
+      if (k === 'n' && e.metaKey && !e.shiftKey) { e.preventDefault(); openSession(null) }
+      if (k === 'j' && e.metaKey && e.shiftKey) { e.preventDefault(); return nextNeedsYou() }
       if (k === 'j') { e.preventDefault(); setPanel((p) => !p) }
       if (k === 'b') { e.preventDefault(); setSidebar((s) => !s) }
     }
     window.addEventListener('keydown', on)
     return () => window.removeEventListener('keydown', on)
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps -- openSearch only calls setters
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps -- openSearch, openSession and nextNeedsYou only call setters
 
   const showView = (v: View | AddonView): void => { setView(v); setSidebar(true) }
   const commands = useMemo<Command[]>(() => [
     { id: 'open', label: 'Open Folder…', run: pickFolder },
-    { id: 'chat', label: 'New Session', run: () => openSession(null) },
+    { id: 'chat', label: 'New Session', detail: '⌘N', run: () => openSession(null) },
     { id: 'search', label: 'Search code, files, questions and chats', detail: '⌘K', run: () => openSearch() },
     { id: 'resume', label: 'Resume an earlier Claude conversation…', run: () => setResuming(true) },
     { id: 'shell', label: 'New Terminal', run: newShell },
@@ -432,6 +463,7 @@ export default function App(): React.JSX.Element {
     { id: 'panel', label: 'Toggle Terminal Panel', detail: '⌘J', run: () => setPanel((p) => !p) },
     { id: 'side', label: 'Toggle Sidebar', detail: '⌘B', run: () => setSidebar((s) => !s) },
     { id: 'decisions', label: `Show ${PLAIN.needsYou}`, detail: 'everything waiting on you, plus history', run: () => openTab({ kind: 'decisions' }) },
+    { id: 'next', label: 'Next waiting on you', detail: '⇧⌘J', run: nextNeedsYou },
     { id: 'review', label: 'Review uncommitted changes', run: review },
     { id: 'ticket', label: 'Start Ticket…', detail: 'plan, subtasks, a branch per subtask', run: () => setStartingTicket(true) },
     { id: 'run', label: 'Show Run', detail: 'servers, consoles, tests', run: () => showView('run') },
@@ -475,7 +507,7 @@ export default function App(): React.JSX.Element {
   const reviewsJustLeft = useLingering(openSessionReviews.map((r) => r.id))
 
   if (!board || !ws || !layout) return <p className="empty pad">{error ? `Could not read the board: ${error}` : 'Loading…'}</p>
-  const waiting = board.decisions.filter(onYou).length + board.reviews.filter((r) => r.status === 'open').length + board.approvals.length
+  const waiting = board.decisions.filter(onYou).length + board.reviews.filter(reviewOnYou).length + board.approvals.length
   // More (Show advanced tools): the views off the rail; lit while one of them is in the sidebar.
   const more = moreEntries(layout, developer, addons.sideViews.map((x) => ({ addon: x.addon, id: x.view.id, title: x.view.title })))
   const inMore = !RAIL.some((e) => e.view === view)
@@ -494,11 +526,11 @@ export default function App(): React.JSX.Element {
 
   // The editor with the session page.
   const editorPane = (
-    <Editor tabs={tabs} page={page} active={active} setActive={setActive} close={closeTab} board={board} refresh={refresh} changes={changes} scoped={scoped} reloadScoped={reloadScoped} openTab={openTab} replaceTab={replaceTab} dark={dark} mode={diffMode} breakAt={breakAt} commentSession={reviewView.session ?? chatId}
+    <Editor folder={folder} tabs={tabs} page={page} active={active} setActive={setActive} close={closeTab} board={board} refresh={refresh} changes={changes} scoped={scoped} reloadScoped={reloadScoped} openTab={openTab} replaceTab={replaceTab} dark={dark} mode={diffMode} breakAt={breakAt} commentSession={reviewView.session ?? chatId}
       openChat={(id) => openSession(id)} ask={(t) => chat.current?.send(t)}
       sessionTitle={current?.title || (chatId ? chatId.slice(0, 8) : 'New session')}
       sessionPage={
-        <SessionPage layout={layout} ask={(t) => chat.current?.send(t)} session={current ?? null} workflow={workflows.find((w) => w.id === current?.workflow) ?? null} board={board} refresh={refresh} tab={sessionTab} setTab={setSessionTab} open={(id) => openSession(id)}
+        <SessionPage layout={layout} folder={folder} ask={(t) => chat.current?.send(t)} session={current ?? null} workflow={workflows.find((w) => w.id === current?.workflow) ?? null} board={board} refresh={refresh} tab={sessionTab} setTab={setSessionTab} open={(id) => openSession(id)}
           startTerminal={startSessionTerminal} showTerminal={(id, title) => addTerm({ id }, title)}
           terms={sessionTerms.map(nameTerm)} term={sessionTerm} setTerm={setSessionTerm} newShell={newSessionShell} closeTerm={closeTerm}
           chat={
@@ -539,6 +571,7 @@ export default function App(): React.JSX.Element {
       <Toolbar fullScreen={fullScreen} sessionName={sidebar ? null : current?.title || null} ws={ws} branch={mainSet?.branch ?? null} tasks={tasks.tasks} catalog={catalog} trusted={trusted} pickFolder={pickFolder} openFolder={openFolder}
         runTask={runTask} runSkill={runSkill} review={review} palette={() => setPalette(true)} search={() => openSearch()} startTicket={() => setStartingTicket(true)}
         pinned={pinned} runPinned={runPinned} browseSkills={() => showView('skills')} />
+      <AccessScreens view={access} />
       {folder && !trusted && (
         <div className="trust">
           <b>Do you trust the files in {base(folder)}?</b> Claude and tasks run code from this folder, including its Claude Code hooks and connected tools.
@@ -546,8 +579,16 @@ export default function App(): React.JSX.Element {
           <span className="meta">Until then nothing from this folder runs: no chat, no tasks and no git, so changes, files and search stay empty. You can take it back in Settings → Safety.</span>
         </div>
       )}
-      {developer && addons.state?.safeMode && <div className="notice" onClick={() => setSettings({ page: 'extensions' })}>Safe mode: no add-ons are loaded this run. <span className="meta">(click for Extensions &amp; health)</span></div>}
-      {notice && <div className="notice" onClick={() => setNotice(null)}>{notice} <span className="meta">(click to dismiss)</span></div>}
+      {developer && addons.state?.safeMode && <div className="notice" {...press(() => setSettings({ page: 'extensions' }))}>Safe mode: no add-ons are loaded this run. <span className="meta">(click for Extensions &amp; health)</span></div>}
+      {developer && addonsWaiting && !addonsWaitingClosed && (
+        <div className="notice quiet" role="status">
+          <span>{addonsWaiting}</span><span className="meta">·</span>
+          <button className="link" onClick={() => setSettings({ page: 'extensions' })}>Review</button>
+          <span className="grow" />
+          <button className="link" title="Hide until the app is opened again" aria-label="Hide this notice" onClick={() => setAddonsWaitingClosed(true)}>×</button>
+        </div>
+      )}
+      {notice && <div className="notice" {...press(() => setNotice(null))}>{notice} <span className="meta">(click to dismiss)</span></div>}
       {docsOffer && (
         <div className="notice docs-offer">
           <b>No flow docs for this folder yet.</b> Claude can write them from your code: it explores the repos, lists the business flows, and you pick which to document before anything is written. Every session then reads them before changing code.
@@ -590,7 +631,7 @@ export default function App(): React.JSX.Element {
                   {/* The other views draw their own title row, with their icon buttons (ide/SideHead). */}
                   {(view === 'search' || view === 'run') && <div className="side-title">{view === 'search' ? 'SEARCH' : 'RUN'}</div>}
                   {/* The one way to start a session from here, in both layouts (the list's header keeps only History). */}
-                  {folder && view === 'sessions' && <button className="primary wide new-session-btn" data-tour="new-session" onClick={() => openSession(null)}><Icon name="plus" />New session</button>}
+                  {folder && view === 'sessions' && <button className="primary wide new-session-btn" data-tour="new-session" title="New session (⌘N)" onClick={() => openSession(null)}><Icon name="plus" />New session</button>}
                   {!folder && view === 'sessions' ? (
                     <div className="side-body"><button className="primary wide" onClick={pickFolder}>Open Folder…</button></div>
                   ) : view === 'decisions' ? <DecisionsSideView board={board} openSession={(id) => openSession(id, 'decisions')} openAll={() => openTab({ kind: 'decisions' })} />
@@ -602,7 +643,7 @@ export default function App(): React.JSX.Element {
                     : view === 'mcps' ? <IntegrationsView trusted={trusted} showTerminal={(id, title) => addTerm({ id }, title)} />
                     : addonView ? <AddonSideView addon={addonView.addon} view={addonView.view} />
                     : view.startsWith('addon:') ? <div className="side-body"><p className="empty">This add-on view is gone (its add-on was switched off or changed).</p></div>
-                    : view === 'workflows' ? <WorkflowsView workflows={workflows} reload={loadWorkflows} trusted={trusted} start={startWorkflow} routines={pinned} run={runPinned} />
+                    : view === 'workflows' ? <WorkflowsView workflows={workflows} reload={loadWorkflows} trusted={trusted} start={startWorkflow} openSession={(id) => openSession(id)} routines={pinned} run={runPinned} />
                     : <SkillsView catalog={catalog} run={runSkill} pins={prefs.pins} togglePin={togglePin} created={reloadCatalog} />}
                 </div>
               </Panel>
@@ -648,6 +689,7 @@ export default function App(): React.JSX.Element {
         {mainSet?.branch && <span className="status-item"><Icon name="branch" />{mainSet.branch}</span>}
         {changes?.git && <span>{changedCount} changed{changes.groups.length > 1 ? ` in ${changes.groups.length} worktrees` : ''}</span>}
         <span className="grow" />
+        <CostChip session={chatId} />
         {chatStatus?.via === 'chat' && <span>{chatStatus.mode === 'acceptEdits' ? 'Accept edits' : chatStatus.mode === 'plan' ? 'Plan' : chatStatus.mode === 'auto' ? 'Auto' : 'Manual'} · {chatStatus.model || 'default model'}</span>}
         {!panel && <button className="status-link" onClick={() => setPanel(true)}><Icon name="terminal" />Terminal ⌘J</button>}
       </footer>
@@ -662,7 +704,7 @@ export default function App(): React.JSX.Element {
       <TourOverlay tour={tour} />
       <NoticeStack open={openNotice} />
       <StampInk />
-      {startingTicket && <StartTicket close={() => setStartingTicket(false)} started={(key, session) => { openTab({ kind: 'ticket', id: key }); setChatId(session) }} />}
+      {startingTicket && <StartTicket close={() => setStartingTicket(false)} started={(key, session) => { openTab({ kind: 'ticket', id: key }); setChatId(session) }} openTicket={(key) => openTab({ kind: 'ticket', id: key })} />}
     </div>
     </SignOffContext.Provider>
     </PlainWordsContext.Provider>
@@ -676,7 +718,7 @@ function Welcome({ recent, pick, open, sample }: { recent: string[]; pick: () =>
       <h1 className="display"><Display text="Signoff AI" mark="Signoff" /></h1>
       <p>Claude Code, with every decision, review and approval in one place.</p>
       <span className="bar"><button className="primary" onClick={pick}>Open Folder…</button><button onClick={sample} title="A tiny git repo in the app's data folder, made for trying things out">Use sample project instead</button></span>
-      {recent.length > 0 && <><h3>Recent</h3>{recent.map((p) => <div key={p} className="link" onClick={() => open(p)}>{base(p)} <span className="meta">{p}</span></div>)}</>}
+      {recent.length > 0 && <><h3>Recent</h3>{recent.map((p) => <div key={p} className="link" {...press(() => open(p))}>{base(p)} <span className="meta">{p}</span></div>)}</>}
     </div>
   )
 }

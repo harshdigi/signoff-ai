@@ -129,10 +129,9 @@ describe('add-on runtime', () => {
     await r.sync()
     expect([r.runtime.ids(), addonLog()]).toEqual([[], []])
     const a = (await r.host.list()).addons[0]
-    expect([a.status, a.reason, a.ask]).toEqual(['needs-approval', 'needs approval: not allowed yet', true])
-    // "Not now": still waiting, and the app does not ask about this version by itself again.
-    expect(await r.host.review('plain', async () => ({ ok: false, trust: false }), true)).toEqual({ asked: true, approved: false })
-    expect(await r.host.review('plain', yes(), true)).toEqual({ asked: false, approved: false })
+    expect([a.status, a.reason]).toEqual(['needs-approval', 'needs approval: not allowed yet'])
+    // "Not now": still waiting. Nothing asks again by itself; the next click on Review does.
+    expect(await r.host.review('plain', async () => ({ ok: false, trust: false }))).toEqual({ approved: false })
     await r.sync()
     expect(r.runtime.ids()).toEqual([])
     await r.allow('plain')
@@ -331,8 +330,8 @@ describe('add-on runtime', () => {
     writeAddon(r.dir, 'coded', LOGGING('v1'))
     r.developer.on = false
     const listed = await r.host.list()
-    expect(listed.addons.map((a) => [a.id, a.status, a.dataOnly, a.ask, a.frameUrl, a.entryUrl])).toEqual([['night', 'ready', true, false, null, null]])
-    expect(listed.off).toBe('Developer tools are off. Turn them on in Settings to use add-ons, language servers and your own builds.')
+    expect(listed.addons.map((a) => [a.id, a.status, a.dataOnly, a.frameUrl, a.entryUrl])).toEqual([['night', 'ready', true, null, null]])
+    expect(listed.off).toBe('Developer tools are off. Turn them on in Settings to use add-ons and your own builds.')
     await r.sync()
     expect([r.runtime.ids(), [...r.frames.keys()], r.themes, r.languages, editorTheme(r.registry, true), addonLog()]).toEqual([['night'], [], ['Night'], ['toml'], 'Night', []])
     await expect(r.host.review('night', yes())).rejects.toThrow('Developer tools are off')

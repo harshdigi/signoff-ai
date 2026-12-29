@@ -1,7 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { describe, expect, it } from 'vitest'
-import { isAppWorktree, worktreeLabel, worktreePlace } from '../worktree-place'
+import { isAppWorktree, mainRootOf, worktreeLabel, worktreePlace } from '../worktree-place'
 
 describe('where the app puts worktrees', () => {
   it('next to the main checkout, in worktrees/<repo>/<branch slug>', () => {
@@ -20,6 +20,14 @@ describe('where the app puts worktrees', () => {
     expect(isAppWorktree('/Users/me/Code/worktrees/decision-ide')).toBe(false)
     expect(isAppWorktree('/Users/me/Code/worktrees/decision-ide/SIGNOFF-58/src')).toBe(false)
     expect(isAppWorktree('/Users/me/my-worktrees/a/b')).toBe(false)
+  })
+
+  it('reads the main checkout back from either place; any other folder has none', () => {
+    expect(mainRootOf(worktreePlace('/Users/me/Code/shop_service', 'ABC-12/cards-api'))).toBe('/Users/me/Code/shop_service')
+    expect(mainRootOf('/Users/me/Code/worktrees/shop_service/ABC-12-cards-api/')).toBe('/Users/me/Code/shop_service')
+    expect(mainRootOf('/r/api/.claude/worktrees/KA-1')).toBe('/r/api')
+    expect(mainRootOf('/Users/me/Code/shop_service')).toBeNull()
+    expect(mainRootOf('/Users/me/Code/worktrees/shop_service')).toBeNull()
   })
 
   it('labels a worktree "<repo> ⎇ worktree"', () => {

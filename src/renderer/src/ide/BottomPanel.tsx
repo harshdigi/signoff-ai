@@ -1,5 +1,6 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { press } from './press'
 import TerminalView from '../components/TerminalView'
 import type { Term } from './types'
 
@@ -18,8 +19,8 @@ export default function BottomPanel({ terms, active, setActive, close, newShell,
       <div className="bottom-tabs">
         {title && <span className="bottom-title">{title}</span>}
         {terms.map((t) => (
-          <div key={t.id} className={'btab' + (t.id === current?.id ? ' on' : '')} onClick={() => setActive(t.id)}>
-            {t.title}{t.exited ? ' (exited)' : ''}<span className="x" onClick={(e) => { e.stopPropagation(); close(t.id) }}>×</span>
+          <div key={t.id} className={'btab' + (t.id === current?.id ? ' on' : '')} {...press(() => setActive(t.id))}>
+            {t.title}{t.exited ? ' (exited)' : ''}<span className="x" aria-label="Close" {...press((e) => { e.stopPropagation(); close(t.id) })}>×</span>
           </div>
         ))}
         {newShell && <button onClick={newShell} title="New shell">＋ Shell</button>}

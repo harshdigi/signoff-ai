@@ -174,8 +174,8 @@ app.whenReady().then(async () => {
   // socket is not Chromium's network, so the block on that must leave it working. Asked as the CLI asks.
   const sock = join(WORK, 's.sock')
   const cli = new CliServer(sock, {
-    start: () => { throw new Error('not used') }, env: () => ({}), activity: () => {}, permission: async () => null, who: () => null, confirmAnswer: async () => false,
-    addons: () => host.lines(), stdinDir: join(WORK, 'cli-input'), log: (line) => out.log.push(line)
+    start: () => { throw new Error('not used') }, env: () => ({}), activity: () => {}, statusline: async () => 'not used', permission: async () => null, who: () => null, confirmAnswer: async () => false,
+    addons: () => host.lines(), delivery: async () => ({ refused: 'not used' }), gate: async () => ({ refused: 'not used' }), gateSeals: () => [], stdinDir: join(WORK, 'cli-input'), log: (line) => out.log.push(line)
   })
   await cli.start()
   out.cli = await new Promise<string>((res) => {

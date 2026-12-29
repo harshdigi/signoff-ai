@@ -1,6 +1,6 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { onYou } from '../../../shared/need-notice'
+import { onYou, reviewOnYou } from '../../../shared/need-notice'
 
 import { PLAIN } from '../../../shared/plain-words'
 
@@ -99,14 +99,14 @@ export function nestingOf<T extends { id: string; parent_id: string | null }>(he
 // What each session waits on you for (board/types.ts waitingOn), counted in one pass over the board.
 type Waited = {
   decisions: (Parameters<typeof onYou>[0] & { session: string | null })[]
-  reviews: { session: string | null; status: string }[]
+  reviews: (Parameters<typeof reviewOnYou>[0] & { session: string | null })[]
   approvals: { session_id: string }[]
 }
 export function waitingBySession(b: Waited): Map<string, number> {
   const counts = new Map<string, number>()
   const add = (sid: string | null): void => { if (sid) counts.set(sid, (counts.get(sid) ?? 0) + 1) }
   for (const d of b.decisions) if (onYou(d)) add(d.session)
-  for (const r of b.reviews) if (r.status === 'open') add(r.session)
+  for (const r of b.reviews) if (reviewOnYou(r)) add(r.session)
   for (const a of b.approvals) add(a.session_id)
   return counts
 }
@@ -122,3 +122,33 @@ export function sameRow<P extends object>(before: P, after: P): boolean {
   }
   return true
 }
+
+// Typed in the list's filter box: every word must be in the session's name, ticket, branch or description.
+export const matchesName = (s: { title?: string | null; ticket?: string | null; branch?: string | null; description?: string | null }, query: string): boolean => {
+  const text = [s.title, s.ticket, s.branch, s.description].filter(Boolean).join(' ').toLowerCase()
+  return query.toLowerCase().split(/\s+/).filter(Boolean).every((w) => text.includes(w))
+}
+
+// Sessions "Tidy up" offers to move to removed: idle or done, and untouched for TIDY_DAYS.
+// Kept: one that waits on you, one in `keep` (open on screen, pinned, planning an open ticket), and one with a session
+// under it that is kept, so no group loses its parent.
+export const TIDY_DAYS = 7
+type Tidied = { id: string; parent_id: string | null; state: SessionStatus; updated_at: string; activity: { status: SessionStatus } | null }
+export function tidyable<T extends Tidied>(here: readonly T[], waiting: ReadonlyMap<string, number>, keep: ReadonlySet<string>, now: number): T[] {
+  const byId = new Map(here.map((s) => [s.id, s]))
+  const old = (s: T): boolean => ['idle', 'done'].includes(s.activity?.status ?? s.state) && now - new Date(s.updated_at).getTime() > TIDY_DAYS * 86_400_000
+  const kept = new Set<string>()
+  for (const s of here) {
+    if (old(s) && !waiting.get(s.id) && !keep.has(s.id)) continue
+    // Up the chain; stops at one already kept (also ends a loop).
+    for (let at: T | undefined = s; at && !kept.has(at.id); at = at.parent_id ? byId.get(at.parent_id) : undefined) kept.add(at.id)
+  }
+  return here.filter((s) => !kept.has(s.id))
+}
+
+// Open tickets with no row of their own in the list: the session that plans them was removed, or is in another folder.
+export const ticketsWithoutSession = <T extends { plan_session?: string | null }>(open: readonly T[], here: ReadonlySet<string>): T[] =>
+  open.filter((t) => !t.plan_session || !here.has(t.plan_session))
+// "7 of 10 done"; empty for a ticket with no subtasks.
+export const subtasksDone = (subtasks: readonly { status: string }[]): string =>
+  subtasks.length ? `${subtasks.filter((x) => x.status === 'done').length} of ${subtasks.length} done` : ''

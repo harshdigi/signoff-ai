@@ -1,7 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
 // Mirrors src/main/board-state.ts (the renderer can't import main-process code).
-import { onYou, sessionLabel } from '../../../shared/need-notice'
+import { onYou, reviewOnYou, sessionLabel } from '../../../shared/need-notice'
 export interface ThreadEntry { who: string; text: string; at: string; verdict?: string | null }
 export interface Decision {
   id: string; ticket: string; number: string; session: string | null; question: string; options: string[]; recommend: string | null
@@ -14,8 +14,9 @@ export interface Decision {
   level: 'ask' | 'inform' | 'auto'
 }
 // diff: null for closed reviews (fetched when opened: board:reviewDiff), so the board stays small; lines: its size.
-export interface Change { id: string; file: string; diff: string | null; lines: number; verdict: 'pending' | 'accept' | 'reject' | 'question'; comment: string | null; thread: ThreadEntry[] }
+export interface Change { id: string; file: string; diff: string | null; lines: number; verdict: 'pending' | 'accept' | 'reject' | 'question'; comment: string | null; version: number; thread: ThreadEntry[] }
 export interface Review {
+  version: number; removed: string[] // SIGNOFF-67: updated in place; removed: files this version no longer has
   id: string; ticket: string; session: string | null; title: string; summary: string | null
   status: 'open' | 'accepted' | 'changes_requested' | 'replaced' | 'dismissed'; note: string | null; created_at: string; submitted_at: string | null; changes: Change[]
   seq?: number
@@ -65,6 +66,7 @@ export interface Ticket { key: string; title: string | null; folder: string; str
 export type TestCase = {
   plan: string; idx: number; title: string; steps: string; expected: string; status: 'pending' | 'pass' | 'fail' | 'blocked'
   verified_by: 'claude' | 'you' | null; evidence: string | null; created_at: string; updated_at: string
+  criterion: number | null; criterion_version: number | null; verified_session: string | null // SIGNOFF-62: src/shared/testplan.ts
 }
 export type Comment = {
   id: number; session_id: string; root: string; path: string; start_line: number; end_line: number
@@ -85,11 +87,11 @@ export const time = (s: string | null | undefined): string => {
 export const label = (s: Session | undefined): string => sessionLabel(s)
 // Open decisions split two ways: sent to the product team, or waiting on you.
 export const forProduct = (d: Decision): boolean => d.status === 'open' && !!d.product_at
-export { onYou }
+export { onYou, reviewOnYou }
 export const forLater = (d: Decision): boolean => d.status === 'open' && !!d.later_at
 // What a session waits on you for: open decisions (not those sent to product) and reviews, and permission prompts.
 export const waitingOn = (b: BoardState, sid: string): number =>
-  b.decisions.filter((d) => d.session === sid && onYou(d)).length + b.reviews.filter((r) => r.session === sid && r.status === 'open').length + b.approvals.filter((a) => a.session_id === sid).length
+  b.decisions.filter((d) => d.session === sid && onYou(d)).length + b.reviews.filter((r) => r.session === sid && reviewOnYou(r)).length + b.approvals.filter((a) => a.session_id === sid).length
 
 // How long ago, short: "just now", "5 min ago", "3 h ago", "yesterday", "4 days ago"; older: the date (time()).
 export const ago = (s: string | null | undefined, now = Date.now()): string => {

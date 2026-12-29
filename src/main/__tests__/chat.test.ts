@@ -144,7 +144,7 @@ beforeEach(() => {
   settings = { ...DEFAULTS }
   socket = `dide-chat-${process.pid}-${n++}`
   tmux = new Tmux(join(__dirname, '../../../resources/tmux.conf'), socket)
-  chat = new ChatManager(db, () => ({ args: ['--plugin-dir', '/p'], env: { DECISION_IDE_DB: 'x' }, decide: '/bin/decide' }), { settings: () => settings, files: () => ['a.rb'], attachments: join(dir, 'att'), host: tmux, copies: new TranscriptCopies(join(dir, 'copies'), () => settings.keepTranscriptCopies), ...agyDeps(db) }, terms)
+  chat = new ChatManager(db, () => ({ args: ['--plugin-dir', '/p'], env: { DECISION_IDE_DB: 'x' }, decide: '/bin/decide' }), { mayStart: () => {}, settings: () => settings, files: () => ['a.rb'], attachments: join(dir, 'att'), host: tmux, copies: new TranscriptCopies(join(dir, 'copies'), () => settings.keepTranscriptCopies), ...agyDeps(db) }, terms)
 })
 afterEach(() => {
   chat.stopAll()
@@ -865,14 +865,14 @@ describe('round B: watchdog, checked delivery, mode from hooks, keeping sessions
     chat.closeForQuit()
     expect(tmux.has(stopped)).toBe(false)
 
-    chat = new ChatManager(db, () => ({ args: ['--plugin-dir', '/p'], env: { DECISION_IDE_DB: 'x' }, decide: '/bin/decide' }), { settings: () => settings, files: () => ['a.rb'], attachments: join(dir, 'att'), host: tmux, copies: new TranscriptCopies(join(dir, 'copies'), () => settings.keepTranscriptCopies), ...agyDeps(db) }, terms)
+    chat = new ChatManager(db, () => ({ args: ['--plugin-dir', '/p'], env: { DECISION_IDE_DB: 'x' }, decide: '/bin/decide' }), { mayStart: () => {}, settings: () => settings, files: () => ['a.rb'], attachments: join(dir, 'att'), host: tmux, copies: new TranscriptCopies(join(dir, 'copies'), () => settings.keepTranscriptCopies), ...agyDeps(db) }, terms)
     settings.keepSessionsOnQuit = true
     const kept = chat.create('/tmp')
     await ready(kept)
     chat.closeForQuit()
     expect([tmux.has(kept), chat.status(kept).running]).toEqual([true, false])
 
-    chat = new ChatManager(db, () => ({ args: ['--plugin-dir', '/p'], env: { DECISION_IDE_DB: 'x' }, decide: '/bin/decide' }), { settings: () => settings, files: () => ['a.rb'], attachments: join(dir, 'att'), host: tmux, copies: new TranscriptCopies(join(dir, 'copies'), () => settings.keepTranscriptCopies), ...agyDeps(db) }, terms)
+    chat = new ChatManager(db, () => ({ args: ['--plugin-dir', '/p'], env: { DECISION_IDE_DB: 'x' }, decide: '/bin/decide' }), { mayStart: () => {}, settings: () => settings, files: () => ['a.rb'], attachments: join(dir, 'att'), host: tmux, copies: new TranscriptCopies(join(dir, 'copies'), () => settings.keepTranscriptCopies), ...agyDeps(db) }, terms)
     expect(chat.reattachKept()).toEqual([kept])
     expect(chat.status(kept)).toMatchObject({ running: true, busy: false })
     expect(argv().filter((a) => a.includes(kept))).toHaveLength(1) // attached, not started again

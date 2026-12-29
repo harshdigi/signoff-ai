@@ -3,6 +3,7 @@
 import { readActivity } from '../shared/activity'
 import { pendingApprovals, PERMISSION_HOOK_MS } from '../shared/approvals'
 import { approvalLine, decisionLine, NEED_STATUSES, onYou, reviewLine, sessionLabel, statusLine, type Notice, type NoticeStatus } from '../shared/need-notice'
+import { askedForChanges } from '../shared/board'
 import type { Store } from './store'
 import { BoundedMap } from '../shared/bounded-map'
 
@@ -30,7 +31,7 @@ type Deps = {
 
 type SessionRow = { id: string; title: string | null; ticket: string | null }
 type DecisionRow = { id: string; session_id: string | null; question: string; action: 'consent' | 'terminal' | null; status: string; product_at: string | null; later_at: string | null }
-type ReviewRow = { id: string; session_id: string | null; title: string }
+type ReviewRow = { id: string; session_id: string | null; title: string; version: number }
 
 // Session id → its name, for every session.
 function sessionNames(db: Store): (id: string | null) => string {
@@ -44,8 +45,9 @@ export function openBoardNeeds(db: Store, now: number): Notice[] {
   const decisions = (db.prepare("SELECT id, session_id, question, action, status, product_at, later_at FROM decisions WHERE status = 'open' ORDER BY created_at, rowid").all() as DecisionRow[])
     .filter(onYou)
     .map((d): Notice => ({ key: `decision:${d.id}`, line: decisionLine(d), session: name(d.session_id), target: { decision: d.id } }))
-  const reviews = (db.prepare("SELECT id, session_id, title FROM reviews WHERE status = 'open' ORDER BY created_at, rowid").all() as ReviewRow[])
-    .map((r): Notice => ({ key: `review:${r.id}`, line: reviewLine(r.title), session: name(r.session_id), target: { session: r.session_id, tab: 'files' } }))
+  const reviews = (db.prepare("SELECT id, session_id, title, version FROM reviews WHERE status = 'open' ORDER BY created_at, rowid").all() as ReviewRow[])
+    .filter((r) => !askedForChanges(db, r.id)) // its session is on it
+    .map((r): Notice => ({ key: `review:${r.id}${r.version > 1 ? `:${r.version}` : ''}`, line: reviewLine(r.title), session: name(r.session_id), target: { session: r.session_id, tab: 'files' } }))
   // A prompt past the hook's limit went to the terminal (expireStaleApprovals); read-only here, so it is skipped.
   const approvals = pendingApprovals(db)
     .filter((a) => now - Date.parse(a.created_at) <= PERMISSION_HOOK_MS)

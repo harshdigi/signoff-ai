@@ -1,0 +1,6 @@
+These files come from tamasfe/taplo (Even Better TOML 0.21.2), commit 08f343be02ce1b20296470396a42f0fa47820449:
+https://github.com/tamasfe/taplo/tree/08f343be02ce1b20296470396a42f0fa47820449/editors/vscode
+Licence: MIT, see LICENSE (the repository's editors/vscode/LICENSE.md).
+
+- toml.tmLanguage.json: editors/vscode/toml.tmLanguage.json, unchanged
+- language-configuration.json: editors/vscode/language-configuration.json, unchanged

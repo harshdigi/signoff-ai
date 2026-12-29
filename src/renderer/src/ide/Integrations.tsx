@@ -1,5 +1,6 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { press } from './press'
 import { useCallback, useEffect, useState } from 'react'
 import { errText } from './types'
 import { SideHead } from './SideHead'
@@ -61,7 +62,7 @@ export default function IntegrationsView({ showTerminal, trusted }: { showTermin
             <summary className="side-group">Popular ({data.catalog.length})</summary>
             {data.catalog.map((e) => (
               <div key={e.id} className="integ-card">
-                <div className="side-item" onClick={() => setOpen(open === e.id ? null : e.id)}>
+                <div className="side-item" {...press(() => setOpen(open === e.id ? null : e.id))}>
                   <span className="name"><b>{e.name}</b></span><span className="dir">{have.has(e.id) ? 'connected' : e.description}</span>
                 </div>
                 {open === e.id && <ConnectForm entry={e} scopes={data.scopes} trusted={trusted} busy={!!running} connect={(scope, values) => run(window.api.integrations.add({ catalogId: e.id, scope, values }))} />}

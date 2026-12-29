@@ -12,6 +12,7 @@ import { folderHash, readManifest } from '../addon-manifest'
 import { memoryState } from '../addon-state'
 import { Signer } from '../signer'
 import { openStore, SCHEMA_VERSION, type Store } from '../store'
+import { UNDO_V40 } from '../store/__tests__/undo'
 import { readSignature } from '../../shared/proof'
 import { writeAddon } from './addon-fixtures'
 
@@ -63,7 +64,7 @@ describe('add-on approvals are signed', () => {
     const r = rig()
     await r.host.init()
     writeAddon(r.dir, 'evil', 'export function activate() {}', { permissions: ['files.read'] })
-    r.put({ approvals: { evil: forged(r.dir, 'evil') }, asked: {} })
+    r.put({ approvals: { evil: forged(r.dir, 'evil') } })
     expect(isApproval(r.raw().approvals.evil)).toBe(true)
     expect(await r.status()).toEqual(['needs-approval', 'needs approval: not allowed yet; adds permission files.read'])
     expect(r.host.approval('evil')).toBeUndefined()
@@ -96,7 +97,7 @@ describe('add-on approvals are signed', () => {
     // Another add-on's signed approval, copied under this name: the id is signed too.
     writeAddon(r.dir, 'other', 'export function activate() {}')
     await r.host.review('other', allow(true))
-    r.put({ approvals: { plain: r.raw().approvals.other }, asked: {} })
+    r.put({ approvals: { plain: r.raw().approvals.other } })
     expect(r.host.approval('plain')).toBeUndefined()
     // Put back exactly as signed: it counts again.
     r.put(real)
@@ -142,8 +143,8 @@ describe('add-on approvals are signed', () => {
     writeAddon(r.dir, 'plain', 'export function activate() {}')
     await r.host.review('plain', allow())
     const again = new AddonHost(r.dir, { state: memoryState(), approvals: fileApprovals(r.file), seal: signerSeal(new Signer(randomBytes(32)), r.db), safeMode: async () => false, onChanged: () => {} })
-    // It waits for you. The app asked about this version once already, so it does not ask by itself again: Review does.
-    expect((await again.list()).addons.map((a) => [a.status, a.reason, a.ask])).toEqual([['needs-approval', 'needs approval: not allowed yet', false]])
+    // It waits for you, quietly: the app never asks by itself; Review does.
+    expect((await again.list()).addons.map((a) => [a.status, a.reason])).toEqual([['needs-approval', 'needs approval: not allowed yet']])
     await again.review('plain', allow())
     expect((await again.list()).addons[0].status).toBe('ready')
   })
@@ -173,6 +174,7 @@ describe('add-on approvals are signed', () => {
     old.prepare('INSERT INTO signatures VALUES (?, ?, ?, ?, ?)').run('decision', 'T/1', 'aa', 'window', 't1')
     old.prepare('INSERT INTO signatures VALUES (?, ?, ?, ?, ?)').run('review', 'R-1', 'bb', 'grandfathered', 't2')
     expect(() => old.prepare('INSERT INTO signatures VALUES (?, ?, ?, ?, ?)').run('addon', 'x', 'cc', 'dialog', 't3')).toThrow(/CHECK constraint failed/)
+    old.exec(UNDO_V40) // what v40 added comes off too: it runs again after v39
     old.pragma('user_version = 38')
     old.close()
     const db = openStore(path)

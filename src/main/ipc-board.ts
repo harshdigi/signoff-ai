@@ -13,6 +13,7 @@ import { sendTo } from './window-send'
 import { mapVersion } from './product-store'
 import { ensureStoreWatch, onStoreChange } from './db-watch'
 import type { Signer } from './signer'
+import { applySignedAnswer } from './signed-answers'
 
 // The board is pushed at most this often; and checked this often in case the store watch missed a change.
 export const BOARD_PUSH_GAP_MS = 2000
@@ -42,11 +43,13 @@ export function registerBoardIpc(db: Store, window: () => BrowserWindow | null, 
   ipcMain.handle('board:thread', (_e, id: string) => decisionThread(db, id))
   ipcMain.handle('board:reviewDiff', (_e, review: string, change: string) =>
     (db.prepare('SELECT diff FROM review_changes WHERE review_id = ? AND change_id = ?').get(review, change) as { diff: string } | undefined)?.diff ?? '')
-  ipcMain.handle('board:answer', (_e, id: string, text: string) => tryWake(db.transaction(() => {
+  // A review disagreement put to you, and a repo's gate card: your signed answer is applied at once, in the same
+  // transaction, and the sessions it concerns are told (signed-answers.ts). For any other card nothing more happens.
+  ipcMain.handle('board:answer', (_e, id: string, text: string) => db.transaction(() => {
     const session = b.answerFromBoard(db, id, text)
     signer.sign(db, 'decision', id, 'window')
-    return session
-  })()))
+    return [...new Set([session, ...applySignedAnswer(db, signer, id)])]
+  })().forEach(tryWake))
   // Delivery: send waiting messages now (starting the session if needed), or put a stuck one back in the queue.
   ipcMain.handle('board:deliver', (_e, session: string) => wake(session))
   ipcMain.handle('board:resend', (_e, message: string) => wake(b.resendMessage(db, message)))
@@ -86,11 +89,11 @@ export function registerBoardIpc(db: Store, window: () => BrowserWindow | null, 
     b.queueMessage(db, session, `The user turned God mode ${on ? 'on' : 'off'}. ${on ? GOD_MODE_BRIEF : GOD_MODE_OFF}`, 'board')
     tryWake(session)
   })
-  ipcMain.handle('board:verdict', (_e, rid: string, cid: string, verdict: b.Verdict, comment?: string) => tryWake(b.setVerdict(db, rid, cid, verdict, comment)))
+  ipcMain.handle('board:verdict', (_e, rid: string, cid: string, verdict: Parameters<typeof b.setVerdict>[3], comment?: string) => tryWake(b.setVerdict(db, rid, cid, verdict, comment)))
   ipcMain.handle('board:dismissReview', (_e, rid: string) => tryWake(b.dismissReview(db, rid)))
-  ipcMain.handle('board:submit', (_e, rid: string, acceptRest: boolean, note?: string) => {
+  ipcMain.handle('board:submit', (_e, rid: string, version: number, note?: string) => {
     const status = db.transaction(() => {
-      const outcome = b.submitReview(db, rid, { acceptRest, note })
+      const outcome = b.submitReview(db, rid, { version, note })
       signer.sign(db, 'review', rid, 'window')
       return outcome
     })()

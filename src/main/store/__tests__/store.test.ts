@@ -8,6 +8,7 @@ import Database from 'better-sqlite3'
 import { backupBeforeUpgrade, openStore, resetStore, SCHEMA_VERSION } from '../index'
 import schema from '../schema.sql?raw'
 import { importBoard } from '../import-board'
+import { UNDO_NEWEST, UNDO_V40 } from './undo'
 
 const tmp = (): string => mkdtempSync(join(tmpdir(), 'decision-ide-'))
 // What v33 adds, dropped by tests that step a board back and let the later migrations run again.
@@ -16,7 +17,8 @@ const MAP_TRIGGERS = ['map_entities', 'map_links', 'map_properties', 'map_traces
 const V35_ACTIVITY = "CREATE TABLE session_activity (session_id TEXT PRIMARY KEY, status TEXT NOT NULL CHECK (status IN ('working','waiting','done','error','idle')), detail TEXT, since TEXT NOT NULL, updated_at TEXT NOT NULL, at_ms INTEGER NOT NULL);"
 // What v38 adds (the monitors' firefight box) and v37 adds (signatures); stepping back past either undoes it too.
 // - v38 changes monitors, so a test that drops or rebuilds monitors runs these first.
-const UNDO_V38 = 'ALTER TABLE monitors DROP COLUMN firefight;'
+// - v40 (undo.ts) comes off first: every step back passes it. v39 and v41 remake signatures, so they run again as they are.
+const UNDO_V38 = `${UNDO_V40} ALTER TABLE monitors DROP COLUMN firefight;`
 const UNDO_V37 = `${UNDO_V38} DROP TABLE signatures;`
 const UNDO_V36 = `${UNDO_V37} DROP TABLE session_activity; ${V35_ACTIVITY}`
 // What v35 adds (live session status); stepping back past v34 undoes it (and v36) too.
@@ -315,12 +317,12 @@ describe('resetStore', () => {
 })
 
 describe('copy before an upgrade', () => {
-  // An existing board one version behind: the newest column dropped and the version stepped back.
+  // An existing board one version behind: what the newest migration added comes off, and the version steps back.
   const olderBoard = (dir: string): string => {
     const path = join(dir, 'board.db')
     const db = openStore(path)
     db.prepare("INSERT INTO sessions (id, state, started_at, updated_at) VALUES ('s1', 'working', 't', 't')").run()
-    db.exec(UNDO_V38) // the newest migration's change (v38)
+    db.exec(UNDO_NEWEST) // the newest migration's change
     db.pragma(`user_version = ${SCHEMA_VERSION - 1}`)
     db.close()
     return path

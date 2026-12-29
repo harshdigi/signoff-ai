@@ -100,8 +100,12 @@ export function badPattern(rules: Rules): string | null {
 // Summary points must say whether they were checked (D4): "- [verified <evidence>] ..." or "- [inferred] ...".
 // Returns the bullet lines that carry neither label.
 const BULLET = /^\s*[-*]\s+/
-const LABEL = /^\s*[-*]\s+\[(verified\s+\S[^\]]*|inferred)\]\s*\S/
+const LABEL = /^\s*[-*]\s+\[(?:verified\s+(\S[^\]]*)|inferred)\]\s*(\S.*)$/
 export const unlabelled = (summary: string): string[] => summary.split('\n').filter((l) => BULLET.test(l) && !LABEL.test(l)).map((l) => l.trim())
+// The labelled points, in order. verified: what it was checked against; null: inferred.
+export type LabelledPoint = { verified: string | null; text: string }
+export const labelledPoints = (summary: string): LabelledPoint[] =>
+  summary.split('\n').flatMap((l) => { const m = LABEL.exec(l); return m ? [{ verified: m[1]?.trim() ?? null, text: m[2].trim() }] : [] })
 
 // The added lines of a unified diff, without their "+".
 export const addedLines = (patch: string): string[] => patch.split('\n').filter((l) => l.startsWith('+') && !l.startsWith('+++')).map((l) => l.slice(1))

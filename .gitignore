@@ -27,3 +27,6 @@ resources/decision-protocol/bin/signoff-cli
 *.db
 *.db-*
 *.jsonl
+
+# The released app's account service (electron.vite.config.ts); a copy without it has no sign-in
+release-access.json

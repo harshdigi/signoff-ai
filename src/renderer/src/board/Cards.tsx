@@ -1,6 +1,8 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { useEffect, useRef, useState } from 'react'
+import Markdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
 import Rich from './Rich'
 import CodeRef from '../ide/CodeRef'
 import { act } from './useBoard'
@@ -15,11 +17,14 @@ import { Menu } from '../ide/Menu'
 import { useColoredLines } from '../ide/use-colored-lines'
 import { languageForPath } from '../ide/languages'
 import { Chev, Icon } from '../ide/icons'
-import { usePlainWords } from '../ide/plain-words'
+import { PLAIN, usePlainWords } from '../ide/plain-words'
+import { fileStatus, sensitiveFiles, signOff } from './review-card'
 import { AddonCardSections } from '../addons/AddonParts'
 import { ConfirmAct } from '../components/ConfirmAct'
-import { approveTarget, decisionStamp, evidenceSummary, firstPick, isRecommended, optionClick, optionKey, optionLetter, optionNames, recommendedOption, reviewStamp, tagged, type OptionAct } from './sign-off'
+import { approveTarget, asksComment, consentWords, decisionStamp, evidenceSummary, firstPick, isRecommended, optionClick, optionKey, optionLetter, optionNames, recommendedOption, reviewStamp, tagged, withComment, type OptionAct } from './sign-off'
 import { useConfirmBeforeSignOff } from './sign-off-context'
+import { HeldLine } from './HeldLine'
+import { heldAnswers, useHeldAnswer } from './use-held-answer'
 import { Flag, PointTag, Seal, SignLine } from './SignParts'
 
 // The session a card came from, as a link to its chat. A session no longer on the board stays plain text.
@@ -100,12 +105,23 @@ export function DecisionCard({ d, b, refresh, onRun, startOpen }: { d: Decision;
   const recommended = recommendedOption(d.options, d.recommend)
   const recShown = !!recommended
   const plain = !d.action && !split && !team // an ordinary question: pick an option or say something else
+  // An approval's two answers. A requirement and a result card (SIGNOFF-62) say what they are, and turn-down takes a comment.
+  const words = consentWords(d.kind)
   // Signing (sign-off.ts). confirm off (the default): a click on an option answers. On: it selects, Approve answers.
   const confirm = useConfirmBeforeSignOff()
   const [picked, setPicked] = useState<string | null | undefined>(undefined) // undefined: not touched yet
   const selected = picked === undefined ? firstPick(confirm, recommended) : picked
-  const answer = (text: string): Promise<void> => run(() => window.api.board.answer(d.id, text))
-  const take = (a: OptionAct): void => { if ('answer' in a) void answer(a.answer); else setPicked(a.select) }
+  // "Neither" on a review disagreement asks for your words first (sign-off.ts asksComment).
+  const answer = async (text: string): Promise<void> => (asksComment(d.kind, text) ? setPanel('other') : run(() => window.api.board.answer(d.id, text)))
+  // One click answers (confirm off): the answer is held a few seconds with Undo (held-answer.ts). With confirm on you
+  // already picked and then approved, so it goes at once.
+  const held = useHeldAnswer(d.id)
+  const holding = open && !!held && held.state !== 'failed'
+  const answerOption = (text: string): void => {
+    if (confirm || asksComment(d.kind, text)) return void answer(text)
+    heldAnswers.hold(d.id, text, () => act(() => window.api.board.answer(d.id, text), refresh))
+  }
+  const take = (a: OptionAct): void => { if (holding) return; if ('answer' in a) answerOption(a.answer); else setPicked(a.select) }
   const approve = open && plain ? approveTarget(confirm, selected, recommended) : null
   const optionEls = useRef<(HTMLDivElement | null)[]>([])
   // Keys on an option: ↑ ↓ move, Enter / Space / ⌘Enter sign per the setting. Handled keys stop here, so the
@@ -122,13 +138,14 @@ export function DecisionCard({ d, b, refresh, onRun, startOpen }: { d: Decision;
   }
   // ⌘Enter anywhere on an open card, unless you are typing: the same as its Approve button.
   const cardKeyDown = (e: React.KeyboardEvent): void => {
-    if (!open || e.key !== 'Enter' || !(e.metaKey || e.ctrlKey) || e.defaultPrevented) return
+    if (!open || holding || e.key !== 'Enter' || !(e.metaKey || e.ctrlKey) || e.defaultPrevented) return
     if (['TEXTAREA', 'INPUT', 'SELECT'].includes((e.target as HTMLElement).tagName)) return
-    const text = d.action === 'consent' ? 'Approve' : approve
+    const text = d.action === 'consent' ? words.yes : approve
     if (!text) return
     e.preventDefault()
     e.stopPropagation()
-    void answer(text)
+    if (d.action === 'consent') void answer(text)
+    else answerOption(text)
   }
   const splitPick = useSplitPick(split)
   const stamp = decisionStamp(d)
@@ -144,13 +161,13 @@ export function DecisionCard({ d, b, refresh, onRun, startOpen }: { d: Decision;
     </button>
   )
   return (
-    <div className={'card decision' + (open ? ' open' : '') + (forProduct(d) ? ' parked' : forLater(d) ? ' later' : '') + (stamp ? ` settled ${stamp.kind}` : '')} data-decision={d.id} data-tour={`decision:${d.id}`} onKeyDown={cardKeyDown}>
+    <div className={'card decision' + (open ? ' open' : '') + (forProduct(d) ? ' parked' : forLater(d) ? ' later' : '') + (stamp ? ` settled ${stamp.kind}` : '')} data-decision={d.id} data-tour={`decision:${d.id}`} tabIndex={open ? -1 : undefined} data-needs-you={onYou(d) || undefined} onKeyDown={cardKeyDown}>
       <div className="meta card-meta">
         {/* The flag marks what waits on you: not a card parked with the product team or set aside for later. */}
         {onYou(d) && <Flag>Sign here</Flag>}
         {plainWords ? <>{plainWords.decision} <span className="plain-id">{d.id}</span></> : d.id} · <SessionLink b={b} id={d.session} /> · <span title={time(d.created_at)}>{ago(d.created_at)}</span>
         {!open && <span className={'pill ' + d.status}>{d.status}</span>}
-        {d.action && <span className="pill">{plainWords ? plainWords.action[d.action] : d.action}</span>}
+        {words.label ? <span className="pill card-kind">{words.label}</span> : d.action && <span className="pill">{plainWords ? plainWords.action[d.action] : d.action}</span>}
         {forProduct(d) && <span className="pill product" title={d.product_note ?? ''}>Waiting on product</span>}
         {forLater(d) && <span className="pill later">Later</span>}
         {d.level !== 'ask' && <span className={'pill level-' + d.level} title={d.level === 'inform' ? 'Claude decided this because the code already settles it' : 'Implementation detail, only logged'}>{plainWords ? plainWords.level[d.level] : d.level === 'inform' ? 'Claude decided' : 'auto'}</span>}
@@ -172,14 +189,15 @@ export function DecisionCard({ d, b, refresh, onRun, startOpen }: { d: Decision;
         <div className="product-note"><b>Sent to product</b> <span className="meta">{time(d.product_at)}</span><div>{d.product_note}</div>
           <button onClick={() => run(() => window.api.board.backFromProduct(d.id))} title="Product answered elsewhere, or it no longer needs them">Back to me</button></div>
       )}
-      {d.draft && (
+      {d.draft && words.label && <SignedText label={words.label} text={d.draft} waiting={open} />}
+      {d.draft && !words.label && (
         <div className="draft"><div className="row"><span className="ctx-h">Exact text</span><span className="grow" /><button onClick={() => void navigator.clipboard.writeText(d.draft!)}>Copy</button></div><Rich text={d.draft} clampAt={30} session={d.session} /></div>
       )}
       {d.options.length > 0 && plain && (
         <div className="opts" role={open && confirm ? 'radiogroup' : undefined} aria-label={open && confirm ? q.lead : undefined}>
           {d.options.map((o, i) => {
             const [name, what] = split2(o)
-            const chosen = !!d.answer && (d.answer === o || d.answer === name)
+            const chosen = (!!d.answer && (d.answer === o || d.answer === name)) || (holding && held.text === name)
             const rec = isRec(name)
             const on = open && confirm && selected === name
             // Tab reaches every option when a click answers; with Approve it reaches the selected one (else the first).
@@ -225,11 +243,11 @@ export function DecisionCard({ d, b, refresh, onRun, startOpen }: { d: Decision;
       )}
       {open && split && <SplitPieces pieces={split} pick={splitPick} />}
       {team && <SetupPreview w={team} />}
-      {panel === 'other' && (
+      {panel === 'other' && !holding && (
         <div className="file-ask">
-          <div className="meta">{d.options.length ? 'None of these? Say what you want instead. Words, code, or both.' : 'Your answer. Words, code, or both.'}</div>
+          <div className="meta">{words.comment ?? (d.options.length ? 'None of these? Say what you want instead. Words, code, or both.' : 'Your answer. Words, code, or both.')}</div>
           <textarea autoFocus value={text} onChange={(e) => setText(e.target.value)} />
-          <div className="bar"><button className="sm primary" disabled={!text.trim()} onClick={() => run(async () => { await window.api.board.answer(d.id, text); setPanel(null) })}>Send to Claude</button>
+          <div className="bar"><button className="sm primary" disabled={!text.trim()} onClick={() => run(async () => { await window.api.board.answer(d.id, words.comment ? withComment(words.no, text) : text); setPanel(null) })}>{words.comment ? `${words.no} and tell Claude` : 'Send to Claude'}</button>
             <button className="sm" onClick={() => setPanel(null)}>Cancel</button></div>
         </div>
       )}
@@ -254,10 +272,13 @@ export function DecisionCard({ d, b, refresh, onRun, startOpen }: { d: Decision;
       {(open || stamp) && (
         <div className="sign">
           <SignLine stamp={stamp} land={land} hint={!plain || approve || !d.options.length ? undefined : confirm ? 'pick an option, then approve' : 'pick an option to sign off'} />
-          {open && (
+          {holding && <HeldLine id={d.id} held={held} />}
+          {open && !holding && (
             <div className="bar sign-acts">
-              {plain && d.options.length > 0 && <button className="sm danger" title="None of these: say what you want instead" onClick={() => setPanel(panel === 'other' ? null : 'other')}><Icon name="close" />Decline…</button>}
-              {d.action === 'consent' && <button className="sm danger" onClick={() => void answer('Decline')}><Icon name="close" />Decline</button>}
+              {plain && d.options.length > 0 && <button className="sm" title="None of these: say what you want instead" onClick={() => setPanel(panel === 'other' ? null : 'other')}><Icon name="pen" />Something else…</button>}
+              {d.action === 'consent' && (words.comment
+                ? <button className="sm danger" title={words.comment} onClick={() => setPanel(panel === 'other' ? null : 'other')}><Icon name="close" />{words.no}…</button>
+                : <button className="sm danger" onClick={() => void answer(words.no)}><Icon name="close" />{words.no}</button>)}
               {d.action === 'terminal' && <>
                 <button className="sm" onClick={() => navigator.clipboard.writeText(d.command || '')}>Copy</button>
                 <button className="sm" onClick={() => void answer('Done: I ran it myself')}>I ran it myself</button>
@@ -269,16 +290,16 @@ export function DecisionCard({ d, b, refresh, onRun, startOpen }: { d: Decision;
               )}>
                 {forLater(d)
                   ? <div onClick={() => run(() => window.api.board.bringBack(d.id))}>Bring back <span className="meta">to Waiting on you</span></div>
-                  : !forProduct(d) && <div onClick={() => run(() => window.api.board.setAside(d.id))}>Later <span className="meta">not now; answer it from Decisions</span></div>}
+                  : !forProduct(d) && <div onClick={() => run(() => window.api.board.setAside(d.id))}>Later <span className="meta">not now; answer it from {PLAIN.needsYou}</span></div>}
                 {plain && !forProduct(d) && <div onClick={() => setPanel('product')}>Open for product…</div>}
                 <div onClick={() => run(() => window.api.board.withdraw(d.id, 'made moot by another answer'))}>Dismiss <span className="meta">you can reopen it from the history</span></div>
               </Menu>
               <span className="grow" />
               {plain && !d.options.length && <button className="primary" onClick={() => setPanel(panel === 'other' ? null : 'other')}><Icon name="pen" />Answer…</button>}
               {plain && d.options.length > 0 && (approve
-                ? <button className="primary" title={`Sign off: ${approve}`} onClick={() => void answer(approve)}><Icon name="pen" />Approve {optionLetter(names.indexOf(approve))}<kbd>⌘⏎</kbd></button>
+                ? <button className="primary" title={`Sign off: ${approve}`} onClick={() => answerOption(approve)}><Icon name="pen" />Approve {optionLetter(names.indexOf(approve))}<kbd>⌘⏎</kbd></button>
                 : confirm && <button className="primary" disabled title="Pick an option first"><Icon name="pen" />Approve</button>)}
-              {d.action === 'consent' && <button className="primary" onClick={() => void answer('Approve')}><Icon name="pen" />Approve<kbd>⌘⏎</kbd></button>}
+              {d.action === 'consent' && <button className="primary" onClick={() => void answer(words.yes)}><Icon name="pen" />{words.yes}<kbd>⌘⏎</kbd></button>}
               {d.action === 'terminal' && onRun && <button className="primary" onClick={() => onRun(d)}>Run in its terminal</button>}
               {team && <button className="primary" onClick={() => run(async () => { await window.api.workflows.adopt(d.id); window.dispatchEvent(new Event('workflows-changed')) })}>Create and use</button>}
               {split && <button className="primary" disabled={!splitPick.keep.length || splitPick.starting} onClick={() => void splitPick.start(d.id, run)}>{splitPick.starting ? 'Starting…' : `Start ${splitPick.keep.length} session${splitPick.keep.length === 1 ? '' : 's'}`}</button>}
@@ -286,9 +307,34 @@ export function DecisionCard({ d, b, refresh, onRun, startOpen }: { d: Decision;
           )}
         </div>
       )}
+      {open && held?.state === 'failed' && <div className="err">Your answer was not sent: {held.error}</div>}
       {err && <div className="err">{err}</div>}
     </div>
   )
+}
+
+// The text of a requirement or a result card: Markdown, with its lists and code as written.
+// - waiting: the card still waits for you. Your signature will cover this text (shared/proof.ts), so all of it shows.
+// - Settled: a long one folds, and opens with one click.
+const SIGNED_TEXT_FOLD = 1600
+function SignedText({ label, text, waiting }: { label: string; text: string; waiting: boolean }): React.JSX.Element {
+  const long = !waiting && text.length > SIGNED_TEXT_FOLD
+  const [whole, setWhole] = useState(false)
+  return (
+    <div className="draft signed-text">
+      <div className="row"><span className="ctx-h">{label}</span><span className="grow" /><button onClick={() => void navigator.clipboard.writeText(text)}>Copy as Markdown</button></div>
+      <div className={'md report' + (long && !whole ? ' clamp' : '')}><Markdown remarkPlugins={[remarkGfm]} components={{ strong: StatusWord }}>{text}</Markdown></div>
+      {long && <button className="link" onClick={() => setWhole(!whole)}>{whole ? 'Show less' : 'Show all of it'}</button>}
+    </div>
+  )
+}
+
+// "Met", "Not met" and "Not verified" in a report carry their colour too; the word itself always says it.
+const STATUS_WORD: Record<string, string> = { Met: 'met', 'Not met': 'not-met', 'Not verified': 'not-verified' }
+export function StatusWord({ children }: { children?: React.ReactNode }): React.JSX.Element {
+  const word = Array.isArray(children) ? children.join('') : children
+  const kind = typeof word === 'string' ? STATUS_WORD[word] : undefined
+  return <strong className={kind ? `criterion-state ${kind}` : undefined}>{children}</strong>
 }
 
 export function ReviewCard({ r, b, refresh }: { r: Review; b: BoardState; refresh: () => void }): React.JSX.Element {
@@ -296,17 +342,20 @@ export function ReviewCard({ r, b, refresh }: { r: Review; b: BoardState; refres
   const [noting, setNoting] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const open = r.status === 'open'
-  const done = r.changes.filter((c) => c.verdict !== 'pending').length
-  const left = r.changes.length - done
   const run = async (fn: () => Promise<unknown>): Promise<void> => setErr(await act(fn, refresh))
   const plainWords = usePlainWords()
   const [sawOpen] = useState(open) // as on a decision card: the stamp lands once when it settles on screen
   const stamp = reviewStamp(r)
+  const sensitive = sensitiveFiles(r)
+  const sign = signOff(r)
+  // Keyed by version: a file Claude updated is drawn afresh, never with the diff it had before.
+  const files = (list: Change[]): React.JSX.Element[] => list.map((c) => <ReviewFile key={`${c.id}:${c.version}`} r={r} c={c} b={b} run={run} />)
+  const others = r.changes.filter((c) => !sensitive.has(c.id))
   return (
-    <div className={'card review-card' + (open ? ' open' : '') + (stamp ? ` settled ${stamp.kind}` : '') + (r.sensitive.length ? ' sensitive' : '')} data-tour={`review:${r.id}`}>
+    <div className={'card review-card' + (open ? ' open' : '') + (stamp ? ` settled ${stamp.kind}` : '') + (r.sensitive.length ? ' sensitive' : '')} data-tour={`review:${r.id}`} tabIndex={open ? -1 : undefined} data-needs-you={open || undefined}>
       <div className="meta card-meta">
         {open && <Flag>Review</Flag>}
-        {plainWords ? <>{plainWords.review} <span className="plain-id">{r.id}</span></> : r.id} · <SessionLink b={b} id={r.session} /> · {r.changes.length} file{r.changes.length === 1 ? '' : 's'}{done ? ` · ${done} reviewed` : ''} · <span title={time(r.created_at)}>{ago(r.created_at)}</span>
+        {plainWords ? <>{plainWords.review} <span className="plain-id">{r.id}</span></> : r.id} · <SessionLink b={b} id={r.session} /> · {r.changes.length} file{r.changes.length === 1 ? '' : 's'}{r.version > 1 ? ` · version ${r.version}` : ''} · <span title={time(r.created_at)}>{ago(r.created_at)}</span>
         {!open && <span className={'pill ' + r.status}>{r.status.replace('_', ' ')}</span>}
       </div>
       <div className="q">{r.title}</div>
@@ -333,18 +382,21 @@ export function ReviewCard({ r, b, refresh }: { r: Review; b: BoardState; refres
           <div className="meta">From the code graph: these call what the diff calls, and the diff leaves them as they are. {r.impact.note}</div>
         </details>
       )}
-      {r.changes.map((c) => <ReviewFile key={c.id} r={r} c={c} b={b} run={run} />)}
+      {sensitive.size > 0 && <div className="file-group">Sensitive ({sensitive.size})</div>}
+      {files(r.changes.filter((c) => sensitive.has(c.id)))}
+      {sensitive.size > 0 && others.length > 0 && <div className="file-group">Other files ({others.length})</div>}
+      {files(others)}
+      {open && r.removed.length > 0 && <div className="meta">No longer in this change: {r.removed.join(', ')}</div>}
       {r.note && <div className="msg">{r.status === 'replaced' || r.status === 'dismissed' ? r.note : `Your note: ${r.note}`}</div>}
       {open && noting && <textarea autoFocus value={note} onChange={(e) => setNote(e.target.value)} placeholder="A note to the session about the whole review (optional)" />}
       {(open || stamp) && (
         <div className="sign">
-          <SignLine stamp={stamp} land={sawOpen && !open} hint={left > 0 ? `review the ${left} file${left === 1 ? '' : 's'} left, then sign off` : undefined} />
+          <SignLine stamp={stamp} land={sawOpen && !open} hint={sign.hint} />
           {open && <div className="bar sign-acts">
-            <button className="primary" disabled={left > 0} title={left ? `Review the ${left} file${left === 1 ? '' : 's'} left first` : 'Send your verdicts to the session'} onClick={() => run(() => window.api.board.submit(r.id, false, note))}><Icon name="pen" />Submit review</button>
-            <button onClick={() => run(() => window.api.board.submit(r.id, true, note))}>{done ? `Accept the ${left} left & submit` : 'Accept all'}</button>
+            <button className="primary" disabled={sign.waiting > 0} title={sign.hint ?? 'Accept the whole change; Claude is told and applies it'} onClick={() => run(() => window.api.board.submit(r.id, r.version, note))}><Icon name="pen" />{sign.label}</button>
             <span className="grow" />
             {!noting && <button className="sm ghost" onClick={() => setNoting(true)}>+ Note for the session</button>}
-            <ConfirmAct label="Dismiss" title="Close this review without submitting it; the session is told not to apply it" ask="Close this review without submitting?" yes="Dismiss" no="Keep" className="sm" run={() => run(() => window.api.board.dismissReview(r.id))} />
+            <ConfirmAct label="Dismiss" title="Turn the whole change down; the session is told not to apply it" ask="Turn the whole change down?" yes="Dismiss" no="Keep" className="sm" run={() => run(() => window.api.board.dismissReview(r.id))} />
           </div>}
         </div>
       )}
@@ -381,35 +433,29 @@ function Points({ text, session }: { text: string; session: string | null }): Re
 }
 
 // One file of a review, framed: its name, lines added and removed and its status; opened, the diff, the conversation
-// about it and its own buttons. Ask for changes (a reject with what you want instead) is how you ask for something
-// different; Drop is a reject that says to leave the change out.
-const DROP = 'Drop this change: leave this file out.'
-const fileStatus = (c: Change): [string, string] =>
-  c.verdict === 'accept' ? ['accepted', 'ok'] : c.verdict === 'reject' ? (c.comment === DROP ? ['dropped', 'bad'] : ['changes asked', 'warn'])
-  : c.verdict === 'question' ? ['question asked', 'warn'] : ['not reviewed', '']
+// about it, and its two buttons. Files are not accepted one by one: the card signs off the whole change.
 function ReviewFile({ r, c, b, run }: { r: Review; c: Change; b: BoardState; run: (fn: () => Promise<unknown>) => Promise<void> }): React.JSX.Element {
   const [opened, setOpened] = useState(false)
   const [asking, setAsking] = useState<'reject' | 'question' | null>(null)
   const [text, setText] = useState('')
   const [fetched, setFetched] = useState<string | null>(null)
   const diff = c.diff ?? fetched
-  const toggle = (): void => {
-    if (!opened && diff === null) void window.api.board.reviewDiff(r.id, c.id).then(setFetched)
-    setOpened(!opened)
-  }
+  useEffect(() => {
+    if (opened && diff === null) void window.api.board.reviewDiff(r.id, c.id).then(setFetched)
+  }, [opened, diff, r.id, c.id])
   const added = diff ? diff.split('\n').filter((l) => l.startsWith('+') && !l.startsWith('+++')).length : null
   const removed = diff ? diff.split('\n').filter((l) => l.startsWith('-') && !l.startsWith('---')).length : null
-  const [status, tone] = fileStatus(c)
-  const send = (v: 'accept' | 'reject' | 'question' | 'pending', comment?: string): void => {
+  const [status, tone] = fileStatus(c, r.version, r.status === 'open')
+  const send = (v: 'reject' | 'question' | 'pending', comment?: string): void => {
     void run(() => window.api.board.verdict(r.id, c.id, v, comment)).then(() => { setAsking(null); setText('') })
   }
   return (
-    <div className="file-box">
-      <button className="file-head" onClick={toggle} title={opened ? 'Fold' : 'Show the diff, the conversation and the buttons'}>
+    <div className="file-box" data-file={c.id}>
+      <button className="file-head" onClick={() => setOpened(!opened)} aria-expanded={opened} title={opened ? 'Fold' : 'Show the diff, the conversation and the buttons'}>
         <Chev open={opened} /><span className="fn">{c.file}</span>
         {added !== null ? <><span className="plus">+{added}</span><span className="minus">−{removed}</span></> : <span className="meta">{c.lines} lines</span>}
         {c.thread.length > 0 && <span className="meta">· {c.thread.length} repl{c.thread.length === 1 ? 'y' : 'ies'}</span>}
-        <span className="grow" /><span className={'fstat ' + tone}>{status}</span>
+        <span className="grow" />{status && <span className={'fstat ' + tone}>{status}</span>}
       </button>
       {opened && (
         <>
@@ -422,18 +468,15 @@ function ReviewFile({ r, c, b, run }: { r: Review; c: Change; b: BoardState; run
               <div className="bar">
                 <button className="sm primary" disabled={!text.trim()} onClick={() => send(asking, text)}>Send to Claude</button>
                 <button className="sm" onClick={() => setAsking(null)}>Cancel</button>
-                <span className="meta">{asking === 'reject' ? 'Claude reworks the file and proposes it again.' : 'Claude answers here.'}</span>
+                <span className="meta">{asking === 'reject' ? 'Claude reworks it, and this card updates.' : 'Claude answers here.'}</span>
               </div>
             </div>
           )}
           {r.status === 'open' && (
             <div className="file-acts">
-              <button className="sm ok" onClick={() => send('accept')}>✓ Accept</button>
               <button className="sm warn" onClick={() => setAsking('reject')}>✎ Ask for changes</button>
               <button className="sm" onClick={() => setAsking('question')}>💬 Question</button>
-              {c.verdict !== 'pending' && <button className="sm" onClick={() => send('pending')}>Undo</button>}
-              <span className="grow" />
-              <ConfirmAct label="Drop this file" title="You do not want this change at all" ask="Reject this file's change?" yes="Drop it" no="Keep" className="sm bad" run={() => send('reject', DROP)} />
+              {c.verdict === 'reject' && <button className="sm ghost" title="Sign off without this change; Claude is told" onClick={() => send('pending')}>Take the request back</button>}
             </div>
           )}
         </>

@@ -3,8 +3,8 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULTS } from '../settings'
 import {
-  approveTarget, decisionStamp, DECLINE_ANSWERS, evidenceSummary, firstPick, isRecommended, leftOpen, LINGER_MS, optionClick, optionKey, optionLetter,
-  optionNames, recommendedOption, reviewStamp, stampWhen, tagged
+  approveTarget, consentWords, decisionStamp, DECLINE_ANSWERS, evidenceSummary, firstPick, isRecommended, leftOpen, LINGER_MS, optionClick, optionKey, optionLetter,
+  optionNames, recommendedOption, reviewStamp, stampWhen, tagged, withComment
 } from '../../renderer/src/board/sign-off'
 
 // SIGNOFF-61: signing a card. One click on an option answers (the default), or select then Approve (the setting).
@@ -123,6 +123,20 @@ describe('stamps', () => {
   it('no stamp while open, or when withdrawn', () => {
     expect(decisionStamp(d({ status: 'open', answer: null }))).toBe(null)
     expect(decisionStamp(d({ status: 'withdrawn' }))).toBe(null)
+  })
+
+  it('a requirement and a result card: their own two answers, and a turn-down with a comment is never read as a yes', () => {
+    expect(consentWords(null)).toEqual({ yes: 'Approve', no: 'Decline', label: null, comment: null })
+    expect(consentWords('split')).toMatchObject({ yes: 'Approve', no: 'Decline', label: null })
+    expect(consentWords('requirement')).toMatchObject({ yes: 'Approve', no: 'Change', label: 'Requirement' })
+    expect(consentWords('result')).toMatchObject({ yes: 'Accept', no: 'Send back', label: 'Result' })
+    expect(withComment('Send back', '  accept only once the expired case passes ')).toBe('Send back: accept only once the expired case passes')
+    expect(decisionStamp(d({ kind: 'result', answer: 'Accept' }))).toMatchObject({ kind: 'signed', word: 'Signed off' })
+    expect(decisionStamp(d({ kind: 'result', answer: 'Send back: accept only once the expired case passes' }))).toMatchObject({ kind: 'declined', word: 'Sent back', who: 'You' })
+    expect(decisionStamp(d({ kind: 'requirement', answer: 'Change: add used-up cards' }))).toMatchObject({ kind: 'declined', word: 'Changes asked' })
+    expect(decisionStamp(d({ kind: 'requirement', answer: 'Approve' }))).toMatchObject({ kind: 'signed' })
+    // An ordinary card answered with words that start the same way is still signed.
+    expect(decisionStamp(d({ answer: 'Change: the wording' }))).toMatchObject({ kind: 'signed' })
   })
   it('a review: accepted, sent back, dismissed; none while open or once replaced', () => {
     const r = (status: string, note: string | null = null): ReturnType<typeof reviewStamp> => reviewStamp({ status, submitted_at: '2026-12-24T14:36:00+05:30', note })

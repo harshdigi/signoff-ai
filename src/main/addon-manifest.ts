@@ -194,15 +194,18 @@ export function manifestKey(m: AddonManifest): string {
 }
 
 // The folder's content as a hash (full SHA-256: approvals are bound to it): file names and bytes, in a fixed order.
-export const folderHash = (folder: string): string => folderHashWith(folder, null).hash
+export const EVERY_FILE = (): boolean => false
+export const folderHash = (folder: string): string => folderHashWith(folder, null, EVERY_FILE).hash
 
 // The same hash, and the bytes of one file (a path inside the folder, with /) exactly as they went into it. A file
 // served this way is the file that was hashed: nothing can be swapped in between the check and the read.
-export function folderHashWith(folder: string, want: string | null): { hash: string; bytes: Buffer | null } {
+// skip: file names left out of the hash (first-party-addons.ts leaves out Finder's own files; approvals skip nothing).
+export function folderHashWith(folder: string, want: string | null, skip: (name: string) => boolean): { hash: string; bytes: Buffer | null } {
   const h = createHash('sha256')
   let bytes: Buffer | null = null
   const walk = (dir: string, rel: string): void => {
     for (const n of readdirSync(dir).sort()) {
+      if (skip(n)) continue
       const p = join(dir, n)
       const r = rel ? `${rel}/${n}` : n
       if (statSync(p).isDirectory()) walk(p, r)

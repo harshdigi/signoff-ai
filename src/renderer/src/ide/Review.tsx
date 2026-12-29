@@ -1,5 +1,6 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { press } from './press'
 import type { BoardState } from '../board/types'
 import { base, type Commit, type EditorTab, type ReviewView, type Scope, type Scoped, type ScopedFile, type ScopedSet } from './types'
 import { isTest, ordered } from './review-order'
@@ -29,7 +30,7 @@ function Files({ files, set, open, active }: { files: ScopedFile[]; set: ScopedS
         <div key={dir} className="rv-group">
           {dir && <div className="rv-dirname" title={dir}>{dir}/</div>}
           {list.map((f) => (
-            <div key={f.path} className={'side-item rv-file' + (active === `diff:${set.root}::${f.path}` ? ' on' : '') + (f.reviewed === 'done' ? ' rv-done' : '')} onClick={() => open(set, f)} title={f.path}>
+            <div key={f.path} className={'side-item rv-file' + (active === `diff:${set.root}::${f.path}` ? ' on' : '') + (f.reviewed === 'done' ? ' rv-done' : '')} {...press(() => open(set, f))} title={f.path}>
               <span className={'st ' + f.status}>{LETTER[f.status]}</span>
               <FileIcon path={f.path} /><span className={'name' + (f.status === 'deleted' ? ' gone' : '')}>{base(f.path)}</span>
               {f.reviewed === 'done' && <span className="rv-mark" title="Reviewed">✓</span>}
@@ -107,7 +108,7 @@ export default function ReviewView({ board, view, setView, scoped, error, retry,
         <details className="rv-kind">
           <summary>Proposed by sessions <span className="n">{reviews.length}</span></summary>
           {reviews.map((r) => (
-            <div key={r.id} className={'side-item' + (active === `review:${r.id}` ? ' on' : '')} onClick={() => openTab({ kind: 'review', id: r.id })}>
+            <div key={r.id} className={'side-item' + (active === `review:${r.id}` ? ' on' : '')} {...press(() => openTab({ kind: 'review', id: r.id }))}>
               <span className="st pending">R</span><span className="name">{r.title}</span><span className="dir">{r.changes.length} files</span>
             </div>
           ))}
@@ -117,7 +118,7 @@ export default function ReviewView({ board, view, setView, scoped, error, retry,
         <details className="rv-kind">
           <summary>Flow docs to update <span className="n">{docs.length}</span></summary>
           {docs.map((d) => (
-            <div key={d.doc} className="side-item" onClick={() => openTab({ kind: 'doc', id: d.doc })} title={`Anchors on: ${d.files.join(', ')}`}>
+            <div key={d.doc} className="side-item" {...press(() => openTab({ kind: 'doc', id: d.doc }))} title={`Anchors on: ${d.files.join(', ')}`}>
               <span className="st pending">D</span><span className="name">{d.doc}</span>
             </div>
           ))}

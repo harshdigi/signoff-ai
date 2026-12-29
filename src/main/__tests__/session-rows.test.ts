@@ -41,7 +41,10 @@ describe('waitingBySession', () => {
     ({ session, status, product_at, later_at }) as BoardState['decisions'][number]
   const board = {
     decisions: [d('a', 'open'), d('a', 'open'), d('a', 'answered'), d('a', 'open', '2026-12-01'), d('b', 'open', null, '2026-12-01'), d(null, 'open'), d('c', 'open')],
-    reviews: [{ session: 'a', status: 'open' }, { session: 'b', status: 'accepted' }, { session: 'c', status: 'open' }],
+    reviews: [
+      { session: 'a', status: 'open', changes: [{ verdict: 'question' }] }, { session: 'b', status: 'accepted', changes: [] },
+      { session: 'c', status: 'open', changes: [] }, { session: 'c', status: 'open', changes: [{ verdict: 'reject' }] } // Claude is on the last one
+    ],
     approvals: [{ session_id: 'b' }, { session_id: 'c' }]
   } as unknown as BoardState
 

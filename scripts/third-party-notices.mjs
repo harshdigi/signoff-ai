@@ -9,6 +9,7 @@
 // - every package in "devDependencies" that is not a build tool (BUILD_ONLY): the bundler puts those into the
 //   window code and the CLI, and Electron is the app's own runtime;
 // - everything those need to run ("dependencies" and "optionalDependencies", followed all the way down).
+// - files copied into this repository from other projects (COPIED): each folder keeps its own LICENSE and NOTICE.
 // A package listed here may not end up in the bundle. One that ships and is missing here is the mistake to avoid,
 // so a new build tool must be added to BUILD_ONLY by hand; anything else is listed.
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'fs'
@@ -25,8 +26,21 @@ const BUILD_ONLY = [
 // The electron package's own npm dependencies only download Electron at install time; they are not in the app.
 const RUNTIME_ONLY = ['electron']
 const LICENCE_FILE = /^(licen[sc]e|copying|notice)/i
+// Not npm packages: files kept in the source tree, with their notices beside them (SIGNOFF-63).
+const COPIED = [
+  { name: 'VS Code git-base grammars (git commit, git rebase, ignore files)', version: '1.148.0', licence: 'MIT', source: 'https://github.com/microsoft/vscode/tree/1.148.0/extensions/git-base', dir: 'src/renderer/src/ide/vendor/git-base' },
+  { name: 'Seti UI file icons (the built-in icon theme, from VS Code theme-seti)', version: '1.148.0', licence: 'MIT', source: 'https://github.com/microsoft/vscode/tree/1.148.0/extensions/theme-seti', dir: 'src/renderer/src/ide/vendor/seti-ui' }
+]
 
 const readJson = (file) => JSON.parse(readFileSync(file, 'utf8'))
+
+// The grammars the app ships for languages VS Code does not (scripts/fetch-language-grammars.mjs): one entry per
+// source, read from the index that script writes, so this list cannot fall behind the files.
+const GRAMMARS = 'src/renderer/src/ide/vendor/grammars'
+const copiedGrammars = () => readJson(join(root, GRAMMARS, 'index.json')).map((g) => ({
+  name: `${g.languages.map((l) => l.name).join(' and ')} grammar and language configuration (${g.repo}, the ${g.extension} extension)`,
+  version: `${g.version}, commit ${g.commit.slice(0, 12)}`, licence: g.licence, source: g.source, dir: `${GRAMMARS}/${g.folder}`
+}))
 
 // Where `name` is installed, as Node would find it from `from`: the nearest node_modules going up.
 function find(name, from) {
@@ -85,6 +99,12 @@ function shipped() {
   return [...seen.values()].sort((a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version))
 }
 
+const copied = () => [...COPIED, ...copiedGrammars()].map((c) => {
+  const text = textsOf(join(root, c.dir))
+  if (!text) throw new Error(`${c.dir} has no LICENSE or NOTICE file`)
+  return { ...c, text }
+})
+
 function render(packages) {
   const byLicence = new Map()
   for (const p of packages) byLicence.set(p.licence, (byLicence.get(p.licence) ?? 0) + 1)
@@ -122,6 +142,14 @@ function render(packages) {
     '|---|---|---|---|',
     ...packages.map((p) => `| ${p.name} | ${p.version} | ${p.licence} | ${p.source} |`),
     '',
+    '## Files copied from other projects',
+    '',
+    'Kept in the source tree, each folder with its own LICENSE and NOTICE.',
+    '',
+    '| Files | From version | Licence | Source | Kept in |',
+    '|---|---|---|---|---|',
+    ...copied().map((c) => `| ${c.name} | ${c.version} | ${c.licence} | ${c.source} | ${c.dir} |`),
+    '',
     '## Licence texts',
     ''
   ]
@@ -130,6 +158,7 @@ function render(packages) {
     if (text) lines.push('```text', text.replace(/```/g, "'''"), '```', '')
     else lines.push(`No licence file in the package. Licence named in its package.json: ${[...new Set(group.map((p) => p.licence))].join(', ')}.`, '')
   }
+  for (const c of copied()) lines.push(`### ${c.name}`, '', '```text', c.text.replace(/```/g, "'''"), '```', '')
   return lines.join('\n')
 }
 

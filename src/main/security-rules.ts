@@ -27,6 +27,18 @@ export function isAppUrl(url: string | undefined, app: { rendererDir: string; de
   return false
 }
 
+// A sealed frame (an add-on's, or a live visual's: both are served on one scheme) keeps the one page it was made with.
+// - Its first load is let through: the frame is not on the scheme yet.
+// - After that nothing may navigate it, wherever to and whoever asks: its own page, another frame, the window.
+//   So a live visual cannot send its frame to an add-on's address, and no request for that address is ever made.
+// - The main frame is not this rule's: isAppUrl guards it.
+// - frameUrl null: the frame could not be named. Counted as leaving, so it is refused rather than guessed.
+export function isSealedFrameLeaving(nav: { isMainFrame: boolean; frameUrl: string | null }, sealedScheme: string): boolean {
+  if (nav.isMainFrame) return false
+  if (nav.frameUrl === null) return true
+  return nav.frameUrl.toLowerCase().startsWith(`${sealedScheme.toLowerCase()}:`)
+}
+
 // Links leave the app only for the web and email. file:, app handlers (vscode:, x-apple...:), javascript: and the
 // app's own decision-ide: links are refused, so a link in a reply can neither open a local file nor start a program.
 export function externalAllowed(url: string): boolean {

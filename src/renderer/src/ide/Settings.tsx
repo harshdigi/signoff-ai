@@ -1,5 +1,6 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { AccountSettings } from './Access'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { PLAIN } from '../../../shared/plain-words'
 import { CustomizeAsks } from '../chat/AutonomyEditor'
@@ -17,17 +18,21 @@ import { base, errText, itemKey, type CatalogItem, type Pin, type Workspace } fr
 import type { DeveloperState } from '../../../shared/developer-state'
 import { COPY_DAYS, copyDaysLabel, KEEP_FOREVER } from '../../../shared/copy-retention'
 import { developerChanged, useDeveloperMode } from './use-developer-mode'
+import LanguagesPage from './LanguagesPage'
+import type { FileTypes } from '../../../shared/file-types'
+import { IntakeSettings } from './Intake'
+import { NOT_YOUR_BILL } from '../../../shared/session-usage'
 
 // Settings (SIGNOFF-60): seven sections with a left list and a search box (settings-sections.ts).
 // - Every change is saved as it is made; a row shows "Saved", or why it was not saved. There is no Save button.
 // - Typing is saved once the keys stop. Closing (Done, Esc, a click outside) saves what is still waiting first,
 //   and stays open when that fails, so an edit is never dropped.
 // - Most values apply to sessions started afterwards (the system prompt is set at start); those rows say so.
-type S = { profile: 'developer' | 'product'; preferences: string; autoHandoff: boolean; handoffAt: number; branching: 'main' | 'stacked'; branchTemplate: string; flowDocs: string; nearbySkills: boolean; pins: Pin[]; onOpen: string | null; askTicket: boolean; defaultMode: Mode; tidyDecisions: boolean; confirmBeforeSignOff: boolean; speechLocale: string; speechAutoSend: boolean; autonomy: Autonomy; discuss: boolean; idleSuspendMinutes: number; betaGodMode: boolean; keepSessionsOnQuit: boolean; layout: Layout; showNeedNotices: boolean; keepTranscriptCopies: boolean; transcriptCopyDays: number | null; removeDoneWorktrees: boolean; coreSource: string; coreBaseRef: string; defaultEngine: 'claude' | 'antigravity'; sensitiveRules: SRules }
+type S = { sendDailyCounts: boolean; profile: 'developer' | 'product'; preferences: string; autoHandoff: boolean; handoffAt: number; branching: 'main' | 'stacked'; branchTemplate: string; flowDocs: string; nearbySkills: boolean; pins: Pin[]; onOpen: string | null; askTicket: boolean; defaultMode: Mode; tidyDecisions: boolean; confirmBeforeSignOff: boolean; speechLocale: string; speechAutoSend: boolean; autonomy: Autonomy; discuss: boolean; idleSuspendMinutes: number; betaGodMode: boolean; keepSessionsOnQuit: boolean; layout: Layout; showNeedNotices: boolean; keepTranscriptCopies: boolean; transcriptCopyDays: number | null; removeDoneWorktrees: boolean; coreSource: string; coreBaseRef: string; defaultEngine: 'claude' | 'antigravity'; sensitiveRules: SRules; fileIcons: 'seti' | 'none'; fileTypes: FileTypes; recordClaudeUsage: boolean }
 type Patch = Partial<S>
 
-// Where Settings opens: a section, or the Extensions & health page inside Advanced.
-export type SettingsStart = { section?: SectionId; page?: 'extensions' }
+// Where Settings opens: a section, the Extensions & health page inside Advanced, or the Languages page inside General.
+export type SettingsStart = { section?: SectionId; page?: 'extensions' | 'languages' }
 
 // ---- saving as you go -------------------------------------------------------------------------------------------
 type Mark = { state: 'saving' | 'saved' } | { state: 'error'; text: string }
@@ -125,12 +130,13 @@ export default function Settings({ close, changed, start, catalog, addons, custo
   const developer = dev.on
   const show = { developer }
   const sections = sectionsFor(show)
-  const [picked, setSection] = useState<SectionId>(start?.section ?? (start?.page ? 'advanced' : 'general'))
+  const [picked, setSection] = useState<SectionId>(start?.section ?? (start?.page === 'extensions' ? 'advanced' : 'general'))
   const section = sections.some((x) => x.id === picked) ? picked : 'general'
-  const [page, setPage] = useState<'rows' | 'extensions'>(start?.page ?? 'rows')
+  const [page, setPage] = useState<'rows' | 'extensions' | 'languages'>(start?.page ?? 'rows')
   const [q, setQ] = useState('')
   const found = searchRows(q, show)
   const extensions = page === 'extensions' && developer && !q.trim()
+  const languages = page === 'languages' && !q.trim()
 
   // Leaving saves what is waiting first; a failed save keeps the dialog open with the reason on its row.
   const leave = (then?: () => void): void => void saver.flush().then((ok) => { if (ok) { close(); then?.() } })
@@ -163,15 +169,28 @@ export default function Settings({ close, changed, start, catalog, addons, custo
         <div className="meta">Off: they stop. On: the app attaches to them again when it opens. Kept sessions use battery and memory while the app is closed.</div>
       </>
     ),
+    account: () => <AccountSettings sendCounts={s.sendDailyCounts} setSendCounts={(on) => saver.put('account', { sendDailyCounts: on })} />,
     health: () => (
       <>
         <AppHealthLine />
         {developer && <button className="link" onClick={() => { setQ(''); setSection('advanced'); setPage('extensions') }}>Details: Extensions &amp; health</button>}
       </>
     ),
+    languages: () => (
+      <>
+        <div className="meta">Go to definition, hover and error marks for each language whose language server is installed on this computer, and which language a file type opens as.</div>
+        <button onClick={() => { setQ(''); setSection('general'); setPage('languages') }}>Open Languages</button>
+      </>
+    ),
     developerMode: () => <DeveloperTools dev={dev} />,
 
     look: () => <LookSettings />,
+    fileIcons: () => (
+      <>
+        <label className="inline"><input type="checkbox" checked={s.fileIcons === 'seti'} onChange={(e) => saver.put('fileIcons', { fileIcons: e.target.checked ? 'seti' : 'none' })} /> Show a file icon for each file type</label>
+        <div className="meta">In Files, tabs, Changes and search. The icons are VS Code&apos;s Seti set and ship with the app.</div>
+      </>
+    ),
 
     profile: () => (
       <>
@@ -214,6 +233,13 @@ export default function Settings({ close, changed, start, catalog, addons, custo
         <div className="meta">Off: a click on an option answers the question at once. On: a click selects it (Claude&apos;s suggestion starts selected) and Approve, or ⌘⏎, signs it off. ↑ ↓ move between options either way.</div>
       </>
     ),
+    costRecording: () => (
+      <>
+        <label className="inline"><input type="checkbox" checked={s.recordClaudeUsage} onChange={(e) => saver.put('costRecording', { recordClaudeUsage: e.target.checked })} /> Record cost and plan use from Claude Code</label>
+        <div className="meta">On: each session Signoff starts gets a status line command that records what Claude Code itself reports: its cost estimate, and how much of your plan&apos;s 5-hour and weekly limit is used. Your own Claude Code settings are not changed. A status line you set in ~/.claude/settings.json is still shown; one set in a project&apos;s files is not run. Off: sessions start without it and their cost reads &quot;not recorded&quot;. Applies to sessions started after the change. Sessions you start in your own terminal are never recorded.</div>
+        <div className="meta">{NOT_YOUR_BILL}</div>
+      </>
+    ),
 
     ticketAsk: () => (
       <label className="inline"><input type="checkbox" checked={s.askTicket} onChange={(e) => saver.put('ticketAsk', { askTicket: e.target.checked })} /> When a task starts without a ticket, Claude asks whether to create one, use an existing one, or go without</label>
@@ -226,6 +252,8 @@ export default function Settings({ close, changed, start, catalog, addons, custo
         <div className="meta">{'{KEY}'} = the subtask&apos;s ticket key (else the ticket&apos;s), {'{TICKET}'}, {'{n}'}, {'{slug}'} from the title.</div>
       </>
     ),
+
+    issueIntake: () => <IntakeSettings />,
 
     trusted: () => <TrustedFolders setWs={setWs} />,
     protected: () => <ProtectedAreas s={s} saver={saver} />,
@@ -299,7 +327,7 @@ export default function Settings({ close, changed, start, catalog, addons, custo
     ),
     extensions: () => (
       <>
-        <div className="meta">Add-ons and their language servers, what the app is running, and finished work folders that were kept.</div>
+        <div className="meta">Add-ons, what the app is running, and finished work folders that were kept.</div>
         <button onClick={() => setPage('extensions')}>Open Extensions &amp; health</button>
       </>
     )
@@ -316,7 +344,7 @@ export default function Settings({ close, changed, start, catalog, addons, custo
       </div>
     )
   }
-  const title = extensions ? 'Advanced' : q.trim() ? `Search: ${q.trim()}` : SECTIONS.find((x) => x.id === section)!.title
+  const title = extensions ? 'Advanced' : languages ? 'General' : q.trim() ? `Search: ${q.trim()}` : SECTIONS.find((x) => x.id === section)!.title
   const views = s ? body(s) : null
   return (
     <div className="overlay" onMouseDown={() => leave()}>
@@ -336,6 +364,7 @@ export default function Settings({ close, changed, start, catalog, addons, custo
             {loadErr && <div className="err">{loadErr}</div>}
             {!views ? <p className="meta">Loading…</p>
               : extensions ? <ExtensionsHealth addons={addons} customize={() => leave(customize)} openSession={(id) => leave(() => openSession(id))} back={() => setPage('rows')} />
+              : languages ? <LanguagesPage back={() => setPage('rows')} fileTypes={s!.fileTypes} saveFileTypes={(next) => saver.put('languages', { fileTypes: next })} saveError={saver.marks.languages?.state === 'error' ? saver.marks.languages.text : null} />
               : q.trim() ? (found.length ? found.map((r) => row(r, views, true)) : <p className="meta">Nothing in Settings matches “{q.trim()}”.</p>)
               : rowsIn(section, show).map((r) => row(r, views, false))}
           </div>
@@ -409,7 +438,7 @@ function Assistant({ s, saver, showTerminal }: { s: S; saver: Saver; showTermina
 }
 
 // ---- General ----------------------------------------------------------------------------------------------------
-// Developer tools (main/developer-mode.ts): add-ons, language servers, Customize Signoff and your own builds.
+// Developer tools (main/developer-mode.ts): add-ons (and the language servers they name), Customize Signoff and your own builds.
 // - The switch only asks: the main process shows a macOS dialog, and nothing changes until you agree there.
 // - Not saved with the other settings, so it has no "Saved" tick; the window reads the state again afterwards.
 function DeveloperTools({ dev }: { dev: DeveloperState }): React.JSX.Element {
@@ -420,7 +449,7 @@ function DeveloperTools({ dev }: { dev: DeveloperState }): React.JSX.Element {
   }
   return (
     <>
-      <label className="inline"><input type="checkbox" checked={dev.on} onChange={(e) => ask(e.target.checked)} /> Turn on add-ons, language servers and your own builds of the app</label>
+      <label className="inline"><input type="checkbox" checked={dev.on} onChange={(e) => ask(e.target.checked)} /> Turn on add-ons and your own builds of the app</label>
       <div className="meta">Warning: these run code with everything this app can do. Leave it off unless you wrote or read that code. {dev.on ? `On: the Advanced section is in the list on the left.${dev.migrated ? ' It is on because this computer already had add-ons.' : ''}` : 'You confirm in a system dialog.'}</div>
       {err && <div className="err">{err}</div>}
     </>

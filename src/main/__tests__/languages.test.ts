@@ -11,7 +11,7 @@ describe('code block languages', () => {
 
   it('once the editor services run, their registry answers first; the built-in list covers the time before', () => {
     expect(languageOf('a/b.tsx')).toBe('typescriptreact')
-    setLanguageRegistry({ byPath: (p) => (p.endsWith('.toml') ? 'toml' : null), byName: (n) => (n === 'toml' ? 'toml' : null) })
+    setLanguageRegistry({ byPath: (p) => (p.endsWith('.toml') ? 'toml' : null), byName: (n) => (n === 'toml' ? 'toml' : null), all: () => [{ id: 'toml', name: 'TOML' }] })
     expect([languageOf('x/Cargo.toml'), languageOf('app/models/order.rb'), fenceLanguage('toml')]).toEqual(['toml', 'ruby', 'toml'])
   })
 

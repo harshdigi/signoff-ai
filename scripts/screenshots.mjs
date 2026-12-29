@@ -22,6 +22,14 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 // The real path (macOS: /private/var/... not /var/...), so it matches the folder the CLI records for each session.
 const demo = realpathSync(mkdtempSync(join(tmpdir(), 'signoff-demo-')))
 const data = join(demo, 'data')
+// Whatever happens below, nothing is left behind. The demo's tmux server is named by its full path, so this can never
+// reach the one your own sessions run in.
+let app
+process.on('exit', () => {
+  try { app?.kill() } catch { /* already gone */ }
+  try { execFileSync('tmux', ['-S', join(demo, `tmux-${process.getuid()}`, 'decision-ide'), 'kill-server'], { stdio: 'ignore' }) } catch { /* no session was started */ }
+  rmSync(demo, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+})
 const repo = join(demo, 'storefront')
 mkdirSync(data)
 mkdirSync(repo)
@@ -131,8 +139,7 @@ so('post', '--session', LEAD, '--ticket', 'ABC-42', '--id', 'D1', '--question', 
   '--option', 'Charge the card for the rest :: one checkout, gift card first, card pays the remainder', '--option', "Ask for another gift card :: customer can stack cards; slower checkout",
   '--option', "Refuse partial cover :: simplest, but customers with small balances can't use them", '--recommend', 'Charge the card for the rest :: matches what customers expect and keeps checkout one step',
   '--evidence', 'app/services/checkout/charge_order.rb:13-18 :: balance first, remainder to the card', '--if-wrong', 'Easy to change before release; after release it changes what customers are charged.')
-so('post', '--session', LEAD, '--ticket', 'ABC-42', '--id', 'D2', '--question', 'Can a gift card be used across several orders?', '--option', 'Yes, until the balance is zero :: like a store card', '--option', 'No, one order only :: simpler accounting', '--recommend', 'Yes, until the balance is zero :: customers expect a balance to carry over')
-so('answer', '--ticket', 'ABC-42', '--id', 'D2', '--text', 'Yes, until the balance is zero')
+so('post', '--session', LEAD, '--ticket', 'ABC-42', '--id', 'D2', '--level', 'inform', '--evidence', 'app/models/gift_card.rb:12 :: only the used part is taken off the balance', '--question', 'Can a gift card be used across several orders?', '--option', 'Yes, until the balance is zero :: like a store card', '--option', 'No, one order only :: simpler accounting', '--recommend', 'Yes, until the balance is zero :: customers expect a balance to carry over')
 so('post', '--session', LEAD, '--ticket', 'ABC-42', '--id', 'D3', '--question', 'Should expired gift cards still show their balance to the customer?', '--context', 'Cards expire after 12 months; the balance stays in the database.', '--option', 'Show it, greyed out :: honest, may cause support tickets', '--option', 'Hide it :: cleaner, but looks like the money vanished', '--recommend', 'Show it, greyed out :: clearer for customers')
 so('post', '--session', IMPL1, '--ticket', 'ABC-42', '--id', 'D4', '--question', 'Commit the gift card model on this branch with the message below?', '--action', 'consent',
   '--context', '3 files: gift_card.rb, charge_order.rb, charge_order_spec.rb. Specs pass.', '--recommend', 'Approve :: specs green, change is small',
@@ -141,8 +148,11 @@ so('post', '--session', IMPL2, '--ticket', 'ABC-42', '--id', 'D5', '--question',
 so('test', 'add', '--session', LEAD, '--title', 'Gift card covers the whole order', '--steps', 'Order of 30.00, card with 50.00', '--expected', 'Card balance 20.00, no card charge')
 so('test', 'add', '--session', LEAD, '--title', 'Gift card covers part of the order', '--steps', 'Order of 50.00, card with 20.00', '--expected', 'Card balance 0, card charged 30.00')
 so('test', 'set', '--session', LEAD, '--idx', '1', '--status', 'pass', '--evidence', 'spec/services/checkout/charge_order_spec.rb:2')
-writeFileSync(join(demo, 'review.patch'), ['--- a/app/services/checkout/charge_order.rb', '+++ b/app/services/checkout/charge_order.rb', '@@ -14,1 +14,2 @@', '-        @gift_card.redeem!(covered)', '+        @gift_card.redeem!(covered) if covered.positive?', '+        # a zero-balance card is skipped, not redeemed', ''].join('\n'))
-so('propose', '--session', REV, '--ticket', 'ABC-42', '--title', 'Skip zero-balance gift cards', '--patch', join(demo, 'review.patch'), '--summary', 'Redeeming 0 opens a lock for nothing; skip it.', '--file', 'app/services/checkout/charge_order.rb')
+writeFileSync(join(demo, 'review.patch'), [
+  '--- a/app/services/checkout/charge_order.rb', '+++ b/app/services/checkout/charge_order.rb', '@@ -14,1 +14,2 @@', '-        @gift_card.redeem!(covered)', '+        @gift_card.redeem!(covered) if covered.positive?', '+        # a zero-balance card is skipped, not redeemed',
+  '--- /dev/null', '+++ b/db/migrate/20261013_add_gift_card_expiry.rb', '@@ -0,0 +1,5 @@', '+class AddGiftCardExpiry < ActiveRecord::Migration[7.1]', '+  def change', '+    add_column :gift_cards, :expires_on, :date', '+  end', '+end',
+  '--- a/app/models/gift_card.rb', '+++ b/app/models/gift_card.rb', '@@ -5,0 +6,2 @@', '+  scope :usable, -> { where("expires_on >= ?", Date.current) }', '+', ''].join('\n'))
+so('propose', '--session', REV, '--ticket', 'ABC-42', '--title', 'Skip zero-balance and expired gift cards', '--patch', join(demo, 'review.patch'), '--summary=- [verified app/models/gift_card.rb:8] Redeeming 0 takes a row lock for nothing, so it is skipped.\n- [inferred] Expired cards drop out of the list a customer sees.')
 write('config/routes.rb', `Rails.application.routes.draw do
   resources :orders, only: %i[show create]
   resources :gift_cards, only: %i[show]
@@ -169,13 +179,14 @@ UPDATE sessions SET state='waiting', parent_id='${LEAD}', role='reviewer' WHERE 
 UPDATE sessions SET state='done', note='3 flow docs written' WHERE id='${DOCS}';
 UPDATE decisions SET product_note='Product to confirm the copy and whether support can refund expired balances.', product_at='2026-10-13T15:50:00+05:30' WHERE id='ABC-42/D3';
 INSERT INTO settings(key,value) VALUES('workspace', json('{"current":"${repo}","recent":["${repo}"],"trusted":["${repo}"]}')) ON CONFLICT(key) DO UPDATE SET value=excluded.value;
-INSERT INTO settings(key,value) VALUES('app', json('{"docsOffered":["${repo}"],"maxChildren":3}')) ON CONFLICT(key) DO UPDATE SET value=excluded.value;`)
+INSERT INTO settings(key,value) VALUES('app', json('{"docsOffered":["${repo}"],"maxChildren":3,"tourDone":true,"shareFunes":false}')) ON CONFLICT(key) DO UPDATE SET value=excluded.value;`)
 
 // ---- 2. the app, pointed at the demo ---------------------------------------------------------------------------
-const env = { ...process.env, SIGNOFF_USER_DATA: data }
-delete env.ELECTRON_RUN_AS_NODE
-const app = spawn(ELECTRON, [ROOT, `--remote-debugging-port=${PORT}`], { env, stdio: 'ignore' })
-const cleanup = () => { try { app.kill() } catch { /* already gone */ } rmSync(demo, { recursive: true, force: true }) }
+// Kept apart from an installed Signoff AI: its own tmux server (quitting the demo can never stop your sessions),
+// no Keychain, and none of the names a session's terminal carries.
+const env = { ...process.env, SIGNOFF_USER_DATA: data, TMUX_TMPDIR: demo }
+for (const k of Object.keys(env)) if (/^(ELECTRON_RUN_AS_NODE|DECISION_IDE_|SIGNOFF_SOCK|CLAUDE|TMUX$|TMUX_PANE)/.test(k)) delete env[k]
+app = spawn(ELECTRON, [ROOT, `--remote-debugging-port=${PORT}`, '--use-mock-keychain'], { env, stdio: 'ignore' })
 
 try {
   // ---- 3. the screens ------------------------------------------------------------------------------------------
@@ -211,19 +222,19 @@ try {
   await send('Page.reload')
   await sleep(3500)
 
-  await view('Decisions'); await click('.side-item', 'All decisions')
+  await view('Needs you'); await click('.side-head button[title^="Show all"]')
   await shot('decisions')
 
   await view('Sessions'); await click('.session-row', 'Gift cards at checkout'); await sleep(1500)
   await click('.session-tabs button', 'Chat')
   await shot('session-chat')
 
-  await click('.session-tabs button', 'Files changed'); await sleep(1200)
+  await click('.session-tabs button', 'Changes'); await sleep(1200)
   await click('.scopes button', 'Ticket'); await sleep(2000)
   await click('.rv-file', 'charge_order.rb'); await sleep(3000)
   await shot('review-diff')
 
-  await click('.session-tabs button', 'Test plan')
+  await click('.session-tabs button', 'Tests'); await sleep(1200)
   await shot('test-plan')
 
   await view('Search')
@@ -232,12 +243,16 @@ try {
   await click('.sr-line'); await sleep(2500)
   await shot('search')
 
-  await view('Workflows')
+  // Teams sits behind Show advanced tools.
+  await js(`window.api.settings.save({ layout: 'pro' })`)
+  await send('Page.reload'); await sleep(3500)
+  await click('.rail-more button'); await click('.rail-flyout div', 'Teams'); await sleep(1000)
   await js(`document.querySelectorAll('.wf-how, .wf-pick').forEach((d) => (d.open = true))`)
   await click('.wf-row', 'Implement + review')
   await shot('workflows')
   ws.close()
 } finally {
-  // ---- 4. nothing left behind ----------------------------------------------------------------------------------
-  cleanup()
+  // ---- 4. nothing left behind: the app quits first, then the exit handler above clears the demo ----------------
+  app.kill()
+  await Promise.race([new Promise((r) => app.once('exit', r)), sleep(5000)])
 }

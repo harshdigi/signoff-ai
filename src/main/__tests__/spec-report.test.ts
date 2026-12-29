@@ -12,7 +12,7 @@ describe('spec report', () => {
       title: 'ABC-1', at: new Date(0),
       specs: [{ repo: 'svc', root: '/r', file: 'spec/a_spec.rb', framework: 'rspec' }, { repo: 'svc', root: '/r', file: 'spec/b_spec.rb', framework: 'rspec' }],
       runs: [run('spec/a_spec.rb', [ex('spec/a_spec.rb', 'a old', 'failed', 'old')], 1), run('spec/a_spec.rb spec/c_spec.rb', [ex('spec/a_spec.rb', 'a works', 'passed'), ex('spec/a_spec.rb', 'a rejects', 'failed', 'expected 404\ngot 200')], 2)],
-      cases: [{ plan: 'ABC-1', idx: 1, title: 'Creator sees sessions', steps: '', expected: '', status: 'pass', verified_by: 'claude', evidence: 'spec/a_spec.rb:4 green', created_at: '', updated_at: '' }],
+      cases: [{ plan: 'ABC-1', idx: 1, title: 'Creator sees sessions', steps: '', expected: '', status: 'pass', verified_by: 'claude', evidence: 'spec/a_spec.rb:4 green', created_at: '', updated_at: '', criterion: null, criterion_version: null, verified_session: null }],
       review: null
     })
     expect(md).toContain('- Spec files changed: 2 (1 run, 1 not run)')

@@ -3,6 +3,7 @@
 import { app, dialog, ipcMain, protocol, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import bootstrap from './addon-frame/bootstrap.js?raw'
 import { ADDON_SCHEME, serveAddonFile } from './addon-scheme'
+import { liveFrames } from './visual-live'
 import type { AddonHost, ConfirmApproval, CrashPhase } from './addon-host'
 import type { AddonBroker } from './addon-broker'
 import { relaunchArgs } from './safe-mode'
@@ -11,6 +12,7 @@ import type { Store } from './store'
 import type { AddonUpkeep } from './addon-upkeep'
 import type { CoreManager } from './core-manager'
 import type { DeveloperGate } from './developer-mode'
+import { askWithDetails } from './ask-dialog'
 
 // Chromium switches an add-on's frame relies on (SIGNOFF-61). They hold for the whole app, which is the point:
 // nothing in the app's window uses Chromium's network (the page's CSP is 'self'; the main process has no net calls).
@@ -38,26 +40,25 @@ export function registerAddonSchemePrivileges(): void {
   app.on('web-contents-created', (_e, contents) => contents.setWebRTCIPHandlingPolicy(WEBRTC_POLICY))
 }
 
-// The macOS dialog that allows a code add-on. Drawn by the main process: script in the page cannot answer it.
-// "Not now" is the default button and what Escape gives.
-export const approvalDialog = (window: () => BrowserWindow | null): ConfirmApproval => async (q) => {
-  const options = {
-    type: 'question' as const, message: q.message, detail: q.detail, buttons: [q.yes, q.no], defaultId: 1, cancelId: 1,
-    ...(q.checkbox ? { checkboxLabel: q.checkbox, checkboxChecked: false } : {})
-  }
-  const w = window()
-  const r = w ? await dialog.showMessageBox(w, options) : await dialog.showMessageBox(options)
-  return { ok: r.response === 0, trust: r.response === 0 && !!q.checkbox && r.checkboxChecked === true }
-}
+// The macOS dialog that allows a code add-on, or one of the app's own language servers (ipc-languages.ts).
+// Drawn by the main process: script in the page cannot answer it. Its words, and the "Details…" step: ask-dialog.ts.
+export const approvalDialog = (window: () => BrowserWindow | null): ConfirmApproval => (q) =>
+  askWithDetails((options) => {
+    const w = window()
+    return w ? dialog.showMessageBox(w, options) : dialog.showMessageBox(options)
+  }, q)
 
 // After ready: serve add-on files, and the window's add-on calls. changed() tells the window to list again.
 // upkeep: add-ons held off after an update, and notices; core: your private copy of the app (SIGNOFF-59 steps 6, 7).
 // developer: the developer switch (developer-mode.ts). Off: only data-only add-ons are listed and served, core state
 // is null, and every other call here is refused (the host itself lets through what is about a data-only add-on).
 // broker: what a frame's call may do (addon-broker.ts). confirm: the macOS dialog that allows a code add-on.
-// There is no call that approves: addons:review only opens that dialog.
+// There is no call that approves: addons:review only opens that dialog, and only the Review button calls it: the
+// app never opens it by itself (SIGNOFF-63).
 export function registerAddonIpc(host: AddonHost, changed: () => void, db: Store, createChat: CreateChat, upkeep: AddonUpkeep, core: CoreManager, developer: DeveloperGate, broker: AddonBroker, confirm: ConfirmApproval): void {
-  protocol.handle(ADDON_SCHEME, (req) => serveAddonFile(host.dir, req.url, { developerOn: developer.on(), bootstrap }))
+  // A live visual's page (visual-live.ts) shares the scheme under a host no add-on can have; it is answered first
+  // and never reaches the add-on files, their manifests or the developer switch.
+  protocol.handle(ADDON_SCHEME, (req) => liveFrames.serve(req.url) ?? serveAddonFile(host.dir, req.url, { developerOn: developer.on(), bootstrap }))
   const then = async (p: Promise<unknown>): Promise<void> => { await p; changed() }
   // A handler that needs developer tools: refused before it does anything while they are off.
   const handle = <A extends unknown[]>(channel: string, fn: (...a: A) => unknown): void =>
@@ -75,12 +76,14 @@ export function registerAddonIpc(host: AddonHost, changed: () => void, db: Store
     if (e.senderFrame !== e.sender.mainFrame) throw new Error('refused addons:call: not from the app\'s own page')
     return broker.call(id, method, args)
   })
-  // Opens the macOS dialog for one add-on. auto: the app asking by itself, once per version.
-  handle('addons:review', async (id: string, auto: boolean) => {
-    const r = await host.review(String(id), confirm, auto === true)
-    if (r.asked) changed()
+  // Opens the macOS dialog for one add-on: your click on Review.
+  handle('addons:review', async (id: string) => {
+    const r = await host.review(String(id), confirm)
+    changed()
     return r
   })
+  // Removes an add-on that is now built into the app (the host refuses any other).
+  handle('addons:removeBuiltIn', (id: string) => then(host.removeBuiltIn(String(id))))
   // An add-on held off after an update goes on only once it passes the check.
   // Not behind developer.require(): you can switch a data-only add-on off without developer tools; the host refuses the rest.
   ipcMain.handle('addons:setEnabled', (_e, id: string, on: boolean) => {

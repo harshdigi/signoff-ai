@@ -63,6 +63,21 @@ const COMMANDS: Record<string, { how: 'served' | 'refused'; steps: () => Step[] 
   ] },
   list: { how: 'served', steps: (): Step[] => [{ args: ['list', '--ticket', 'ABC-1', '--open'], code: 0, out: /^ABC-1\/D1 \[open\] Round up or down\?/ }] },
   plan: { how: 'served', steps: (): Step[] => [{ args: ['plan', '--ticket', 'ABC-1', '--id', 'D4', '--file', file('plan.md', '1. Add GiftCard\n2. Redeem at checkout\n')], code: 0, out: /^ABC-1\/D4$/ }] },
+  // SIGNOFF-62: the requirement card, where it stands, and the result card (which needs the requirement approved).
+  require: { how: 'served', steps: (): Step[] => [
+    { args: ['require', '--ticket', 'ABC-1', '--id', 'D20', '--goal', 'Totals round up', '--criterion', 'A total of 1.5 shows 2', '--out-of-scope', 'Refunds'], code: 0, out: /^ABC-1\/D20\nversion 1 of the requirement for ABC-1, 1 criterion: waits for the user\./ },
+    { args: ['require', '--ticket', 'ABC-1', '--id', 'D21', '--goal', 'No criteria'], code: 1, err: /^signoff: a requirement needs at least one criterion/ }
+  ] },
+  requirement: { how: 'served', steps: (): Step[] => [{ args: ['requirement'], code: 1, err: /^signoff: the requirement for ABC-1 \(ABC-1\/D20, version 1\) is not approved yet/ }] },
+  deliver: { how: 'served', steps: (): Step[] => [
+    { args: ['deliver', '--ticket', 'ABC-1', '--id', 'D22', '--built-file', file('built.md', '- [verified app/order.rb:3] rounds up\n')], code: 1, err: /^signoff: the requirement for ABC-1 \(ABC-1\/D20, version 1\) is not approved yet/ },
+    { args: ['deliver', '--ticket', 'ABC-1', '--id', 'D22', '--built-file', file('built-bare.md', '- rounds up\n')], code: 1, err: /^signoff: each point of what was built starts with \[verified/ }
+  ] },
+  cost: { how: 'served', steps: (): Step[] => [
+    { args: ['cost'], code: 0, out: /^Time and cost of this session\nSession +Role +Time +Turns +Tokens in +Tokens out +Cost \(USD\)\nGift cards +session +not recorded +not recorded +not recorded +not recorded +not recorded\nTime: not recorded\./ },
+    { args: ['cost', '--ticket', 'ABC-1'], code: 0, out: /^Time and cost of ABC-1, 1 session\n[^\n]+\nGift cards [^\n]+\nTotal +not recorded +not recorded +not recorded +not recorded +not recorded\nTime: not recorded\.\nCost: not recorded/ },
+    { args: ['cost', '--ticket', 'ABC-404'], code: 1, err: /^signoff: no session is recorded for ABC-404$/ }
+  ] },
   wait: { how: 'served', steps: (): Step[] => [
     { args: ['wait', '--ticket', 'ABC-1', '--id', 'D1', '--timeout', '1', '--interval', '0.2'], code: 2, out: /^\{"type":"timeout","still_open":\["ABC-1\/D1"\]\}$/ },
     { args: ['wait', '--ticket', 'ABC-1', '--id', 'D2', '--timeout', '1', '--interval', '0.2'], code: 0, out: /"type":"answer","id":"ABC-1\/D2".*"by":"claude"/ },
@@ -99,6 +114,7 @@ const COMMANDS: Record<string, { how: 'served' | 'refused'; steps: () => Step[] 
     { args: ['comment', 'reply', '--id', 'c999', '--text', 'x'], code: 1, err: /^signoff: no comment/ }
   ] },
   recall: { how: 'served', steps: (): Step[] => [{ args: ['recall', 'round', 'up'], code: 0, out: /\[decision ABC-1\/D1 · ABC-1 · \d{4}-\d\d-\d\d\]/ }] },
+  visuals: { how: 'served', steps: (): Step[] => [{ args: ['visuals'], code: 0, out: /^# Visual blocks: reference\n[\s\S]*## flow\n[\s\S]*## live\n/ }] },
   docs: { how: 'served', steps: (): Step[] => [
     { args: ['docs', 'for', 'app/order.rb'], code: 0, out: /^orders\/CLAUDE\.md:3 {2}\[Order total\] {2}-> app\/order\.rb:2/ },
     { args: ['docs', 'find', 'total'], code: 0, out: /^orders\/CLAUDE\.md/ },
@@ -121,12 +137,23 @@ const COMMANDS: Record<string, { how: 'served' | 'refused'; steps: () => Step[] 
   test: { how: 'served', steps: (): Step[] => [
     { args: ['test', 'add', '--title', 'Rounds up', '--steps', 'buy one', '--expected', '2'], code: 0, out: /^#1 \[pending\] Rounds up$/ },
     { args: ['test', 'set', '--idx', '1', '--status', 'pass', '--evidence', 'spec ran'], code: 0, out: /^#1 \[pass by claude\] Rounds up$/ },
-    { args: ['test', 'list'], code: 0, out: /^#1 \[pass by claude\] Rounds up$/ }
+    { args: ['test', 'list'], code: 0, out: /^#1 \[pass by claude\] Rounds up$/ },
+    { args: ['test', 'set', '--idx', '1', '--criterion', '1'], code: 1, err: /^signoff: the requirement for ABC-1 \(ABC-1\/D20, version 1\) is not approved yet/ }
   ] },
   run: { how: 'served', steps: (): Step[] => [
     { args: ['run', 'add', '--label', 'Server', '--command', 'bin/dev', '--group', 'launch'], code: 0, out: /^launch\tServer\tbin\/dev$/ },
     { args: ['run', 'list'], code: 0, out: /^launch\tServer\tbin\/dev$/ },
-    { args: ['run', 'remove', '--label', 'Server'], code: 0, out: /^$/ }
+    { args: ['run', 'remove', '--label', 'Server'], code: 0, out: /^$/ },
+    // SIGNOFF-62: the group gate, the repo's own checks the app runs before a team hand-over.
+    { args: ['run', 'add', '--label', 'test', '--command', 'true', '--group', 'gate'], code: 0, out: /^gate\ttest\ttrue$/ },
+    { args: ['run', 'remove', '--label', 'test'], code: 0, out: /^$/ }
+  ] },
+  // SIGNOFF-62: a session proposes a repo's gate; the user signs it (gate-cli.test.ts runs the whole way).
+  gate: { how: 'served', steps: (): Step[] => [
+    { args: ['gate', 'suggest'], code: 0, out: /^No gate is set for .*shop_service\.\nNo check found: / },
+    { args: ['gate', 'propose', '--ticket', 'ABC-1', '--id', 'D30', '--command', 'test :: make test', '--found', 'test :: Makefile:1'], code: 1, err: /^signoff: test: Makefile is not a file in this repo\. / },
+    // Inside a Claude session the gate group is not a session's to write.
+    { args: ['run', 'add', '--label', 'test', '--command', 'true', '--group', 'gate'], env: { CLAUDECODE: '1' }, code: 1, err: /^signoff: a session does not set or change a repo's gate\. / }
   ] },
   team: { how: 'served', steps: (): Step[] => [
     { args: ['team', 'list'], code: 0, out: /\S/ },
@@ -136,6 +163,18 @@ const COMMANDS: Record<string, { how: 'served' | 'refused'; steps: () => Step[] 
   split: { how: 'served', steps: (): Step[] => [{ args: ['split', '--ticket', 'ABC-1', '--id', 'D8', '--piece', 'Model :: add the table'], code: 1, err: /^signoff: / }] },
   done: { how: 'served', steps: (): Step[] => [{ args: ['done', '--summary', 'finished'], code: 1, err: /^signoff: / }] },
   pass: { how: 'served', steps: (): Step[] => [{ args: ['pass', '--of', 'nobody'], code: 1, err: /^signoff: / }] },
+  // SIGNOFF-62: the review loop. s1 is in no team here, so each is the CLI's own refusal (gate-cli.test.ts runs a team).
+  finding: { how: 'served', steps: (): Step[] => [
+    { args: ['finding', 'list'], code: 0, out: /^no findings$/ },
+    { args: ['finding', 'send', '--of', 's1'], code: 1, err: /^signoff: signoff finding add, send, close, reopen and withdraw are for the reviewer in a team$/ },
+    { args: ['finding', 'answer', '--id', '1', '--fixed', 'x'], code: 1, err: /^signoff: no finding #1$/ },
+    { args: ['finding', 'nope'], code: 2, err: /^signoff: finding add \| send \| close \| reopen \| withdraw \| answer \| list$/ }
+  ] },
+  // SIGNOFF-62, step 3: where a factory job stands. s1 leads no setup with stages, so its ticket has none.
+  job: { how: 'served', steps: (): Step[] => [
+    { args: ['job'], code: 1, err: /^signoff: no job for ABC-1\. A job starts when a session leads a team setup with stages/ },
+    { args: ['job', 'set'], code: 2, err: /^signoff: signoff job \[--ticket K\] \| events/ }
+  ] },
   inbox: { how: 'served', steps: (): Step[] => [{ args: ['inbox'], code: 0, out: /The user answered ABC-1\/D1|^$/ }] },
   monitor: { how: 'served', steps: (): Step[] => [{ args: ['monitor'], code: 1, out: /^waits for the user: after\.monitor is not handed to Claude in this session; they start it from Ship$/ }] },
   // graphify may or may not be on this Mac; either way the answer is the CLI's own.
@@ -152,6 +191,8 @@ const COMMANDS: Record<string, { how: 'served' | 'refused'; steps: () => Step[] 
     { args: ['hook', 'session-start', '--terminal'], input: JSON.stringify({ session_id: 's4', cwd: repo }), env: { DECISION_IDE_APP: '1' }, code: 0, out: /^$/ },
     { args: ['hook', 'stop'], input: JSON.stringify({ session_id: 's1', stop_hook_active: false }), code: 0, out: /^(\{"decision":"block".*)?$/ },
     { args: ['hook', 'activity', 'UserPromptSubmit'], input: JSON.stringify({ session_id: 's1', prompt: 'hi' }), code: 0, out: /^$/ },
+    // The status line of a session the app started: Claude Code's own numbers are recorded, and a line comes back.
+    { args: ['hook', 'statusline'], input: JSON.stringify({ session_id: 's1', cost: { total_cost_usd: 0.84 } }), env: { DECISION_IDE_SESSION: 's1' }, code: 0, out: /est\. \$0\.84$/ },
     { args: ['hook', 'nope'], input: JSON.stringify({ session_id: 's1' }), code: 1, err: /^signoff hook: hook is session-start, permission or stop$/ }
   ] },
   // No folder is open on this board, so no Claude is started: the answer is the CLI's own.

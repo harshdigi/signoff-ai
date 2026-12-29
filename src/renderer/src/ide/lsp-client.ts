@@ -2,12 +2,14 @@
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import type { AddonsState, LanguageServerSpec } from '../../../shared/addon-api'
 import type { LspLocationRequest, LspNotification, LspOpened, LspRequest, LspSpots } from '../../../shared/lsp'
+import { APP_SERVERS, type LanguagesState } from '../../../shared/language-servers'
 
 // The window's side of a language server (main/lsp-host.ts runs it). Pure: the IPC comes in as a transport.
 // - A session is one server for one repo root. It starts when its first document opens, and keeps the documents
 //   open in the editor, so when main stops the server (idle, crash) the next call starts it again and re-opens them.
 // - Edits are sent as the server asks: none, the whole text, or just the changes.
 export type LspTransport = {
+  // addonId: the add-on that declares the server, or APP_SERVERS for one of the app's own.
   open(addonId: string, serverId: string, root: string): Promise<LspOpened>
   request(key: string, method: LspRequest, params: unknown): Promise<unknown>
   locations(key: string, method: LspLocationRequest, params: unknown): Promise<LspSpots>
@@ -22,6 +24,12 @@ type Capability = 'definitionProvider' | 'referencesProvider' | 'hoverProvider' 
 export function serversIn(state: AddonsState | null): ServerOffer[] {
   if (!state || state.safeMode) return []
   return state.addons.filter((a) => a.status === 'ready').flatMap((a) => (a.manifest?.languageServers ?? []).map((spec) => ({ addonId: a.id, spec })))
+}
+
+// The app's own servers that are on (you allowed the program; main/language-servers.ts), as offers owned by the app.
+export function appServers(state: LanguagesState | null): ServerOffer[] {
+  return (state?.languages ?? []).flatMap((l) => (l.status === 'on' && l.server
+    ? [{ addonId: APP_SERVERS, spec: { id: l.server.id, languages: l.languages, command: l.server.command, args: l.server.args } }] : []))
 }
 
 const NOT_RUNNING = /is not running/
@@ -128,7 +136,8 @@ function syncKind(sync: unknown): 0 | 1 | 2 {
   return n === 1 || n === 2 ? n : 0
 }
 
-// Sessions by (add-on, server, root): the first server of a ready add-on that serves the language.
+// Sessions by (owner, server, root): the first offer that serves the language. An add-on's server comes before the
+// app's own for the same language (lsp-offers.ts orders them).
 export class LspClients {
   private sessions = new Map<string, LspSession>()
   private offers: ServerOffer[] = []

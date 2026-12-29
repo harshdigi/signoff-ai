@@ -1,5 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { chosenLanguage, type FileTypes } from '../../../shared/file-types'
+import { EXTRA_FILE_ENDINGS } from '../../../shared/language-servers'
 
 // Editor language ids (VS Code's) by file extension, and for the language named on a Markdown code fence (```ruby).
 // Once the editor services run, their registry answers first (every language VS Code ships, and add-ons' languages);
@@ -12,10 +14,18 @@ const BY_EXT: Record<string, string> = {
 }
 
 // The editor services' own registry (editor-services.ts sets it once they run): a path's language, and a language
-// named by its id or alias.
-export type LanguageRegistry = { byPath(path: string): string | null; byName(name: string): string | null }
+// named by its id or alias, and every language it has (for Settings → Languages → File types).
+export type LanguageName = { id: string; name: string }
+export type LanguageRegistry = { byPath(path: string): string | null; byName(name: string): string | null; all(): LanguageName[] }
 let registry: LanguageRegistry | null = null
 export const setLanguageRegistry = (r: LanguageRegistry): void => { registry = r }
+
+// The languages a file type can be set to: the editor's own once it runs, else the common ones below.
+export const languageChoices = (): LanguageName[] => registry?.all() ?? [...KNOWN].sort().map((id) => ({ id, name: id }))
+
+// Your own file type choices (Settings → Languages; shared/file-types.ts): asked first for every path.
+let fileTypes: FileTypes = {}
+export const setFileTypes = (types: FileTypes): void => { fileTypes = types }
 
 // Extensions an add-on's language claims (editor.registerLanguage); checked before the built-in list.
 const FROM_ADDONS = new Map<string, string>()
@@ -27,13 +37,16 @@ export function addExtensionLanguage(ext: string, id: string): () => void {
 
 export function languageOf(path: string): string {
   const name = path.split('/').pop()!.toLowerCase()
+  const chosen = chosenLanguage(fileTypes, path)
+  if (chosen) return chosen
   const fromAddon = FROM_ADDONS.get(name.split('.').pop() || '')
   if (fromAddon) return fromAddon
   const known = registry?.byPath(path)
   if (known && known !== 'plaintext') return known
   if (name === 'gemfile' || name === 'rakefile') return 'ruby'
   if (name === 'dockerfile') return 'dockerfile'
-  return BY_EXT[name.split('.').pop() || ''] || 'plaintext'
+  const ending = name.split('.').pop() || ''
+  return BY_EXT[ending] || EXTRA_FILE_ENDINGS.get(ending) || 'plaintext'
 }
 
 // A file's language for colouring, or null when the editor has none for it (the code then stays one colour).

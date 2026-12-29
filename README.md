@@ -35,8 +35,10 @@ changed, and hoping nothing slipped past. Signoff AI turns that into a calm loop
   drafts you approve one at a time. In Auto mode Claude Code asks less often; [SECURITY.md](SECURITY.md) says what
   that means.
 
-It runs your own installed Claude Code with your own login. No API keys, no telemetry. The app itself uses the
-network only for a few things you start, such as watching a pull request; [SECURITY.md](SECURITY.md) lists them all.
+It runs your own installed Claude Code with your own login. No API keys. The released app is
+free and asks you to sign in, in your browser; it sends your email, the app version and three totals a day, never your
+code, prompts or file names ([privacy](docs/privacy.md)). A copy you build yourself has no sign-in and sends nothing.
+[SECURITY.md](SECURITY.md) lists every other time the app uses the network.
 
 ## A tour
 
@@ -89,6 +91,15 @@ Every session reads them before changing code, and is told which docs a change m
 
 **Park a product question.** Mark a decision "Open for product" with what you need. It stops blocking you, the
 session keeps working, and **Copy for product** gives you a clean list to paste into Slack or Jira.
+
+**See it, not only read it.** Ask Claude to explain a flow or compare options and the reply can carry a card the
+app draws: boxes and arrows with what is live, new or changed, a code walkthrough, a chart, a change map. Click a part
+for its details and the code it points at; comment on it and Claude answers. **Visualize** under a reply asks for one.
+Tables sort and chart themselves, at no extra cost.
+
+**Read and edit code in the app.** The Files view opens any file with VS Code's colouring and file icons, Cmd+click
+goes to a definition, and **Settings → General → Languages** turns on the language servers you already have installed
+for smarter help. The app installs nothing and asks before it starts a program.
 
 **Use it with Claude in your terminal.** Turn on **Settings → Terminal integration** and `claude` sessions you start
 in a terminal show up in the app too. Decisions, reviews and approvals work the same.

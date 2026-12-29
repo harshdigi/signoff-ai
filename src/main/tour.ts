@@ -107,7 +107,7 @@ export function postTourReview(db: Store, userData: string): string {
     tourSession(db)
     return addReview(db, {
       ticket: TOUR_TICKET, session: TOUR_SESSION, title: 'Sample change: a friendlier greeting',
-      summary: 'A sample from the walkthrough. Accept or reject it. Nothing is applied to any project.',
+      summary: 'A sample from the walkthrough. Sign it off, or dismiss it. Nothing is applied to any project.',
       patch: s.patch, sensitive: [], checks: [], impact: null
     }).id
   })()
