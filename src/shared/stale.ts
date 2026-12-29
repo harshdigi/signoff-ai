@@ -60,22 +60,37 @@ export function staleDecisions(db: Store, session: string, promptAt: string | nu
 }
 
 // The Stop hook's message for them; each is noted on its card, so it is asked about once.
-export function askToSettle(db: Store, stale: { id: string; ticket: string; number: string; question: string }[]): string {
+// Every decision gets its own exact commands. chatSettledNeedsCard (autonomy.ts CHAT_SETTLED_NEEDS_CARD):
+// - true: the session notes what the chat decided and the user confirms on the card;
+// - false: the session closes it itself with signoff settle.
+export function askToSettle(db: Store, stale: { id: string; ticket: string; number: string; question: string }[], chatSettledNeedsCard: boolean): string {
   for (const d of stale) addToThread(db, d.id, 'board', ASKED_NOTE)
+  const at = (d: { ticket: string; number: string }): string => `--ticket ${d.ticket} --id ${d.number}`
+  const settled = (d: { ticket: string; number: string }): string => chatSettledNeedsCard
+    ? `signoff reply ${at(d)} --text "Settled in the chat: <what was decided>"`
+    : `signoff settle ${at(d)} --text "<what was decided>"   (add --done if you already implemented it)`
   return [
-    'These decisions are still open, but the user has written to you since you posted them:',
-    ...stale.map((d) => `- ${d.id}: ${d.question}`),
+    'These decisions are still open, but the user has written to you since you posted them.',
+    'For each one, do exactly one of the three:',
+    ...stale.flatMap((d) => [
+      `- ${d.id}: ${d.question}`,
+      `    the chat settled it (the user picked an option or asked for something else): ${settled(d)}`,
+      `    it no longer applies: signoff withdraw ${at(d)} --reason "<why>"`,
+      '    you still need the answer: leave it open and say nothing about it'
+    ]),
     '',
-    'For each one:',
-    '- If the chat settled it (the user picked an option or asked for something else): signoff settle --ticket <KEY> --id D<n> --text "<what was decided>" (add --done if you already implemented it).',
-    '- If it no longer applies: signoff withdraw --ticket <KEY> --id D<n> --reason "<why>".',
-    '- If you still need the answer: leave it open and say nothing about it.',
+    ...(chatSettledNeedsCard ? [
+      'You cannot close your own decision: signoff reply only notes on its card what the chat decided, and the card stays open.',
+      'After a reply, tell the user in one line which cards to confirm, and keep working from what they said in the chat.',
+      'Only a decision you posted with an --item that signoff autonomy lists as yours can be closed by you: signoff settle, same arguments (add --done if you already implemented it).'
+    ] : []),
     'Then stop.'
   ].join('\n')
 }
 
 // Settled in the chat: the decision records what was decided there (by the session that posted it), and with done,
-// that it is already implemented. An answered one can be settled again when the chat changes its mind; one already
+// that it is already implemented. Run from inside a Claude session, signoff settle first checks that the session may
+// answer it at all (cli/decide.ts, autonomy.ts whyNotSelfAnswer). An answered one can be settled again when the chat changes its mind; one already
 // implemented (applied) cannot, since changing it then means redoing work: post a new decision instead.
 export function settle(db: Store, id: string, session: string, text: string, done: boolean): void {
   const d = db.prepare('SELECT status, answer FROM decisions WHERE id = ?').get(id) as { status: string; answer: string | null } | undefined

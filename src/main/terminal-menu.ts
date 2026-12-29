@@ -39,6 +39,14 @@ export function terminalMenu(screen: string[]): TerminalMenu | null {
   return { question: above[above.length - 1], detail: above.slice(0, -1), options: parsed.map((m) => m[3].trim()), selected: cursor - first }
 }
 
+// Whether two reads show the same question about the same thing. The cursor may have moved, and Claude Code's countdown
+// ("will automatically block this request in 1:53") ticks on.
+const COUNTDOWN = /(automatically block this request in )[\d:]+/
+export function sameMenu(a: TerminalMenu, b: TerminalMenu): boolean {
+  const asked = (m: TerminalMenu): string => JSON.stringify([m.question, m.options, m.detail.map((l) => l.replace(COUNTDOWN, '$1'))])
+  return asked(a) === asked(b)
+}
+
 // Keys that move the cursor from where it is to the chosen option, then confirm.
 export function keysToChoose(menu: TerminalMenu, choice: number): ('Up' | 'Down' | 'Enter')[] {
   if (!Number.isInteger(choice) || choice < 0 || choice >= menu.options.length) throw new Error(`no option ${choice + 1} in this menu`)

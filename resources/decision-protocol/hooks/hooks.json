@@ -17,7 +17,57 @@
     "Stop": [
       {
         "hooks": [
-          { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}\"/bin/signoff hook stop", "timeout": 10, "statusMessage": "Checking decision board messages" }
+          { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}\"/bin/signoff hook stop", "timeout": 10, "statusMessage": "Checking decision board messages" },
+          { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}\"/bin/signoff hook activity Stop", "timeout": 5, "async": true }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}\"/bin/signoff hook activity UserPromptSubmit", "timeout": 5, "async": true }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "hooks": [
+          { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}\"/bin/signoff hook activity PreToolUse", "timeout": 5, "async": true }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}\"/bin/signoff hook activity PostToolUse", "timeout": 5, "async": true }
+        ]
+      }
+    ],
+    "Notification": [
+      {
+        "hooks": [
+          { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}\"/bin/signoff hook activity Notification", "timeout": 5, "async": true }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}\"/bin/signoff hook activity SubagentStop", "timeout": 5, "async": true }
+        ]
+      }
+    ],
+    "StopFailure": [
+      {
+        "hooks": [
+          { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}\"/bin/signoff hook activity StopFailure", "timeout": 5, "async": true }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}\"/bin/signoff hook activity SessionEnd", "timeout": 5 }
         ]
       }
     ]

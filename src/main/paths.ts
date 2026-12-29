@@ -18,3 +18,7 @@ export function pinUserData(): void {
   const dev = !app.isPackaged ? process.env.SIGNOFF_USER_DATA : undefined
   app.setPath('userData', dev || join(app.getPath('appData'), 'decision-ide'))
 }
+
+// The signoff command: a small client of this running app (native/cli/signoff-cli.c, built by scripts/build-cli.mjs).
+// It sits in the plugin's bin folder, beside the signoff and decide launchers Claude sessions run.
+export const cliClient = (resources: string): string => join(resources, 'decision-protocol/bin/signoff-cli')

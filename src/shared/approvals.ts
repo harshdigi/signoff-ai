@@ -1,6 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { randomBytes } from 'crypto'
+import { resolve, sep } from 'path'
 import { BoardError, now } from './board'
 import { isOutward } from './outward'
 import type { Store } from '../main/store'
@@ -19,16 +20,47 @@ export type Answer =
   | { allow: true; scope?: 'once' | 'chat'; updatedInput?: Record<string, unknown> }
   | { allow: false; message: string }
 
-// "Allow for this chat" covers the same tool, and for Bash the same command.
-const sameKind = (a: Approval, tool: string, input: Record<string, unknown>): boolean =>
-  a.tool_name === tool && (tool !== 'Bash' || (JSON.parse(a.input) as { command?: string }).command === input.command)
+// "Allow for this chat" covers a later call of the same tool:
+// - Bash: the same command;
+// - WebFetch: the same site (host);
+// - a call that names a file or folder (Read, Edit, Write, NotebookEdit, Glob, Grep...): one inside the session's folder
+//   when the allowed call was inside it too; a call outside the folder covers only that same path;
+// - any other tool: every call of it.
+// Paths are compared as written, with ../ folded away; links are not followed.
+const NO_FOLDER = '/.session-without-folder' // no folder recorded: relative paths still count as inside, absolute ones never
+type Place = { inside: true } | { inside: false; at: string }
+function placeOf(input: Record<string, unknown>, cwd: string | null): Place {
+  const named = [input.file_path, input.notebook_path, input.path].find((v): v is string => typeof v === 'string' && v !== '')
+  if (named === undefined) return { inside: true } // no path given: the tool works in the session's folder
+  const folder = resolve(cwd || NO_FOLDER)
+  const at = resolve(folder, named)
+  return at === folder || at.startsWith(folder.endsWith(sep) ? folder : folder + sep) ? { inside: true } : { inside: false, at }
+}
+const hostOf = (url: unknown): string | null => {
+  try {
+    return new URL(String(url)).host || null
+  } catch {
+    return null // not a URL: covered by no standing allow
+  }
+}
+export function covers(a: Pick<Approval, 'tool_name' | 'input'>, tool: string, input: Record<string, unknown>, cwd: string | null): boolean {
+  if (a.tool_name !== tool) return false
+  const allowed = JSON.parse(a.input) as Record<string, unknown>
+  if (tool === 'Bash') return allowed.command === input.command
+  if (tool === 'WebFetch') return hostOf(input.url) !== null && hostOf(input.url) === hostOf(allowed.url)
+  const [was, now] = [placeOf(allowed, cwd), placeOf(input, cwd)]
+  return was.inside ? now.inside : !now.inside && now.at === was.at
+}
 
-export function requestApproval(db: Store, session: string, tool: string, input: Record<string, unknown>, toolUseId?: string): Approval {
+// yours: whether an earlier "allow for this chat" is really your answer (main/signer.ts checks its signature). One
+// that is not covers nothing, so a row written by another program cannot allow later calls.
+export function requestApproval(db: Store, session: string, tool: string, input: Record<string, unknown>, toolUseId: string | undefined, yours: (a: Approval) => boolean): Approval {
   const id = 'P-' + randomBytes(4).toString('hex')
   const t = now()
   // Outward calls (messages, tickets, pushes) are never covered by an earlier "allow for this chat".
+  const cwd = (db.prepare('SELECT cwd FROM sessions WHERE id = ?').get(session) as { cwd: string | null } | undefined)?.cwd ?? null
   const standing = !isOutward(tool, input) && (db.prepare("SELECT * FROM approvals WHERE session_id = ? AND status = 'allowed' AND scope = 'chat'").all(session) as Approval[])
-    .some((a) => sameKind(a, tool, input))
+    .some((a) => covers(a, tool, input, cwd) && yours(a))
   db.prepare('INSERT INTO approvals (id, session_id, tool_name, input, tool_use_id, status, scope, result, created_at, answered_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
     .run(id, session, tool, JSON.stringify(input), toolUseId ?? null,
       standing ? 'allowed' : 'pending', standing ? 'chat' : null,
@@ -67,6 +99,8 @@ export function leaveToTerminal(db: Store, id: string): Approval {
 // The permission hook gives up after 600 s (hooks.json) and Claude Code then asks in the terminal. A prompt still
 // pending after that lost its hook (the app quit, the session ended) and cannot be answered here any more.
 export const PERMISSION_HOOK_MS = 600_000
+// How long a prompt waits for your answer in the app before the hook steps aside and Claude Code shows its own.
+export const PERMISSION_WAIT_MS = 570_000
 
 // Prompts nobody can answer from the app any more go to the terminal, so they stop counting as waiting on you.
 export function expireStaleApprovals(db: Store, at = Date.now()): number {

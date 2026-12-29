@@ -18,6 +18,9 @@ describe('outward tool calls', () => {
     expect(isOutward('Bash', { command: 'git push origin ABC-1' })).toBe(true)
     expect(isOutward('Bash', { command: 'gh pr create --fill' })).toBe(true)
     expect(isOutward('Bash', { command: 'git status' })).toBe(false)
+    expect(isOutward('Bash', { command: 'git -C ../api push origin ABC-1' })).toBe(true)
+    expect(isOutward('Bash', { command: 'cd api && git -c push.default=current -C . push' })).toBe(true)
+    expect(isOutward('Bash', { command: 'git -C ../api status' })).toBe(false)
     expect([serviceOf('mcp__claude_ai_Slack__slack_send_message'), serviceOf('mcp__postman__createCollection'), serviceOf('Bash')]).toEqual(['Slack', 'postman', 'git / GitHub'])
   })
 
@@ -25,11 +28,11 @@ describe('outward tool calls', () => {
     const db = openStore(join(mkdtempSync(join(tmpdir(), 'out-')), 'board.db'))
     touchSession(db, 's1', {})
     const send = 'mcp__claude_ai_Slack__slack_send_message'
-    const first = requestApproval(db, 's1', send, { channel: 'C1', text: 'hi' })
+    const first = requestApproval(db, 's1', send, { channel: 'C1', text: 'hi' }, undefined, () => true)
     expect(() => answerApproval(db, first.id, { allow: true, scope: 'chat' })).toThrow('something sent outside is approved one at a time')
     const sent = answerApproval(db, first.id, { allow: true, updatedInput: { channel: 'C1', text: 'hi, edited' } })
     expect(JSON.parse(sent.result!)).toEqual({ behavior: 'allow', updatedInput: { channel: 'C1', text: 'hi, edited' } })
     db.prepare("UPDATE approvals SET scope = 'chat' WHERE id = ?").run(first.id) // even a standing chat allow (from older data)
-    expect(requestApproval(db, 's1', send, { channel: 'C1', text: 'again' }).status).toBe('pending')
+    expect(requestApproval(db, 's1', send, { channel: 'C1', text: 'again' }, undefined, () => true).status).toBe('pending')
   })
 })

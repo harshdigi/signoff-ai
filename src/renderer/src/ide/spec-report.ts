@@ -1,21 +1,13 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import type { TestCase } from '../board/types'
+import { resultFor, type SpecExample, type SpecFile, type SpecRun } from '../../../shared/spec-runs'
 
 // The spec report (Test plan → Specs): what the changed specs are, how their latest runs went, the test plan cases,
 // and Claude's review of the specs. Plain Markdown, so it can be pasted into a PR or a ticket. Built only from data
 // the app has; anything not run yet is said to be not run.
-export type SpecExample = { name: string; status: 'passed' | 'failed' | 'pending'; file: string; line: number | null; message: string | null }
-export type SpecRun = { id: string; root: string; target: string; status: 'running' | 'passed' | 'failed' | 'error'; examples: SpecExample[]; summary: string; error: string | null; started_at: number; framework: string }
-export type SpecFile = { repo: string; root: string; file: string; framework: string | null }
-
-// The newest finished run that included this file, and its examples for this file.
-export function resultFor(runs: SpecRun[], root: string, file: string): { run: SpecRun; examples: SpecExample[] } | null {
-  const run = runs.filter((r) => r.status !== 'running' && r.target.split(' ').includes(file) && r.root === root).sort((a, b) => b.started_at - a.started_at)[0]
-  if (!run) return null
-  const own = run.examples.filter((e) => e.file === file || e.file.endsWith('/' + file))
-  return { run, examples: own.length ? own : run.target === file ? run.examples : [] }
-}
+// The run types and the run reader are shared with the result report (src/shared/spec-runs.ts).
+export type { SpecExample, SpecFile, SpecRun }
 
 export function specReport(o: { title: string; at: Date; specs: SpecFile[]; runs: SpecRun[]; cases: TestCase[]; review: string | null }): string {
   const rows = o.specs.map((s) => ({ s, r: resultFor(o.runs, s.root, s.file) }))

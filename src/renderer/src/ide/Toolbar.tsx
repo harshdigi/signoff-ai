@@ -1,8 +1,10 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { keys, onMac } from './platform'
 import { Chev, Icon } from './icons'
 import { Menu } from './Menu'
 import { base, type CatalogItem, type Task, type Workspace } from './types'
+import { IntakeCount } from './Intake'
 
 // Top bar, one line at a fixed height:
 // - left: where you are (folder ▾, and the git branch when the folder is a repo);
@@ -28,7 +30,7 @@ export default function Toolbar(p: Props): React.JSX.Element {
   const launch = tasks.find((t) => t.group === 'launch')
   const quick = QUICK.flatMap(([role, label]) => { const c = catalog.find((x) => x.role === role); return c ? [{ label, c }] : [] })
   return (
-    <div className={'toolbar' + (p.fullScreen ? ' full' : '')}>
+    <div className={'toolbar' + (p.fullScreen || !onMac() ? ' full' : '')}>
       <div className="tb-where">
         <Menu className="tb-menu" trigger={({ toggle }) => (
           <button className="tb-btn tb-folder" onClick={toggle} title={ws.current ?? 'Open a folder'}>
@@ -43,8 +45,8 @@ export default function Toolbar(p: Props): React.JSX.Element {
         {p.sessionName && <><span className="tb-sep">/</span><span className="tb-branch" title={`Open session: ${p.sessionName}`}><Icon name="chat" />{p.sessionName}</span></>}
       </div>
 
-      <button className="tb-search" onClick={p.search} title="Search code, files, decisions and chats (⌘K)">
-        <Icon name="search" /><span>Search</span><kbd>⌘K</kbd>
+      <button className="tb-search" onClick={p.search} title={keys('Search code, files, decisions and chats (⌘K)')}>
+        <Icon name="search" /><span>Search</span><kbd>{keys('⌘K')}</kbd>
       </button>
 
       <div className="tb-actions">
@@ -78,10 +80,10 @@ export default function Toolbar(p: Props): React.JSX.Element {
           <div className="dd-head">All skills</div>
           <div onClick={p.browseSkills}>Browse and pin skills…</div>
         </Menu>
-        <button className="tb-btn tb-icon" onClick={p.palette} title="Commands (⇧⌘P)"><Icon name="command" /></button>
+        <button className="tb-btn tb-icon" onClick={p.palette} title={keys('Commands (⇧⌘P)')}><Icon name="command" /></button>
         <span className="tb-div" />
         <button className="tb-btn tb-primary" disabled={!trusted} onClick={p.startTicket} title="Plan a ticket, then a branch, worktree and chat per subtask">
-          <Icon name="ticket" />Start ticket
+          <Icon name="ticket" />Start ticket<IntakeCount />
         </button>
       </div>
     </div>

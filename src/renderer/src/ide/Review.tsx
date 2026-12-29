@@ -1,8 +1,11 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { press } from './press'
 import type { BoardState } from '../board/types'
 import { base, type Commit, type EditorTab, type ReviewView, type Scope, type Scoped, type ScopedFile, type ScopedSet } from './types'
 import { isTest, ordered } from './review-order'
+import { FileIcon } from '../addons/AddonParts'
+import { EmptyState } from './EmptyState'
 
 // Review (Files changed tab): pick a scope, then the files in folded Code and Tests sections, grouped by folder. Opening a file shows
 // its diff with Prev / Next and "Mark reviewed", so the list is only needed to jump around.
@@ -27,9 +30,9 @@ function Files({ files, set, open, active }: { files: ScopedFile[]; set: ScopedS
         <div key={dir} className="rv-group">
           {dir && <div className="rv-dirname" title={dir}>{dir}/</div>}
           {list.map((f) => (
-            <div key={f.path} className={'side-item rv-file' + (active === `diff:${set.root}::${f.path}` ? ' on' : '') + (f.reviewed === 'done' ? ' rv-done' : '')} onClick={() => open(set, f)} title={f.path}>
+            <div key={f.path} className={'side-item rv-file' + (active === `diff:${set.root}::${f.path}` ? ' on' : '') + (f.reviewed === 'done' ? ' rv-done' : '')} {...press(() => open(set, f))} title={f.path}>
               <span className={'st ' + f.status}>{LETTER[f.status]}</span>
-              <span className={'name' + (f.status === 'deleted' ? ' gone' : '')}>{base(f.path)}</span>
+              <FileIcon path={f.path} /><span className={'name' + (f.status === 'deleted' ? ' gone' : '')}>{base(f.path)}</span>
               {f.reviewed === 'done' && <span className="rv-mark" title="Reviewed">✓</span>}
               {f.reviewed === 'changed' && <span className="rv-mark changed" title="Changed since you reviewed it">●</span>}
             </div>
@@ -83,13 +86,13 @@ export default function ReviewView({ board, view, setView, scoped, error, retry,
       )}
       {!scoped && !error && <div className="side-empty">Loading…</div>}
       {error && <div className="err">Could not load the changes: {error} <button className="sm" onClick={retry}>Retry</button></div>}
-      {scoped && all.length === 0 && <div className="side-empty">No changes in this scope{view.scope === 'session' ? ' yet: files this session edits show here' : ''}.</div>}
+      {scoped && all.length === 0 && <EmptyState art="changes" title={view.scope === 'session' ? 'No changes yet' : 'No changes here'} mark="changes" compact>{view.scope === 'session' ? 'Files this session edits show here, for you to review.' : 'Nothing changed in this scope.'}</EmptyState>}
       {scoped?.groups.map((set) => {
         const code = set.files.filter((f) => !isTest(f.path))
         const tests = set.files.filter((f) => isTest(f.path))
         return (
           <div key={set.root} className="rv-repo">
-            <div className="side-group" title={set.root}>{base(set.root)}{set.branch ? ` · ⎇ ${set.branch}` : ''}{set.base ? ` · ${set.files.length} files vs ${set.base}` : ''}</div>
+            <div className="side-group" title={set.root}>{base(set.root)}{set.branch ? ` · ⎇ ${set.branch}` : ' · detached (no branch)'}{set.base ? ` · ${set.files.length} files vs ${set.base}` : ''}</div>
             {code.length > 0 && <Section title="Code" files={code}><Files files={code} set={set} open={open} active={active} /></Section>}
             {tests.length > 0 && <Section title="Tests" files={tests}><Files files={tests} set={set} open={open} active={active} /></Section>}
           </div>
@@ -105,7 +108,7 @@ export default function ReviewView({ board, view, setView, scoped, error, retry,
         <details className="rv-kind">
           <summary>Proposed by sessions <span className="n">{reviews.length}</span></summary>
           {reviews.map((r) => (
-            <div key={r.id} className={'side-item' + (active === `review:${r.id}` ? ' on' : '')} onClick={() => openTab({ kind: 'review', id: r.id })}>
+            <div key={r.id} className={'side-item' + (active === `review:${r.id}` ? ' on' : '')} {...press(() => openTab({ kind: 'review', id: r.id }))}>
               <span className="st pending">R</span><span className="name">{r.title}</span><span className="dir">{r.changes.length} files</span>
             </div>
           ))}
@@ -115,7 +118,7 @@ export default function ReviewView({ board, view, setView, scoped, error, retry,
         <details className="rv-kind">
           <summary>Flow docs to update <span className="n">{docs.length}</span></summary>
           {docs.map((d) => (
-            <div key={d.doc} className="side-item" onClick={() => openTab({ kind: 'doc', id: d.doc })} title={`Anchors on: ${d.files.join(', ')}`}>
+            <div key={d.doc} className="side-item" {...press(() => openTab({ kind: 'doc', id: d.doc }))} title={`Anchors on: ${d.files.join(', ')}`}>
               <span className="st pending">D</span><span className="name">{d.doc}</span>
             </div>
           ))}

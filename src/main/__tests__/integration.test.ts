@@ -18,7 +18,7 @@ const SETTINGS = {
     Stop: [{ hooks: [{ type: 'command', command: 'bash "$HOME/Project/decision-board/hooks/stop.sh"', timeout: 5 }] }]
   }
 }
-const app = { node: '/Apps/Signoff AI.app/Contents/MacOS/Signoff AI', cli: '/Apps/x/decide.cjs', resources: '/Apps/x/resources', db: '/data/board.db', shell: '/bin/zsh' }
+const app = { client: '/Apps/x/resources/decision-protocol/bin/signoff-cli', resources: '/Apps/x/resources', db: '/data/board.db', shell: '/bin/zsh' }
 
 let home: string
 let state: string
@@ -60,7 +60,8 @@ describe('terminal integration', () => {
         Stop: [{ hooks: [{ type: 'command', command: `'${launcher}' hook stop --terminal`, timeout: 10 }] }]
       }
     })
-    expect(readFileSync(launcher, 'utf8')).toContain(`DECISION_IDE_DB='/data/board.db' DECISION_IDE_RESOURCES='/Apps/x/resources' ELECTRON_RUN_AS_NODE=1 exec '/Apps/Signoff AI.app/Contents/MacOS/Signoff AI' '/Apps/x/decide.cjs' "$@"`)
+    // SIGNOFF-61: the app's signoff client, not the app's binary run as Node.
+    expect(readFileSync(launcher, 'utf8').split('\n')[3]).toBe(`DECISION_IDE_DB='/data/board.db' exec '/Apps/x/resources/decision-protocol/bin/signoff-cli' "$@"`)
     expect(statSync(launcher).mode & 0o111).toBeTruthy()
     expect(integrationPlan(home, state, app).on).toBe(true)
     expect(readFileSync(join(home, '.zshrc'), 'utf8')).toBe(`export EDITOR=vim\n\n${shellBlock('/Apps/x/resources/tmux.conf')}\n`)
@@ -109,7 +110,7 @@ describe('terminal integration', () => {
 
   it('points the launcher and wrapper at the app after it moves (a rename); leaves off or removed integration alone', () => {
     expect(repairIntegration(home, state, app)).toBe(false) // never turned on
-    const old = { ...app, node: '/Apps/Decision IDE.app/Contents/MacOS/Decision IDE', resources: '/Apps/old/resources', cli: '/Apps/old/decide.cjs' }
+    const old = { ...app, client: '/Apps/old/resources/decision-protocol/bin/signoff-cli', resources: '/Apps/old/resources' }
     enableIntegration(home, state, old)
     const launcher = join(home, '.local', 'bin', 'decide')
     expect(readFileSync(launcher, 'utf8')).toContain('/Apps/old/resources')
@@ -118,6 +119,19 @@ describe('terminal integration', () => {
     expect(readFileSync(join(home, '.zshrc'), 'utf8').split('/Apps/x/resources/tmux.conf').length - 1).toBe(2)
     expect(readFileSync(join(home, '.zshrc'), 'utf8')).not.toContain('/Apps/old/')
     expect(repairIntegration(home, state, app)).toBe(false) // already right
+  })
+
+  it('rewrites a launcher from before SIGNOFF-61, which ran the app binary as Node (that switch is off now)', () => {
+    enableIntegration(home, state, app)
+    const launcher = join(home, '.local', 'bin', 'decide')
+    const before = `#!/bin/sh\n# Decision IDE terminal integration\nDECISION_IDE_DB='/data/board.db' DECISION_IDE_RESOURCES='/Apps/x/resources' ELECTRON_RUN_AS_NODE=1 exec '/Apps/Signoff AI.app/Contents/MacOS/Signoff AI' '/Apps/x/decide.cjs' "$@"\n`
+    writeFileSync(launcher, before)
+    writeFileSync(join(home, '.local', 'bin', 'signoff'), before)
+    expect(repairIntegration(home, state, app)).toBe(true)
+    for (const name of ['decide', 'signoff']) {
+      const text = readFileSync(join(home, '.local', 'bin', name), 'utf8')
+      expect([text.includes('ELECTRON_RUN_AS_NODE'), text.includes(`exec '/Apps/x/resources/decision-protocol/bin/signoff-cli' "$@"`)]).toEqual([false, true])
+    }
   })
 
   it('also installs the launcher as signoff (the current name), leaves a foreign signoff alone, and Undo removes ours', () => {

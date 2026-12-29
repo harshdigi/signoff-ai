@@ -1,17 +1,21 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { useEffect, useState } from 'react'
+import { press } from './press'
+import { useCallback, useEffect, useState } from 'react'
 import { errText, type CatalogItem, type Role, type Workflow } from './types'
-import { flowSteps, readsOnly, recommend, sessionsLine, warnings, type Answers } from './workflow-guide'
+import { CHECKS_HINT, checksLine, checksTitle, FACTORY_HINT, flowSteps, readsOnly, recommend, sessionsLine, stageLines, warnings, type Answers, type RepoGate } from './workflow-guide'
 import { SideHead } from './SideHead'
 import { Chev } from './icons'
+import { ConfirmAct } from '../components/ConfirmAct'
 
 // Workflows (IDE/D21): team setups to start a session with, and your routines (pinned skills).
 // Each setup explains itself: how it runs, what it is good and not good for, and what it costs in sessions.
 // "Which setup?" picks a built-in from three questions (no Claude call).
+// Factories (SIGNOFF-62): setups with stages, listed apart, each stage with the one line saying what it needs.
+// Over them, the checks of the open repo(s): what the Gate stage runs, and the session that proposes them.
 
 type Props = {
-  workflows: Workflow[]; reload: () => void; trusted: boolean; start: (id: string) => void
+  workflows: Workflow[]; reload: () => void; trusted: boolean; start: (id: string) => void; openSession: (id: string) => void
   routines: { label: string; item: CatalogItem }[]; run: (c: CatalogItem) => void
 }
 type Draft = Omit<Workflow, 'builtIn' | 'line'>
@@ -19,24 +23,35 @@ type Draft = Omit<Workflow, 'builtIn' | 'line'>
 const HOW = [
   'Pick a setup and press ▶. That starts the lead session; give it the task.',
   'The lead proposes a split as a decision: which pieces, and who does each.',
-  'You approve it (and can drop pieces). The app starts one session per piece, up to the cap in Settings.',
+  'You approve it (and can drop pieces). The app starts one session per piece.',
   'Each implementer gets its own branch and worktree, so parallel work never overwrites.',
   'When a piece is done, the reviewer reads the diff. Problems come to you as decisions or reviews.',
-  'The lead merges passed pieces into its branch, after asking you. Nothing merges or pushes on its own.'
+  'The lead merges passed pieces into its branch, after asking you. Nothing merges or pushes on its own.',
+  'A factory adds stages: it starts with a requirement you sign and ends with a result you accept. The app works out the stage; no session can mark one done.'
 ]
 
-export default function WorkflowsView({ workflows, reload, trusted, start, routines, run }: Props): React.JSX.Element {
+export default function WorkflowsView({ workflows, reload, trusted, start, openSession, routines, run }: Props): React.JSX.Element {
   const [editing, setEditing] = useState<Draft | null>(null)
   const [open, setOpen] = useState<string | null>(null)
-  const [cap, setCap] = useState(3)
   const [err, setErr] = useState<string | null>(null)
-  useEffect(() => {
-    void window.api.settings.get().then((s: { maxChildren: number }) => setCap(s.maxChildren))
-  }, [])
   const remove = (id: string): void => void window.api.workflows.remove(id).then(reload, (e: unknown) => setErr(errText(e)))
   const [panel, setPanel] = useState<'how' | 'pick' | null>(null) // ⓘ how it works, ? which setup
-  const newSetup = (): void => setEditing({ id: '', name: '', description: '', team: [{ role: 'implementer', count: 1, does: '' }, { role: 'reviewer', count: 1, does: 'Reads each diff from the implementers and posts findings as a review. Never edits code.', readsOnly: true }], goodFor: [], notFor: [] })
-  if (editing) return <Editor w={editing} cap={cap} done={(saved) => { setEditing(null); if (saved) reload() }} />
+  const newSetup = (): void => setEditing({ id: '', name: '', description: '', team: [{ role: 'implementer', count: 1, does: '' }, { role: 'reviewer', count: 1, does: 'Reads each diff from the implementers and sends its findings to them to fix. Never edits code.', readsOnly: true }], goodFor: [], notFor: [] })
+  if (editing) return <Editor w={editing} done={(saved) => { setEditing(null); if (saved) reload() }} />
+  const row = (w: Workflow): React.JSX.Element => (
+    <div key={w.id} className={'wf-card' + (open === w.id ? ' on' : '')}>
+      <div className="side-item wf-row" {...press(() => setOpen(open === w.id ? null : w.id))} title="Show how it works and when to use it">
+        <span className="name"><Chev open={open === w.id} /> {w.name}</span><span className="dir">{w.line}</span>
+        <span className="row-acts" onClick={(e) => e.stopPropagation()}>
+          <button className="row-act" disabled={!trusted} title={trusted ? 'Start a session with this team' : 'Trust the folder first'} onClick={() => start(w.id)}>▶</button>
+          <button className="row-act" title={w.builtIn ? 'Copy and edit' : 'Edit'} onClick={() => setEditing({ id: w.builtIn ? `${w.id}-copy` : w.id, name: w.builtIn ? `${w.name} (copy)` : w.name, description: w.description, team: w.team, goodFor: w.goodFor, notFor: w.notFor, stages: w.stages })}>✎</button>
+          {!w.builtIn && <ConfirmAct label="×" title="Delete this team setup" ask={`Delete ${w.name}?`} yes="Delete" no="Keep" className="row-act" run={() => remove(w.id)} />}
+        </span>
+      </div>
+      {open === w.id && <Details w={w} />}
+    </div>
+  )
+  const factories = workflows.filter((w) => w.stages?.length)
   return (
     <div className="side-body">
       <SideHead title="TEAMS" hint="Team setups: several sessions on one task, each on its own branch" actions={[
@@ -52,23 +67,13 @@ export default function WorkflowsView({ workflows, reload, trusted, start, routi
       )}
       {panel === 'pick' && <Picker workflows={workflows} reveal={(id) => { setOpen(id); setPanel(null) }} />}
       <div className="side-group">Team setups</div>
-      {workflows.map((w) => (
-        <div key={w.id} className={'wf-card' + (open === w.id ? ' on' : '')}>
-          <div className="side-item wf-row" onClick={() => setOpen(open === w.id ? null : w.id)} title="Show how it works and when to use it">
-            <span className="name"><Chev open={open === w.id} /> {w.name}</span><span className="dir">{w.line}</span>
-            <span className="row-acts" onClick={(e) => e.stopPropagation()}>
-              <button className="row-act" disabled={!trusted} title={trusted ? 'Start a session with this team' : 'Trust the folder first'} onClick={() => start(w.id)}>▶</button>
-              <button className="row-act" title={w.builtIn ? 'Copy and edit' : 'Edit'} onClick={() => setEditing({ id: w.builtIn ? `${w.id}-copy` : w.id, name: w.builtIn ? `${w.name} (copy)` : w.name, description: w.description, team: w.team, goodFor: w.goodFor, notFor: w.notFor })}>✎</button>
-              {!w.builtIn && <button className="row-act" title="Delete" onClick={() => remove(w.id)}>×</button>}
-            </span>
-          </div>
-          {open === w.id && <Details w={w} cap={cap} />}
-        </div>
-      ))}
+      {workflows.filter((w) => !w.stages?.length).map(row)}
+      {factories.length > 0 && <><div className="side-group">Factories</div><div className="meta wf-factory-hint">{FACTORY_HINT}</div><Checks trusted={trusted} open={openSession} /></>}
+      {factories.map(row)}
       <div className="side-group">Routines</div>
       {routines.length === 0 && <div className="side-empty">Pin a skill in Skills (✦), e.g. a start-my-day skill, and it shows here.</div>}
       {routines.map((r) => (
-        <div key={r.item.name} className="side-item" onClick={() => run(r.item)} title={r.item.invoke}>
+        <div key={r.item.name} className="side-item" {...press(() => run(r.item))} title={r.item.invoke}>
           <span className="st">▶</span><span className="name">{r.label}</span>
         </div>
       ))}
@@ -77,26 +82,54 @@ export default function WorkflowsView({ workflows, reload, trusted, start, routi
   )
 }
 
-// A setup shown outside the Workflows tab (a session's proposal card), checked against the cap in Settings.
-export function SetupPreview({ w }: { w: Pick<Workflow, 'description' | 'team' | 'goodFor' | 'notFor'> }): React.JSX.Element {
-  const [cap, setCap] = useState<number | null>(null)
-  useEffect(() => {
-    void window.api.settings.get().then((s: { maxChildren: number }) => setCap(s.maxChildren))
-  }, [])
-  return cap === null ? <div className="meta">Loading…</div> : <Details w={w} cap={cap} />
+// The checks of each open repo: how many gate commands are set, and "Set up checks", which starts a session that
+// reads the repo and proposes them as one card. Starting it is your click; saving them is your approval of the card.
+function Checks({ trusted, open }: { trusted: boolean; open: (session: string) => void }): React.JSX.Element | null {
+  const [gates, setGates] = useState<RepoGate[]>([])
+  const [err, setErr] = useState<string | null>(null)
+  const load = useCallback(() => void window.api.gate.status().then((g: RepoGate[]) => { setGates(g); setErr(null) }, (e: unknown) => setErr(errText(e))), [])
+  // A gate is saved by a card you answer, so the board changing is when to ask again.
+  useEffect(() => { load(); return window.api.board.onChanged(load) }, [load])
+  const setUp = (repo: string): void => void window.api.gate.setup(repo).then((session) => { load(); open(session) }, (e: unknown) => setErr(errText(e)))
+  if (!gates.length && !err) return null
+  return (
+    <div className="wf-checks" title={CHECKS_HINT}>
+      {gates.map((g) => (
+        <div key={g.repo} className="wf-check">
+          <span className="name" title={g.repo}>{g.name}</span>
+          <span className={'pill ' + (g.commands.length ? 'done' : 'waiting')} title={checksTitle(g)}>{checksLine(g)}</span>
+          {g.card
+            ? <span className="meta">Gate card {g.card} waits for you</span>
+            : <button className="link" disabled={!trusted} onClick={() => setUp(g.repo)}
+                title={trusted ? 'Starts a Claude session in this repo. It reads the repo and proposes its checks as one card. Nothing is saved until you approve the card. This uses tokens.' : 'Trust the folder first'}>
+                {g.commands.length ? 'Propose a change' : 'Set up checks for this repo'}
+              </button>}
+        </div>
+      ))}
+      {err && <div className="err">{err}</div>}
+    </div>
+  )
 }
 
-// One setup, opened: its purpose, team, flow, when to use it, cost and warnings.
-export function Details({ w, cap }: { w: Pick<Workflow, 'description' | 'team' | 'goodFor' | 'notFor'>; cap: number }): React.JSX.Element {
-  const warn = warnings(w.team, cap)
+// A setup shown outside the Workflows tab (a session's proposal card).
+export function SetupPreview({ w }: { w: Pick<Workflow, 'description' | 'team' | 'goodFor' | 'notFor' | 'stages'> }): React.JSX.Element {
+  return <Details w={w} />
+}
+
+// One setup, opened: its purpose, team, stages (a factory), flow, when to use it, cost and warnings.
+export function Details({ w }: { w: Pick<Workflow, 'description' | 'team' | 'goodFor' | 'notFor' | 'stages'> }): React.JSX.Element {
+  const warn = warnings(w.team)
   return (
     <div className="wf-details">
       {w.description && <p>{w.description}</p>}
       {w.team.length > 0 && (
         <><div className="ctx-h">Team</div><ul>{w.team.map((r) => <li key={r.role}><b>{r.count ?? 'N'} × {r.role}</b>{readsOnly(r) ? ' (reads only)' : ''}: {r.does || <span className="meta">no description yet</span>}</li>)}</ul></>
       )}
+      {!!w.stages?.length && (
+        <><div className="ctx-h">Stages</div><ol className="wf-stages">{stageLines(w.stages).map((st) => <li key={st.id}><b>{st.name}</b>: {st.line}</li>)}</ol></>
+      )}
       <div className="ctx-h">How it runs</div>
-      <ol>{flowSteps(w.team).map((s) => <li key={s}>{s}</li>)}</ol>
+      <ol>{flowSteps(w.team, w.stages).map((s) => <li key={s}>{s}</li>)}</ol>
       {w.goodFor.length > 0 && <><div className="ctx-h">Good for</div><ul className="wf-good">{w.goodFor.map((g) => <li key={g}>{g}</li>)}</ul></>}
       {w.notFor.length > 0 && <><div className="ctx-h">Not for</div><ul className="wf-not">{w.notFor.map((g) => <li key={g}>{g}</li>)}</ul></>}
       <div className="meta">Sessions: {sessionsLine(w.team)}{w.team.length ? '. Each one uses its own tokens.' : ''}</div>
@@ -131,7 +164,7 @@ function Picker({ workflows, reveal }: { workflows: Workflow[]; reveal: (id: str
   )
 }
 
-function Editor({ w, cap, done }: { w: Draft; cap: number; done: (saved: boolean) => void }): React.JSX.Element {
+function Editor({ w, done }: { w: Draft; done: (saved: boolean) => void }): React.JSX.Element {
   const [f, setF] = useState(w)
   const [err, setErr] = useState<string | null>(null)
   const setRole = (i: number, patch: Partial<Role>): void => setF({ ...f, team: f.team.map((r, j) => (j === i ? { ...r, ...patch } : r)) })
@@ -163,7 +196,7 @@ function Editor({ w, cap, done }: { w: Draft; cap: number; done: (saved: boolean
       <label>Good for (one per line) <textarea value={f.goodFor.join('\n')} placeholder={'e.g. API + frontend + specs for one feature'} onChange={(e) => setF({ ...f, goodFor: list(e.target.value) })} /></label>
       <label>Not for (one per line) <textarea value={f.notFor.join('\n')} placeholder={'e.g. quick fixes'} onChange={(e) => setF({ ...f, notFor: list(e.target.value) })} /></label>
       <div className="side-group">Preview</div>
-      <Details w={{ ...f, goodFor: f.goodFor.filter((x) => x.trim()), notFor: f.notFor.filter((x) => x.trim()) }} cap={cap} />
+      <Details w={{ ...f, goodFor: f.goodFor.filter((x) => x.trim()), notFor: f.notFor.filter((x) => x.trim()) }} />
       <div className="bar"><button className="primary" onClick={save}>Save</button><button onClick={() => done(false)}>Cancel</button></div>
       {err && <div className="err">{err}</div>}
     </div>

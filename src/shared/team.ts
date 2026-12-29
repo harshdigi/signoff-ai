@@ -1,14 +1,17 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { answer, BoardError, postDecision, queueMessage, touchSession } from './board'
+import { gateLine, passedInStore, recordHandOver, whyGateStops, type GateFact } from './gate'
+import { answeredLine, findingsFactOf, MAX_ROUNDS, unansweredFindings, whyFindingsStopPass } from './review-findings'
 import type { Store } from '../main/store'
-import { getSettings } from '../main/settings'
 import { checkWorkflow, getWorkflow, listWorkflows, readsOnly, saveWorkflow, teamLine, type WorkflowInput } from '../main/workflows'
 
 // Teams (IDE/D22): a session started with a team setup splits its task into child sessions.
 // - The lead proposes the split as a decision (kind 'split'); you approve it, optionally dropping pieces.
-// - The app then starts one session per piece, up to the cap in Settings (maxChildren).
+// - The app then starts one session per piece.
 // - Children report back with `signoff done`, which messages the lead and the reviewers.
+// - A piece that edits code is handed over only on a commit the gate is green on (shared/gate.ts), and passed only
+//   when the reviewer's findings are settled too (shared/review-findings.ts). SIGNOFF-62, step 2.
 
 export type Piece = { title: string; task: string; role: string }
 type Row = { id: string; title: string | null; ticket: string | null; branch: string | null; base_branch: string | null; cwd: string | null; workflow: string | null; role: string | null; parent_id: string | null; state: string; archived: number }
@@ -55,9 +58,6 @@ export function startPlan(db: Store, decision: string, keep: number[]): { lead: 
   const pieces = keep.map((i) => all[i]).filter(Boolean)
   need(pieces.length, 'keep at least one piece, or answer "Not now"')
   const lead = session(db, d!.session_id)
-  const cap = getSettings(db).maxChildren
-  const running = children(db, lead.id).length
-  need(running + pieces.length <= cap, `that would run ${running + pieces.length} child sessions; the cap is ${cap} (Settings). Drop some pieces or raise the cap.`)
   return { lead, pieces }
 }
 
@@ -94,9 +94,11 @@ export function teamBrief(db: Store, id: string): string[] {
     ]
     if (s.role === 'reviewer') {
       lines.push(
-        'Implementers each work in their own worktree; each `signoff done` report reaches you as a board message with the branch and folder.',
-        `Review a piece with: git -C <folder> diff ${lead.branch ?? '<lead branch>'}...HEAD (committed) and git -C <folder> diff (not yet committed). Never edit code yourself.`,
-        'When a piece is good: signoff pass --of <its session id> --summary "<why>". That tells the lead to merge it. Otherwise post your findings as decisions or a review, and message nothing else.'
+        'Implementers each work in their own worktree; each `signoff done` report reaches you as a board message with the branch, the folder and what the gate said (the app runs the repo\'s gate commands on the commit first).',
+        `Review a piece with: git -C <folder> diff ${lead.branch ?? '<lead branch>'}...HEAD (a piece is handed over with everything committed). Never edit code yourself.`,
+        'Record each finding; do not post findings to the board: signoff finding add --of <its session id> --at <file:line> --text "<what is wrong>" (a file the piece did not change: add --elsewhere "<why it counts>"). Then signoff finding send --of <its session id>: the implementer gets them as one message, nobody else does.',
+        `After its next signoff done: signoff finding close --id N (the fix is good), reopen --id N --text "<what is still wrong>" or withdraw --id N --text "<why>" (you accept its point), then send again. ${MAX_ROUNDS} rounds at most; after that the app puts what is not agreed to the user, with both positions.`,
+        'When a piece is good: signoff pass --of <its session id> --summary "<why>". That tells the lead to merge it. It is refused while a finding is not closed or withdrawn, or the gate is not green on the piece\'s current commit.'
       )
     } else if (!s.base_branch && roleReadsOnly(db, lead.workflow, s.role)) {
       lines.push(
@@ -106,7 +108,10 @@ export function teamBrief(db: Store, id: string): string[] {
       )
     } else {
       if (s.base_branch) lines.push(`You work in your own worktree, ${s.cwd}, on branch ${s.branch}, cut from ${s.base_branch}. Other team members cannot see your changes until they are merged.`)
-      lines.push('When your piece is finished and checked, commit it on your branch (ask first, as for any commit), then run: signoff done --summary "<what you did>". That tells the lead and the reviewer.')
+      lines.push(
+        'When your piece is finished and checked, commit it on your branch (ask first, as for any commit), then run: signoff done --summary "<what you did>". The app first runs the repo\'s gate commands on that commit; this can take minutes, and running it again joins the same run. Green (or no gate set): the lead and the reviewer are told. Red: you get the failing output and nobody is told; fix, commit, run it again.',
+        `The reviewer's findings reach you as one board message. Answer each: signoff finding answer --id N --fixed "<what changed>" or --disagree "<why>" (signoff finding list shows them), then commit and run signoff done again. ${MAX_ROUNDS} rounds at most; after that the user decides.`
+      )
     }
     return lines
   }
@@ -116,35 +121,83 @@ export function teamBrief(db: Store, id: string): string[] {
       `## Your team: ${w.name} (${teamLine(w)})`,
       ...w.team.map((r) => `- ${r.role}${r.count === null ? ' (you propose how many)' : ` x${r.count}`}${readsOnly(r) ? ' (reads only)' : ''}: ${r.does}`),
       'You lead. Once the task is clear, propose the split: signoff split --ticket <KEY> --id D<n> --piece "Title :: what to do" (one --piece per piece of work).',
-      `The user approves it and the app starts one session per piece (at most ${getSettings(db).maxChildren} at once). Do not start sessions yourself. Their reports reach you as board messages.`,
-      'Roles that edit code work in their own worktrees and branches, cut from yours; reads-only roles work in your folder. When the reviewer passes a piece, merge its branch into yours: merging makes a commit, so ask first (signoff post --action consent). After the merge, remove its worktree: git worktree remove <folder>.'
+      `The user approves it and the app starts one session per piece. Do not start sessions yourself. Their reports reach you as board messages.`,
+      'Roles that edit code work in their own worktrees and branches, cut from yours; reads-only roles work in your folder. When the reviewer passes a piece (a pass means no finding is open and the gate is green on its commit, or the message says no gate is set), merge its branch into yours: merging makes a commit, so ask first (signoff post --action consent). After the merge, remove its worktree: git worktree remove <folder>.'
     ]
   }
   return []
 }
 
-// A child finished its piece: mark it done, tell the lead and the reviewers.
-export function finishPiece(db: Store, id: string, summary: string): string[] {
+// A team member whose role edits code: its piece goes through the gate. False for anything else.
+export function gateApplies(db: Store, id: string): boolean {
+  const s = db.prepare('SELECT * FROM sessions WHERE id = ?').get(id) as Row | undefined
+  if (!s?.role || !s.parent_id) return false
+  return !roleReadsOnly(db, session(db, s.parent_id).workflow, s.role)
+}
+
+// The members of a lead's team, finished ones too (the Review loop list, the result report).
+export type TeamPiece = { id: string; title: string; role: string; state: string; editsCode: boolean }
+export function piecesOf(db: Store, lead: string): TeamPiece[] {
+  const l = session(db, lead)
+  return (db.prepare('SELECT * FROM sessions WHERE parent_id = ? AND archived = 0 AND role IS NOT NULL ORDER BY started_at, rowid').all(lead) as Row[])
+    .map((c) => ({ id: c.id, title: name(c), role: c.role!, state: c.state, editsCode: !roleReadsOnly(db, l.workflow, c.role!) }))
+}
+
+// Before the gate runs: what stops a hand-over whatever the gate says. Throws; returns nothing.
+export function checkHandOver(db: Store, id: string, summary: string): void {
   const s = session(db, id)
   need(s.role && s.parent_id, 'signoff done is for sessions in a team (started from a split)')
   need(summary.trim(), 'say what you did: signoff done --summary "..."')
-  const text = `${s.role} "${name(s)}" (${s.id}) finished${s.branch ? ` on branch ${s.branch}` : ''}${s.cwd ? ` in ${s.cwd}` : ''}: ${summary.trim()}`
+  const open = unansweredFindings(db, id)
+  need(!open.length, `answer each finding before signoff done: ${open.map((f) => `#${f.id}`).join(', ')} (signoff finding answer --id N --fixed "<what changed>" or --disagree "<why>")`)
+}
+
+// A child finished its piece: mark it done, tell the lead and the reviewers.
+// - gate: where the piece's gate stands on its commit, as the app found it (main/gate-runner.ts); null for a role
+//   that reads only, which has no gate.
+// - A piece that edits code is handed over only when the gate is green, or the repo has none set (said in the message).
+export function finishPiece(db: Store, id: string, summary: string, gate: GateFact | null): string[] {
+  checkHandOver(db, id, summary)
+  const s = session(db, id)
+  const edits = gateApplies(db, id)
+  if (edits) {
+    need(gate, 'this piece edits code, and only Signoff AI runs its gate: run signoff done with the app open')
+    const stops = whyGateStops(gate!)
+    need(!stops, `${stops}: the piece is not handed over`)
+    if (gate!.state === 'green') need(passedInStore(db, id, gate!.sha), `the store has no passed gate run on commit ${gate!.sha}: the piece is not handed over`)
+  }
+  const told = edits ? ` ${gateLine(gate!)}.` : ''
+  const answered = answeredLine(db, id)
+  const text = `${s.role} "${name(s)}" (${s.id}) finished${s.branch ? ` on branch ${s.branch}` : ''}${s.cwd ? ` in ${s.cwd}` : ''}: ${summary.trim()}${/[.!?]$/.test(summary.trim()) || !told ? '' : '.'}${told}${answered ? ` ${answered}` : ''}`
   const to = [s.parent_id!, ...children(db, s.parent_id!).filter((c) => c.role === 'reviewer' && c.id !== s.id).map((c) => c.id)]
   db.transaction(() => {
     touchSession(db, id, { state: 'done', note: summary.trim().slice(0, 200) })
+    if (edits && (gate!.state === 'green' || gate!.state === 'not set')) recordHandOver(db, id, gate!)
     for (const t of to) queueMessage(db, t, text, `session ${s.id}`)
   })()
   return to
 }
 
 // The reviewer passed a piece: tell the lead it can merge that branch.
-export function passPiece(db: Store, reviewer: string, of: string, summary: string): string {
+// - Refused while a finding of the piece is open, fixed but not closed, or disputed.
+// - gate: as for finishPiece, on the commit the piece is on now. Refused unless it is green, or none is set.
+export function passPiece(db: Store, reviewer: string, of: string, summary: string, gate: GateFact | null): string {
   const r = session(db, reviewer)
   need(r.role === 'reviewer' && r.parent_id, 'signoff pass is for the reviewer in a team')
   const p = session(db, of)
   need(p.parent_id === r.parent_id && p.role !== 'reviewer', `${of} is not an implementer in this team`)
+  const findings = whyFindingsStopPass(db, of)
+  need(!findings, `not passed: ${findings}`)
+  const edits = gateApplies(db, of)
+  if (edits) {
+    need(gate, 'this piece edits code, and only Signoff AI knows where its gate stands: run signoff pass with the app open')
+    const stops = whyGateStops(gate!)
+    need(!stops, `not passed: ${stops}`)
+  }
   const lead = session(db, r.parent_id!)
-  queueMessage(db, lead.id, `reviewer passed ${p.role} "${name(p)}" (${p.id}): ${summary.trim() || 'no notes'}. Merge branch ${p.branch} into ${lead.branch ?? 'your branch'} when ready (ask first: merging makes a commit), then remove its worktree ${p.cwd}.`, `session ${r.id}`)
+  const f = findingsFactOf(db, of)
+  const reviewed = f.closed + f.withdrawn ? `no finding is open (${f.closed} closed, ${f.withdrawn} withdrawn)` : 'no findings'
+  queueMessage(db, lead.id, `reviewer passed ${p.role} "${name(p)}" (${p.id}): ${summary.trim() || 'no notes'}. ${edits ? `${gateLine(gate!)}; ` : ''}${reviewed}. Merge branch ${p.branch} into ${lead.branch ?? 'your branch'} when ready (ask first: merging makes a commit), then remove its worktree ${p.cwd}.`, `session ${r.id}`)
   return lead.id
 }
 

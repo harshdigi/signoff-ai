@@ -1,0 +1,7 @@
+These files come from sveltejs/language-tools (Svelte for VS Code 0.5.0), commit 679d401cea29996264f7a5d4af3f8418a09f6a02:
+https://github.com/sveltejs/language-tools/tree/679d401cea29996264f7a5d4af3f8418a09f6a02/packages/svelte-vscode
+Licence: MIT, see LICENSE (the repository's LICENSE).
+
+- svelte.tmLanguage.src.yaml: packages/svelte-vscode/syntaxes/svelte.tmLanguage.src.yaml, unchanged
+- language-configuration.json: packages/svelte-vscode/language-configuration.json, unchanged
+- svelte.tmLanguage.json: converted from svelte.tmLanguage.src.yaml (YAML to JSON), as the extension's own build does

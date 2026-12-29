@@ -14,13 +14,15 @@ files:
   - '!{tsconfig.json,tsconfig.node.json,tsconfig.web.json}'
   - '!*.tsbuildinfo'
   - '!scripts/**'
+  - '!out/linux-native/**'
   # better-sqlite3: only the prebuilt binaries for this platform are needed at run time, not its C sources.
-  - '!node_modules/better-sqlite3/{deps,src}/**'
-  - '!node_modules/better-sqlite3/prebuilds/{linux*,linuxmusl*,win32*}.node'
+  - '!node_modules/better-sqlite3/{deps,src,build}/**'
+  - '!node_modules/better-sqlite3/prebuilds/!(${platform}-*).node'
   # node-pty: use its prebuilt binary for each architecture, not the local arm64-only build.
   - '!node_modules/node-pty/build/**'
-  - '!node_modules/node-pty/prebuilds/win32*/**'
-# Run as ordinary files by Claude Code (plugin, decide) or by decide itself (SQLite).
+  - '!node_modules/node-pty/prebuilds/!(${platform}-*)/**'
+# Run as ordinary files: by Claude Code (the plugin and its signoff client), by the app's utility process (out/cli),
+# or loaded by it (SQLite).
 asarUnpack:
   - resources/**
   - out/cli/**
@@ -34,10 +36,13 @@ nsis:
   uninstallDisplayName: ${productName}
   createDesktopShortcut: always
 # Electron's built-in switches, set at package time (see SECURITY.md):
-# - runAsNode stays on: the decide CLI runs as plain Node through the app's own binary.
+# - runAsNode is off (SIGNOFF-61): the app's binary cannot be run as plain Node (ELECTRON_RUN_AS_NODE). The signoff
+#   command, every Claude Code hook, Terminal integration and the Shortcuts command go through signoff-cli, a small
+#   client of the running app (native/cli/signoff-cli.c, src/main/cli-server.ts). The commands themselves run as the
+#   app's own utility process, which this switch does not affect.
 # - no NODE_OPTIONS, no --inspect debugger, app code only from the signed archive, archive integrity checked.
 electronFuses:
-  runAsNode: true
+  runAsNode: false
   enableCookieEncryption: true
   enableNodeOptionsEnvironmentVariable: false
   enableNodeCliInspectArguments: false
@@ -66,26 +71,38 @@ mac:
   # Hardened runtime: no library injection (DYLD_*) and no debugger attach. Entitlements keep what Electron needs.
   hardenedRuntime: true
   # Universal build: these per-architecture binaries are the same in both halves; each Mac loads the one for its CPU.
-  # The voice-input helper is already one binary for both CPUs (scripts/build-speech.mjs).
-  x64ArchFiles: 'Contents/Resources/app.asar.unpacked/{node_modules/{better-sqlite3,node-pty}/prebuilds/**,resources/speech/signoff-speech}'
+  # The voice-input helper and the signoff client are each already one binary for both CPUs (scripts/build-speech.mjs,
+  # scripts/build-cli.mjs).
+  x64ArchFiles: 'Contents/Resources/app.asar.unpacked/{node_modules/{better-sqlite3,node-pty}/prebuilds/**,resources/speech/signoff-speech,resources/decision-protocol/bin/signoff-cli}'
   target:
     - dmg
     - zip
 dmg:
   artifactName: ${name}-${version}.${ext}
+# Linux: build with npm run build:linux on Linux. Two packages, for Intel, then ARM: both at once
+# trip over each other's files in electron-builder 26.15.
 linux:
+  executableName: signoff-ai
   target:
     - AppImage
-    - snap
     - deb
-  maintainer: electronjs.org
-  category: Utility
+  syncDesktopName: true # the window and its .desktop entry share one name, so the dock shows the right icon
+  maintainer: harshdigi <harshdigi@users.noreply.github.com>
+  category: Development
+deb:
+  # electron-builder's list, two libraries it leaves out (a clean Ubuntu has no libasound), and what sessions need.
+  depends: [libgtk-3-0, libnotify4, libnss3, libxss1, libxtst6, xdg-utils, libatspi2.0-0, libuuid1, libsecret-1-0, 'libasound2t64 | libasound2', libgbm1, tmux, git]
+# The newer AppImage runtime: needs no FUSE library on the user's system, and does not switch the sandbox off by default
+# (src/main/linux-sandbox.ts asks where it still does).
+toolsets:
+  appimage: 1.0.3
 appImage:
-  artifactName: ${name}-${version}.${ext}
-# Links for Shortcuts and Siri: decision-ide://run?skill=… and decision-ide://ask?text=…
+  artifactName: ${name}-${version}-${arch}.${ext}
+# Links for Shortcuts and Siri: signoff://run?skill=… and signoff://ask?text=… (decision-ide:// still works)
 protocols:
   - name: Signoff AI
     schemes:
+      - signoff
       - decision-ide
 npmRebuild: false
 afterPack: scripts/after-pack.cjs

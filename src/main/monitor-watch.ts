@@ -1,6 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { execFile } from 'child_process'
+import { shellPathKnown } from './shell-env'
 import type { Store } from './store'
 import { addEvent, getSetup, liveMonitors, setStage, type Monitor } from '../shared/monitors'
 import { recordRequest, requestsOf } from '../shared/review-requests'
@@ -32,9 +33,11 @@ export type WatchEvents = {
 export const THREAD_EVERY_MS = 15 * 60_000
 
 // gh, optionally in a folder (then `gh pr view` with no number means that folder's current branch).
-export const ghIn = (cwd: string | undefined, args: string[]): Promise<string> => new Promise((resolve, reject) => {
-  execFile('gh', args, { cwd, timeout: 60_000, maxBuffer: 10 * 1024 * 1024 }, (err, out, errOut) => (err ? reject(new Error(`gh ${args.slice(0, 3).join(' ')}: ${(errOut || err.message).trim()}`)) : resolve(out)))
-})
+// Stopped after timeoutMs with no answer; the error then says so instead of a bare "Command failed".
+export const GH_TIMEOUT_MS = 60_000
+export const ghIn = (cwd: string | undefined, args: string[], timeoutMs = GH_TIMEOUT_MS): Promise<string> => shellPathKnown().then(() => new Promise((resolve, reject) => {
+  execFile('gh', args, { cwd, timeout: timeoutMs, maxBuffer: 10 * 1024 * 1024 }, (err, out, errOut) => (err ? reject(new Error(`gh ${args.slice(0, 3).join(' ')}: ${(errOut || (err.killed ? `no answer in ${Math.round(timeoutMs / 1000)} s` : err.message)).trim()}`)) : resolve(out)))
+}))
 export const gh: Gh = (args) => ghIn(undefined, args)
 
 const failedOf = (checks: Check[]): string[] => checks.filter((c) => ['FAILURE', 'TIMED_OUT', 'CANCELLED', 'ACTION_REQUIRED', 'ERROR'].includes((c.conclusion ?? '').toUpperCase())).map((c) => c.name)
@@ -43,7 +46,7 @@ const settled = (checks: Check[]): boolean => checks.every((c) => (c.status ?? '
 export class MonitorWatcher {
   private checking = new Map<string, Promise<void>>() // error checks running (minutes each): one per monitor, not awaited by tick
   private reading = new Map<string, Promise<void>>() // approval checks running: one per monitor, not awaited by tick
-  private lastRead = new Map<string, number>()
+  private lastRead = new Map<string, number>() // monitor id -> when its threads were last read; live monitors only
   private ticking = false
   constructor(private db: Store, private gh: Gh, private on: WatchEvents, private deployWorkflow: (repo: string) => string | null, private now = (): number => Date.now()) {}
 
@@ -65,7 +68,10 @@ export class MonitorWatcher {
   }
 
   private async pass(): Promise<void> {
-    for (const m of liveMonitors(this.db)) {
+    const live = liveMonitors(this.db)
+    const ids = new Set(live.map((m) => m.id))
+    for (const id of this.lastRead.keys()) if (!ids.has(id)) this.lastRead.delete(id)
+    for (const m of live) {
       if (this.on.started && !this.db.prepare("SELECT 1 FROM monitor_events WHERE monitor_id = ? AND kind = 'story'").get(m.id)) {
         addEvent(this.db, m.id, 'story', 'Writing the Story for this pull request')
         this.on.started(m)

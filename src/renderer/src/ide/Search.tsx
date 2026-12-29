@@ -1,7 +1,11 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { keys } from './platform'
+import { press } from './press'
 import { useEffect, useRef, useState } from 'react'
 import { base, errText, type EditorTab } from './types'
+import { FileIcon } from '../addons/AddonParts'
+import { EmptyState } from './EmptyState'
 
 // Search tab (⌘K): one box over the code and the project memory.
 // - Files: file names in the open folder's git repos. In files: matching lines (git grep).
@@ -96,23 +100,24 @@ export default function SearchView({ openTab, openChat, focus }: { openTab: (t: 
       </div>
       {busy && <div className="meta pad-s"><span className="spinner" /> Searching…</div>}
       {err && <div className="err">{err}</div>}
-      {nothing && <div className="side-empty">Nothing found.</div>}
+      {nothing && <EmptyState art="search" title="Nothing found" mark="Nothing" compact>Try fewer words, or turn off match case, whole word or the file filter.</EmptyState>}
+      {!q.trim() && !busy && !err && <EmptyState art="search" title="Search everything" mark="everything" compact>Code, files, questions, chats and flow docs. {keys('⌘K')} from anywhere.</EmptyState>}
 
       {files.hits.length > 0 && <div className="side-group">Files ({files.hits.length}{files.truncated ? '+' : ''})</div>}
       {files.hits.map((f) => (
-        <div key={`${f.root}::${f.path}`} className="side-item" title={`${f.root}/${f.path}`} onClick={() => openTab({ kind: 'file', root: f.root, path: f.path })}>
-          <span className="name">{base(f.path)}</span><span className="dir">{where(f)}{f.path.slice(0, -base(f.path).length - 1)}</span>
+        <div key={`${f.root}::${f.path}`} className="side-item" title={`${f.root}/${f.path}`} {...press(() => openTab({ kind: 'file', root: f.root, path: f.path }))}>
+          <FileIcon path={f.path} /><span className="name">{base(f.path)}</span><span className="dir">{where(f)}{f.path.slice(0, -base(f.path).length - 1)}</span>
         </div>
       ))}
 
       {lines.hits.length > 0 && <div className="side-group">In files ({lines.hits.length}{lines.truncated ? '+, refine the search' : ''})</div>}
       {[...byFile.entries()].map(([k, ls]) => (
         <div key={k}>
-          <div className="side-item sr-file" title={`${ls[0].root}/${ls[0].path}`} onClick={() => openTab({ kind: 'file', root: ls[0].root, path: ls[0].path, line: ls[0].line })}>
-            <span className="name">{base(ls[0].path)}</span><span className="dir">{where(ls[0])}{ls[0].path}</span><span className="count">{ls.length}</span>
+          <div className="side-item sr-file" title={`${ls[0].root}/${ls[0].path}`} {...press(() => openTab({ kind: 'file', root: ls[0].root, path: ls[0].path, line: ls[0].line }))}>
+            <FileIcon path={ls[0].path} /><span className="name">{base(ls[0].path)}</span><span className="dir">{where(ls[0])}{ls[0].path}</span><span className="count">{ls.length}</span>
           </div>
           {ls.map((l) => (
-            <div key={l.line} className="sr-line" onClick={() => openTab({ kind: 'file', root: l.root, path: l.path, line: l.line })}>
+            <div key={l.line} className="sr-line" {...press(() => openTab({ kind: 'file', root: l.root, path: l.path, line: l.line }))}>
               <span className="n">{l.line}</span><span>{highlight(l.text.trim())}</span>
             </div>
           ))}
@@ -120,10 +125,10 @@ export default function SearchView({ openTab, openChat, focus }: { openTab: (t: 
       ))}
 
       {docHits.length > 0 && <div className="side-group">Flow docs</div>}
-      {docHits.map((d) => <div key={d} className="side-item" onClick={() => openTab({ kind: 'doc', id: d })}><span className="st pending">D</span><span className="name">{d}</span></div>)}
+      {docHits.map((d) => <div key={d} className="side-item" {...press(() => openTab({ kind: 'doc', id: d }))}><span className="st pending">D</span><span className="name">{d}</span></div>)}
       {hits.length > 0 && <div className="side-group">Decisions, reviews, chats ({hits.length})</div>}
       {hits.map((h, i) => (
-        <div key={i} className="side-item skill" onClick={() => openHit(h)}>
+        <div key={i} className="side-item skill" {...press(() => openHit(h))}>
           <span className="name">{h.kind === 'decision' ? h.ref : h.kind === 'review' ? `${h.ref} review` : h.title}{h.ticket ? ` · ${h.ticket}` : ''}</span>
           <span className="dir">{h.at.slice(0, 10)}</span>
           <div className="desc">{h.kind !== 'chat' && <>{h.title} — </>}{marked(h.snippet)}</div>

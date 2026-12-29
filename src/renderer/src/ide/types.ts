@@ -1,6 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
 // Mirrors the main-process shapes (workspace.ts, tasks.ts, catalog.ts, chat.ts).
+import type { Stage } from '../../../shared/factory'
 export type Workspace = { current: string | null; recent: string[]; trusted: string[] }
 export type Change = { path: string; status: 'modified' | 'added' | 'deleted' | 'renamed' | 'untracked' | 'conflict'; from?: string }
 export type DiffMode = 'branch' | 'uncommitted'
@@ -14,7 +15,7 @@ export type ScopedSet = Omit<ChangeSet, 'files'> & { files: ScopedFile[]; to?: s
 export type Commit = { id: string; root: string; sha: string; subject: string; at: string }
 export type Scoped = { scope: Scope; groups: ScopedSet[]; outside: string[]; commits: Commit[]; commit: string | null }
 export type FileDiff = { path: string; original: string; modified: string; binary: boolean; tooLarge: boolean }
-export type Task = { id: string; label: string; command: string; group: 'launch' | 'console' | 'test' | 'seed' | 'other'; source: string; root: string; repo: string }
+export type Task = { id: string; label: string; command: string; group: 'launch' | 'console' | 'test' | 'seed' | 'other' | 'gate'; source: string; root: string; repo: string }
 export type TaskList = { tasks: Task[]; problems: string[] }
 export type CatalogItem = {
   kind: 'skill' | 'agent' | 'command'; name: string; description: string; source: string; invoke: string
@@ -24,9 +25,10 @@ export const itemKey = (c: { kind: string; name: string }): string => `${c.kind}
 export type Pin = { key: string; label: string }
 // workflows.ts; line: the team in one line, e.g. "1 implementer + 1 reviewer".
 export type Role = { role: string; count: number | null; does: string; readsOnly?: boolean }
-export type Workflow = { id: string; name: string; description: string; team: Role[]; goodFor: string[]; notFor: string[]; builtIn: boolean; line: string }
+// stages: a factory (shared/factory.ts). The app moves a job through them.
+export type Workflow = { id: string; name: string; description: string; team: Role[]; goodFor: string[]; notFor: string[]; builtIn: boolean; line: string; stages?: Stage[] }
 export type TerminalMenu = { question: string; detail: string[]; options: string[]; selected: number }
-export type ChatStatus = { session: string; running: boolean; busy: boolean; menu?: TerminalMenu | null }
+export type ChatStatus = { session: string; running: boolean; busy: boolean; sending?: boolean; menu?: TerminalMenu | null }
 // Background view (main/processes.ts, main/checks.ts).
 export type BgStop = { server: string } | { session: string }
 export type BgProc = { key: string; kind: 'app' | 'session' | 'terminal' | 'tool' | 'leftover'; name: string; detail: string; session: string | null; count: number; cpu: number; memMB: number; since: string; tools: { name: string; count: number; memMB: number }[]; stop?: BgStop }
@@ -41,7 +43,7 @@ export type EditorTab =
   | { kind: 'ticket'; id: string }
   | { kind: 'doc'; id: string }
   | { kind: 'diff'; root: string; path: string; view?: ReviewView }  // view: the review list it was opened from
-  | { kind: 'file'; root: string; path: string; line?: number }  // a file opened from Search, read-only
+  | { kind: 'file'; root: string; path: string; line?: number; at?: number }  // a file, read-only; at: a new open of the same line scrolls to it again
 
 export const tabKey = (t: EditorTab): string => (t.kind === 'decisions' || t.kind === 'session' ? t.kind : t.kind === 'diff' || t.kind === 'file' ? `${t.kind}:${t.root}::${t.path}` : `${t.kind}:${t.id}`)
 export const base = (p: string): string => p.split('/').pop() || p

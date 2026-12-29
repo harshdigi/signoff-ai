@@ -2,8 +2,11 @@
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { useCallback, useEffect, useState } from 'react'
 import { errText } from './types'
+import { TOUR_STEPS } from './tour-flow'
+import { tmuxNote, type SetupNote } from './setup-copy'
 
-// First-run setup (IDE/D16 H): Claude Code, sign-in, git, tmux. Shown on start when something is missing, and from the palette.
+// First-run setup (IDE/D16 H): Claude Code, sign-in, git, the session engine (tmux). Shown on start when something is
+// missing, and from the palette. A step's note may be a reason plus numbered lines: what Install does, in order.
 type Check = { ok: boolean; detail: string }
 type State = { platform: string; claude: Check & { version: string | null }; auth: Check & { method: string | null; plan: string | null }; git: Check; tmux: Check & { brew: boolean } }
 
@@ -16,7 +19,8 @@ export function useSetup(): { state: State | null; recheck: () => void } {
   return { state, recheck }
 }
 
-export default function SetupScreen({ state, recheck, showTerminal, close }: { state: State | null; recheck: () => void; showTerminal: (id: string, title: string) => void; close?: () => void }): React.JSX.Element {
+// tour: set while the first-run walkthrough shows Setup as its first step (ide/Tour.tsx).
+export default function SetupScreen({ state, recheck, showTerminal, close, tour }: { state: State | null; recheck: () => void; showTerminal: (id: string, title: string) => void; close?: () => void; tour?: { skip: () => void } }): React.JSX.Element {
   const [err, setErr] = useState<string | null>(null)
   const [running, setRunning] = useState<string | null>(null)
   // Re-check when the terminal running a setup step exits.
@@ -31,13 +35,13 @@ export default function SetupScreen({ state, recheck, showTerminal, close }: { s
     p.then((t) => { if (t) { setRunning(t.id); showTerminal(t.id, t.title) } }, (e: unknown) => setErr(errText(e)))
   }
   const ready = !!state && state.claude.ok && state.auth.ok && state.git.ok && state.tmux.ok
-  const step = (n: number, title: string, c: Check | undefined, action: React.ReactNode, note?: string): React.JSX.Element => (
+  const step = (n: number, title: string, c: Check | undefined, action: React.ReactNode, note?: string | SetupNote): React.JSX.Element => (
     <div className={'setup-step' + (c?.ok ? ' ok' : '')}>
       <span className="setup-mark">{!c ? '…' : c.ok ? '✓' : n}</span>
       <div className="grow">
         <b>{title}</b>
         <div className="meta">{c?.detail ?? 'Checking…'}</div>
-        {note && !c?.ok && <div className="meta">{note}</div>}
+        {note && !c?.ok && (typeof note === 'string' ? <div className="meta">{note}</div> : <><div className="meta">{note.why}</div><ol className="meta setup-steps">{note.steps.map((l) => <li key={l}>{l}</li>)}</ol></>)}
       </div>
       {c && !c.ok && action}
     </div>
@@ -46,6 +50,7 @@ export default function SetupScreen({ state, recheck, showTerminal, close }: { s
     // Leaves the bottom of the window free, so the installer's terminal stays visible.
     <div className="overlay above-panel">
       <div className="dialog setup">
+        {tour && <div className="tour-progress meta">Step 1 of {TOUR_STEPS.length} · Setup <button className="link" aria-label="Skip tour" onClick={tour.skip}>Skip tour</button></div>}
         <h3>Set up Signoff AI</h3>
         <p className="meta">The app works on top of your own Claude Code. It never bundles Claude Code and never sees your login.</p>
         {step(1, 'Claude Code', state?.claude,
@@ -57,11 +62,9 @@ export default function SetupScreen({ state, recheck, showTerminal, close }: { s
         {step(3, 'git', state?.git,
           <button disabled={!!running} onClick={() => act(window.api.setup.installGit())}>{state?.platform === 'darwin' ? 'Install' : 'Download'}</button>,
           state?.platform === 'darwin' ? "Installs Apple's Command Line Tools, which include git." : 'Opens git-scm.com.')}
-        {step(4, 'tmux', state?.tmux,
+        {step(4, 'Session engine (tmux)', state?.tmux,
           <button disabled={!!running} onClick={() => act(window.api.setup.installTmux())}>{state?.platform === 'darwin' ? 'Install' : 'How to install'}</button>,
-          state?.platform !== 'darwin' ? 'Opens the tmux install guide.'
-            : state?.tmux.brew ? 'Chats run in tmux, so the app and a Terminal window can share a session. Runs: brew install tmux'
-            : 'Chats run in tmux. Installs Homebrew first (it asks for your Mac password in the terminal below), then tmux.')}
+          tmuxNote(state?.platform, !!state?.tmux.brew))}
         {running && <p className="meta">Running in the terminal panel. This re-checks when it finishes.</p>}
         <div className="bar">
           <button onClick={recheck}>Check again</button>

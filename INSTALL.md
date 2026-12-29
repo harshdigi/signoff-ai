@@ -25,7 +25,8 @@ curl -LO https://github.com/harshdigi/signoff-ai/releases/latest/download/signof
 
 ## First launch (one-time "Open Anyway")
 
-The app is not signed with an Apple Developer ID yet, so macOS blocks it the first time.
+The app is not signed with a Developer ID or notarized yet, so macOS blocks it the first time and cannot tell you
+who built it. Use only a download from the Releases page above.
 
 1. Open **Signoff AI** from Applications. macOS says it cannot verify the app. Click **Done** (or **Cancel**).
 2. Open **System Settings → Privacy & Security**.
@@ -38,19 +39,36 @@ After that it opens normally. On macOS 14 and older you can instead right-click 
 
 On first start a short Setup screen checks four things. Each has a button:
 
-1. **Claude Code**: installs it with Anthropic's official installer (you can watch it in the terminal panel).
+1. **Claude Code**: installs it with Claude Code's official installer, fetched from `claude.ai` (you can watch it in
+   the terminal panel).
 2. **Sign in**: Claude Code's own sign-in opens in your browser. The app never sees your login.
-3. **git**: on a Mac this installs Apple's Command Line Tools if git is missing.
+3. **git**: on a Mac this installs the macOS Command Line Tools if git is missing.
 4. **tmux**: chats run in tmux, so a chat can also be opened in Terminal. Installs it with Homebrew; if you have no
    Homebrew, it installs Homebrew first (it asks for your Mac password in the terminal panel).
 
 Then click **Open Folder…** and pick a project. The app asks once whether you trust that folder
 (Claude can run code from it).
 
+If funes is set up in your Claude Code, the app asks once whether to share one funes for all its sessions. Saying
+yes changes the `funes` entry in `~/.claude.json`; "Keep one per session" changes nothing.
+
+Add-ons, Customize Signoff and building your own copy of the app are developer tools. They are off. Turn them on in
+Settings → General only for code you wrote or have read; macOS asks you to confirm.
+
 ## Where your data lives
 
-Everything stays on your Mac: `~/Library/Application Support/decision-ide/`.
-Your Claude Code login and settings stay in Claude Code's own files; the app does not change them.
+The app's own data stays on your Mac: `~/Library/Application Support/decision-ide/`. That includes a copy of each
+conversation, kept until you delete them in Settings → Safety.
+
+Your Claude Code login stays in Claude Code's own files; the app never sees it. The app changes Claude Code's
+settings only when you ask:
+
+- **Use Signoff from your own terminal** (Settings → Claude's toolbox): two hooks in `~/.claude/settings.json`, a `signoff` launcher in `~/.local/bin`
+  and a `claude` wrapper in your shell file. The change is shown first, and Undo puts everything back.
+- **Sharing funes** (asked once, see above): the `funes` entry in `~/.claude.json`.
+- **Tools** you add or remove in the app: through Claude Code's own `claude mcp` commands.
+
+What the app sends over the network, and when, is listed in [SECURITY.md](SECURITY.md).
 
 ## Updating
 
@@ -66,8 +84,13 @@ When a new version also updates the board's format, the app first saves a copy n
 
 ## Uninstall
 
-1. Drag **Signoff AI** from Applications to the Trash.
-2. To remove its data too: delete `~/Library/Application Support/decision-ide/`.
+1. If "Use Signoff from your own terminal" is on: Settings → Claude's toolbox → Undo. Otherwise its hooks, the launcher and the
+   `claude` wrapper stay behind and point at an app that is gone.
+2. If funes is shared: Settings → Claude's toolbox → Memory tool → "One per session again". Otherwise the `funes` entry in `~/.claude.json`
+   keeps pointing at a script inside the app's data folder.
+3. Drag **Signoff AI** from Applications to the Trash.
+4. To remove its data too: delete `~/Library/Application Support/decision-ide/`. If you used "Restart to use your
+   build" (developer tools), also delete `~/Library/Application Support/signoff-backups/`.
 
 ## If something goes wrong
 

@@ -5,11 +5,14 @@ import { errText, type Task } from './types'
 import { useAsk } from './useAsk'
 import AskStatus from './AskStatus'
 import { Icon } from './icons'
+import { ConfirmAct } from '../components/ConfirmAct'
 
 // Run (left bar): what each repo in the folder can run, one folded group per repo (▶ on the header starts its app),
-// each command tagged Launch / Console / Test / Data / Other.
+// each command tagged Launch / Console / Test / Data / Other / Gate.
 // Each runs in a visible terminal tab. ✦ on a repo asks Claude to add what the files alone do not show.
-const GROUPS: [Task['group'], string][] = [['launch', 'Launch'], ['console', 'Console'], ['test', 'Test'], ['seed', 'Data'], ['other', 'Other']]
+// Gate: the repo's own checks, which the app runs on a team member's commit before a hand-over. Set by a gate card
+// you approve (signoff gate propose), or by signoff run add --group gate from your own terminal.
+const GROUPS: [Task['group'], string][] = [['launch', 'Launch'], ['console', 'Console'], ['test', 'Test'], ['seed', 'Data'], ['other', 'Other'], ['gate', 'Gate']]
 
 const findPrompt = (root: string): string => [
   `Look at ${root} and work out how to run it for local development: the server(s), workers, the consoles this stack offers`,
@@ -53,7 +56,7 @@ export default function RunView({ tasks, trusted, run, ask, reload, session, ope
                 <button className="row-act run-go" disabled={!trusted} onClick={() => run(t)} title={trusted ? `Run: ${t.command}` : 'Trust the folder first'}>▶</button>
                 <span className="name">{t.label}</span>
                 <span className="dir">{GROUPS[order(t)]?.[1]}</span>
-                {t.source === 'custom' && <button className="row-act" title="Remove this command" onClick={() => remove(t)}>×</button>}
+                {t.source === 'custom' && <ConfirmAct label="×" title="Remove this command" ask="Remove this command?" yes="Remove" no="Keep" className="row-act" run={() => remove(t)} />}
               </div>
             ))}
           </details>

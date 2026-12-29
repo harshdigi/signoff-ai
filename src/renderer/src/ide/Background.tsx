@@ -5,27 +5,29 @@ import { ago } from '../board/types'
 import { listWindowChecks, pollWhileShown } from './hooks'
 import { SideHead } from './SideHead'
 import { errText, type BgCheck, type BgProc } from './types'
+import { mb } from './app-health'
 
-// Background (left bar): what the app runs and what wakes it (SIGNOFF-39-PROCS).
+// Running now (Settings → Advanced → Extensions & health): what the app runs and what wakes it (SIGNOFF-39-PROCS).
 // - Processes, with CPU and memory; a session's row includes the tools it runs. Read every 3 s while open and on screen.
 // - Checks: the app's timers, how often they run, and whether they are paused (window off screen).
 // - Stop shows only on leftovers, what no live session owns (D3).
+// - Worktrees whose pull request is done but that were kept, and why (done-worktrees.ts).
 // - Memory is the footprint (as Activity Monitor), compressed memory included; a session row lists its tools by memory
 //   and has Suspend: Claude and its tools stop, the conversation stays (SIGNOFF-42-IDLE/D6).
 const KINDS: [BgProc['kind'], string][] = [['leftover', 'Leftovers'], ['session', 'Claude sessions'], ['terminal', 'Terminals'], ['tool', 'Tools'], ['app', 'The app']]
 const when = (ms: number | null): string => (ms ? ago(new Date(ms).toISOString()) : 'not yet')
-const mb = (n: number): string => (n >= 1024 ? `${(n / 1024).toFixed(1)} GB` : `${n} MB`)
 const every = (ms: number): string => (ms >= 60_000 ? `${ms / 60_000} min` : `${ms / 1000} s`)
 
-type Funes = { entry: string[] | null; shared: boolean; sessions: number; running: boolean }
+type DoneKept = { path: string; pr: number; reason: string }
 
-export default function BackgroundView({ openSession, showTerminal }: { openSession: (id: string) => void; showTerminal: (id: string, title: string) => void }): React.JSX.Element {
-  const [funes, setFunes] = useState<Funes | null>(null)
+export default function BackgroundView({ openSession }: { openSession: (id: string) => void }): React.JSX.Element {
   const [v, setV] = useState<{ processes: BgProc[]; checks: BgCheck[]; memory: 'footprint' | 'resident' } | null>(null)
   const [err, setErr] = useState<string | null>(null)
+  const [doneKept, setDoneKept] = useState<DoneKept[]>([])
   const [busy, setBusy] = useState<string | null>(null)
   const load = useCallback(() => {
     window.api.background.list().then((x: { processes: BgProc[]; checks: BgCheck[]; memory: 'footprint' | 'resident' }) => { setV(x); setErr(null) }, (e: unknown) => setErr(errText(e)))
+    window.api.background.doneKept().then(setDoneKept, (e: unknown) => setErr(errText(e)))
   }, [])
   useEffect(() => {
     load()
@@ -41,39 +43,15 @@ export default function BackgroundView({ openSession, showTerminal }: { openSess
     setBusy(p.key)
     window.api.background.suspend(p.session).then(load, (e: unknown) => setErr(errText(e))).finally(() => setBusy(null))
   }
-  // funes state reads ~/.claude.json: on open and when a terminal finishes (the switch), not every 3 s.
-  const loadFunes = useCallback(() => {
-    window.api.background.funes().then(setFunes, (e: unknown) => setErr(errText(e)))
-  }, [])
-  useEffect(() => {
-    loadFunes()
-    return window.api.terminal.onExit(loadFunes)
-  }, [loadFunes])
-  // Shared funes (SIGNOFF-42-IDLE/D9): switched with claude mcp in a terminal you can watch; sessions pick it up when they start.
-  const switchFunes = (share: boolean): void => {
-    setErr(null)
-    ;(share ? window.api.background.share() : window.api.background.unshare()).then((t) => showTerminal(t.id, t.title), (e: unknown) => setErr(errText(e)))
-  }
   const total = v?.processes.reduce((n, p) => ({ cpu: n.cpu + p.cpu, mem: n.mem + p.memMB }), { cpu: 0, mem: 0 })
   const windowChecks = listWindowChecks()
   return (
     <div className="side-body bg">
-      <SideHead title="BACKGROUND" hint="What the app runs and what wakes it" actions={[{ icon: 'refresh', title: 'Read again now', onClick: load }]} />
+      <SideHead title="RUNNING NOW" hint="What the app runs and what wakes it" actions={[{ icon: 'refresh', title: 'Read again now', onClick: load }]} />
       {err && <div className="err">{err}</div>}
       {!v ? <div className="side-empty">Reading…</div> : (
         <>
           <div className="bg-total">CPU {Math.round(total!.cpu)}% · {mb(total!.mem)} in all{v.memory === 'resident' && ' (resident memory only: top could not be read)'}</div>
-          {funes?.entry && (
-            <div className="bg-group">
-              <div className="side-group">funes</div>
-              <div className="bg-hint">
-                {funes.shared
-                  ? `Shared: one funes serves every session (${funes.sessions} connected${funes.running ? '' : ', starts on first use'}). Sessions started before the switch keep their own until they resume.`
-                  : 'Each session starts its own funes; one that ran a search can hold over 2 GB. Sharing runs one for all sessions while the app is open; outside the app, each still runs its own.'}
-              </div>
-              <button className="row-act" onClick={() => switchFunes(!funes.shared)}>{funes.shared ? 'One per session again' : 'Share one funes'}</button>
-            </div>
-          )}
           {KINDS.map(([kind, title]) => {
             const list = v.processes.filter((p) => p.kind === kind)
             if (!list.length) return null
@@ -94,6 +72,17 @@ export default function BackgroundView({ openSession, showTerminal }: { openSess
               </div>
             )
           })}
+          {doneKept.length > 0 && (
+            <div className="bg-group">
+              <div className="side-group">Worktrees</div>
+              <div className="bg-hint">Their pull request is merged or closed, but removing them would lose work, so they stay. Removing finished ones is a switch in Settings → Safety.</div>
+              {doneKept.map((k) => (
+                <div key={k.path} className="side-item bg-row plain" title={`PR #${k.pr}`}>
+                  <span className="name">Done, but kept: {k.path} — {k.reason}</span>
+                </div>
+              ))}
+            </div>
+          )}
           <div className="bg-group">
             <div className="side-group">Checks</div>
             {v.checks.map((c) => (

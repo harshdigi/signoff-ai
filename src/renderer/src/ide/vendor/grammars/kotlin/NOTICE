@@ -1,0 +1,6 @@
+These files come from fwcd/vscode-kotlin (Kotlin 0.2.35), commit 626e20d5c51a4379c4c0ee293aa89e58b5232aec:
+https://github.com/fwcd/vscode-kotlin/tree/626e20d5c51a4379c4c0ee293aa89e58b5232aec
+Licence: MIT, see LICENSE (the repository's LICENSE).
+
+- kotlin.tmLanguage.json: syntaxes/kotlin.tmLanguage.json, unchanged
+- language-configuration.json: language-configuration.json, unchanged

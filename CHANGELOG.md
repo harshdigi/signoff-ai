@@ -1,5 +1,58 @@
 # Changelog
 
+## Unreleased
+
+Built since 1.0.8 and not released yet. This list covers the editor's languages and icons and the visuals in chat;
+the rest of the work since 1.0.8 is described in the pull request and will be written up here at release.
+
+### New
+- **Linux.** Signoff AI builds as a `.deb` and an AppImage, for Intel and ARM (Ubuntu 22.04, Debian 12 or newer).
+  Build it on Linux with `npm run build:linux`. Shortcuts use Ctrl. Voice input, Siri and building your own copy stay
+  on macOS. With no password store (GNOME Keyring or KWallet) the app says so and keeps no sign-in or signing key.
+  Where the system blocks the AppImage's sandbox, the app asks before it opens without one; the `.deb` keeps it.
+- **Visuals in chat.** Claude can describe a small block in a reply and the app draws it as a card: a flow, a code
+  walkthrough, a comparison, a chart, stats, a timeline, steps, a change map, a callout or a mermaid diagram. Click
+  any part for its details and its `file:line` references, which the app checks against the code. Comment on a part
+  or ask Claude about it; the comment reaches the session like a review comment. **Expand**, **Show source** and
+  **Copy** are on every card. Plan cards and flow docs draw the same blocks.
+- **Free upgrades to ordinary replies**, with no extra tokens: tables sort on a header click and offer **Show as
+  chart**, task lists show progress, file references become chips, and an ASCII box drawing gets **Redraw as a
+  visual**.
+- **Visualize** and **Make it interactive (slower)** under a longer reply. Both only put a request in the chat box.
+  There is no setting: Claude is told when a visual helps and what each kind costs.
+- **Live visuals.** When you ask for one, Claude writes a small interactive page, shown in a sealed frame: scripts
+  only, no network, no access to the app, your files or other frames. It works with developer tools off.
+- **File icons are built in.** The Files tree and tabs show Seti icons with no add-on. Settings → Look turns them off.
+- **Languages.** Settings → General → Languages lists 32 languages. Go to definition, hover and error marks come
+  from a language server already installed on your Mac; the app installs nothing and shows the install command for
+  the ones that are missing. Opening a file of a language whose server is installed shows one bar in the editor:
+  **Turn on**, **Not now** or **Never for** that language. Turning one on asks once in a system dialog, and the OK
+  is tied to that program's path, arguments and file hash: a changed program is asked about again.
+- **File types.** The same page sets which language a file ending or file name opens as.
+- **More colouring.** Kotlin, Elixir, Zig, Vue, Svelte, TOML, GraphQL, Scala, Haskell, OCaml and Nix are coloured, as
+  are commit messages, rebase lists and ignore files. Terraform is not: its grammar's licence is outside the ones the
+  app takes.
+
+- **Feedback.** Settings → General → Feedback and Help → Send Feedback: suggest an improvement, report a problem or review
+  the app with stars. The app asks in one quiet line, after 20 answers or sign-offs on 3 different days.
+- **Update notifications.** A macOS notification when a new version is out, and again the day before a version stops
+  working. Only when the window is not in front.
+
+### Better
+- **No add-on dialogs at launch.** Add-ons waiting for your OK show one quiet line with **Review**. The dialog is
+  shorter, with the technical details behind **Details…**.
+- The three add-ons that used to provide icons, git colouring and language servers show **Now built into Signoff
+  AI**, are no longer loaded, and can be removed.
+
+### Upgrading
+- The board moves to a newer store version on first start. The app saves a copy of the board next to it before
+  upgrading.
+- Language servers no longer need developer tools. Each one still needs your OK.
+
+### Fixed
+- **The "In the terminal" card closes once it is answered**, also while the approved command keeps the screen busy, and
+  it folds to one line. A click counts only for the question and command the card shows.
+
 ## 1.0.8 (3 November 2026, IST)
 
 ### New

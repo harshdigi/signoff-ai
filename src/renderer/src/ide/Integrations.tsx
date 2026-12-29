@@ -1,9 +1,12 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { press } from './press'
 import { useCallback, useEffect, useState } from 'react'
 import { errText } from './types'
 import { SideHead } from './SideHead'
 import { Icon } from './icons'
+import { StatusChip } from './StatusChip'
+import { toolChip } from './session-list'
 
 // Integrations: connect Slack, GitHub, Notion or your own MCP server in a few clicks.
 // Every change runs Claude Code's own `claude mcp …` command in a visible terminal; the app never edits config files.
@@ -59,7 +62,7 @@ export default function IntegrationsView({ showTerminal, trusted }: { showTermin
             <summary className="side-group">Popular ({data.catalog.length})</summary>
             {data.catalog.map((e) => (
               <div key={e.id} className="integ-card">
-                <div className="side-item" onClick={() => setOpen(open === e.id ? null : e.id)}>
+                <div className="side-item" {...press(() => setOpen(open === e.id ? null : e.id))}>
                   <span className="name"><b>{e.name}</b></span><span className="dir">{have.has(e.id) ? 'connected' : e.description}</span>
                 </div>
                 {open === e.id && <ConnectForm entry={e} scopes={data.scopes} trusted={trusted} busy={!!running} connect={(scope, values) => run(window.api.integrations.add({ catalogId: e.id, scope, values }))} />}
@@ -76,7 +79,8 @@ export default function IntegrationsView({ showTerminal, trusted }: { showTermin
       {data.configured.length === 0 && <div className="side-empty">No MCP servers yet. Add one with ＋.</div>}
       {data.configured.map((c) => (
         <div key={c.scope + c.name} className="integ-row">
-          <div className="side-item"><span className={'state-dot ' + dot(statusOf(c.name))} /><span className="name">{c.name}</span><span className="dir">{c.scope} · {statusOf(c.name) ?? (checking ? 'checking…' : status ? 'not listed' : 'not checked yet')}</span>
+          <div className="side-item tool-row"><span className="name">{c.name}</span>
+            <StatusChip chip={toolChip(statusOf(c.name), checking ? 'Checking' : status ? 'Not listed' : 'Not checked')} />
             {confirm !== c.scope + c.name && (
               <span className="row-acts on" onClick={(e) => e.stopPropagation()}>
                 {c.transport !== 'stdio' && <button className="row-act" disabled={!!running} title={`Sign in to ${c.name}`} onClick={() => run(window.api.integrations.login(c.name))}><Icon name="signin" /></button>}
@@ -84,7 +88,7 @@ export default function IntegrationsView({ showTerminal, trusted }: { showTermin
               </span>
             )}
           </div>
-          <div className="meta integ-target">{c.transport} · {c.target}</div>
+          <div className="meta integ-target">{c.scope} · {c.transport} · {c.target}</div>
           {confirm === c.scope + c.name && (
             <div className="bar">
               <button className="danger" disabled={!!running} onClick={() => { setConfirm(null); run(window.api.integrations.remove(c.name, c.scope)) }}>Yes, remove {c.name}</button>
@@ -101,7 +105,7 @@ export default function IntegrationsView({ showTerminal, trusted }: { showTermin
         </summary>
         <div className="side-empty">Slack, Gmail, Google Calendar and others connect on claude.ai and then show up in every chat by themselves. On Team and Enterprise plans an admin adds them.{!status && ' Press refresh above to see which are connected.'}</div>
         {cloud.map((s) => (
-          <div key={s.name} className="side-item"><span className={'state-dot ' + dot(s.status)} /><span className="name">{s.name.replace(/^claude\.ai /, '')}</span><span className="dir">{s.status === 'needs-auth' ? 'not signed in' : s.status}</span></div>
+          <div key={s.name} className="side-item tool-row"><span className="name">{s.name.replace(/^claude\.ai /, '')}</span><StatusChip chip={toolChip(s.status, 'Not checked')} /></div>
         ))}
       </details>
 
@@ -109,8 +113,6 @@ export default function IntegrationsView({ showTerminal, trusted }: { showTermin
     </div>
   )
 }
-
-const dot = (s?: string): string => (s === 'connected' ? 'done' : s === 'pending' || s === 'needs-auth' ? 'working' : s ? 'waiting' : '')
 
 function ScopePicker({ scopes, value, set, trusted }: { scopes: string[]; value: string; set: (s: string) => void; trusted: boolean }): React.JSX.Element {
   return (

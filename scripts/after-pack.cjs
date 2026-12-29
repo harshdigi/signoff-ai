@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: FSL-1.1-ALv2
 // electron-builder afterPack: node-pty's prebuilt spawn-helper ships without the executable bit (npm drops it),
 // and without it every terminal fails with "posix_spawnp failed". Mark each copy executable in the packaged app.
-const { chmodSync, existsSync, readdirSync, statSync } = require('fs')
+const { chmodSync, copyFileSync, existsSync, readdirSync, statSync } = require('fs')
 const { join } = require('path')
 
 function walk(dir, out = []) {
@@ -14,7 +14,22 @@ function walk(dir, out = []) {
   return out
 }
 
+// Linux has no spawn-helper. The signoff client is one file per CPU there: the one for this package goes in.
+const ARCH = { 1: 'x64', 3: 'arm64' } // electron-builder's numbers
+function linux(context) {
+  const arch = ARCH[context.arch]
+  const unpacked = join(context.appOutDir, 'resources/app.asar.unpacked')
+  const cli = join(unpacked, 'resources/decision-protocol/bin/signoff-cli')
+  copyFileSync(join('out/linux-native', arch, 'signoff-cli'), cli)
+  chmodSync(cli, 0o755)
+  for (const f of [`node-pty/prebuilds/linux-${arch}/pty.node`, `better-sqlite3/prebuilds/linux-${arch}.node`]) {
+    if (!existsSync(join(unpacked, 'node_modules', f))) throw new Error(`afterPack: ${f} is missing; the app would not work`)
+  }
+  console.log(`  • afterPack: signoff client and native modules for linux-${arch}`)
+}
+
 exports.default = async function afterPack(context) {
+  if (context.electronPlatformName === 'linux') return linux(context)
   const app = readdirSync(context.appOutDir).find((n) => n.endsWith('.app'))
   const root = app ? join(context.appOutDir, app, 'Contents/Resources/app.asar.unpacked/node_modules/node-pty') : join(context.appOutDir, 'resources/app.asar.unpacked/node_modules/node-pty')
   if (!existsSync(root)) throw new Error(`afterPack: node-pty not found in ${root}`)
