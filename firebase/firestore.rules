@@ -31,6 +31,21 @@ service cloud.firestore {
       }
     }
 
+    // Suggestions, problems and reviews. Sent once, never changed, and read only by the owner in the console.
+    // The name holds the account, today's day number and a digit, so one person can send ten a day.
+    match /feedback/{id} {
+      allow create: if known()
+        && id.matches('^' + request.auth.uid + '_' + string(int(request.time.toMillis() / 86400000)) + '_[0-9]$')
+        && request.resource.data.keys().hasOnly(['email', 'kind', 'text', 'stars', 'quote', 'version', 'at'])
+        && request.resource.data.email == myEmail()
+        && request.resource.data.kind in ['suggestion', 'problem', 'review']
+        && request.resource.data.text is string && request.resource.data.text.size() <= 2000
+        && request.resource.data.stars is int && request.resource.data.stars >= 0 && request.resource.data.stars <= 5
+        && request.resource.data.quote is bool
+        && request.resource.data.version is string && request.resource.data.version.size() <= 20
+        && request.resource.data.at == request.time;
+    }
+
     // Someone asking to be let in while the app is invite-only.
     match /requests/{uid} {
       allow create, update: if mine(uid)

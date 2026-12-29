@@ -17,6 +17,9 @@ You sign in on a page of the maker's Firebase project. Firebase keeps your accou
 form of your password if you use one, and, if you sign in with Google or another service, what that service shares, such
 as your name and picture.
 
+When you press Send on feedback, the app also sends what you typed, your stars, your email address and the app version. A
+review is shown publicly only if you ticked that box, and never with your email.
+
 ## What it never sends
 
 Your code, diffs, prompts, chats, file or folder names, repo names, branch names, ticket text, decisions, or anything

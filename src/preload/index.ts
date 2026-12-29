@@ -6,6 +6,7 @@ import type { AddonsState, LanguageServerCheck, LoadedContributions } from '../s
 import type { CoreView } from '../shared/core-copy'
 import type { DeveloperState } from '../shared/developer-state'
 import type { AccessPage, AccessView } from '../shared/access-view'
+import type { Feedback } from '../shared/feedback'
 import type { LspEvent, LspLocationRequest, LspNotification, LspOpened, LspRequest, LspSpots } from '../shared/lsp'
 import type { LanguagesState } from '../shared/language-servers'
 import type { House, LookCheck } from '../shared/look-gate'
@@ -52,6 +53,11 @@ const api = {
     request: (): Promise<void> => ipcRenderer.invoke('access:request'),
     open: (page: AccessPage): Promise<void> => ipcRenderer.invoke('access:open', page),
     onChanged: (cb: () => void) => subscribe<null>('access:changed', cb)
+  },
+  // What you tell the maker (shared/feedback.ts); onOpen: Help → Send Feedback.
+  feedback: {
+    send: (f: Feedback): Promise<void> => ipcRenderer.invoke('feedback:send', f),
+    onOpen: (cb: () => void) => subscribe<null>('feedback:open', cb)
   },
   // Something needs you (activity-notify.ts): show is a notice for the window; open is a clicked macOS notification.
   notices: {

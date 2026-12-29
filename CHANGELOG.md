@@ -29,6 +29,9 @@ the rest of the work since 1.0.8 is described in the pull request and will be wr
   are commit messages, rebase lists and ignore files. Terraform is not: its grammar's licence is outside the ones the
   app takes.
 
+- **Feedback.** Settings → General → Feedback and Help → Send Feedback: suggest an improvement, report a problem or review
+  the app with stars. The app asks for a review once in a quiet line, after a week of use.
+
 ### Better
 - **No add-on dialogs at launch.** Add-ons waiting for your OK show one quiet line with **Review**. The dialog is
   shorter, with the technical details behind **Details…**.

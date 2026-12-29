@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { readPerson, readPolicy } from '../shared/access'
 import type { DayCounts } from '../shared/access-view'
+import { FEEDBACK_A_DAY, feedbackProblem, type Feedback } from '../shared/feedback'
 import { SignInEnded, type CheckIn, type SignedIn } from './access-keeper'
 
 // The only code that talks to Firebase (SIGNOFF-68). It runs in the main process: the window has no network. You sign
@@ -77,6 +78,30 @@ export async function requestAccess(c: ServiceConfig, who: SignedIn, f: Fetch = 
   const name = `projects/${c.firebaseProject}/databases/(default)/documents/requests/${who.uid}`
   const r = await call(f, `${documents(c)}:commit`, json({ writes: [{ update: { name, fields: { email: { stringValue: who.email } } }, updateTransforms: [{ fieldPath: 'at', setToServerValue: 'REQUEST_TIME' }] }] }, token), 'Request access')
   if (r.status !== 200) throw new Error(`Request access: ${reason(r.body)}`)
+}
+
+// feedback/<account>_<day number>_<0 to 9>: what someone chose to tell the maker. The name is what limits it to ten a
+// day (the rules check it), so a name already used means the next one is tried. It is never changed afterwards.
+export const FEEDBACK_FIELDS = ['email', 'kind', 'text', 'stars', 'quote', 'version', 'at'] as const
+export async function sendFeedback(c: ServiceConfig, who: SignedIn, version: string, feedback: Feedback, f: Fetch = fetch): Promise<void> {
+  const problem = feedbackProblem(feedback)
+  if (problem) throw new Error(problem)
+  const { token } = await freshToken(c, who.refreshToken, f)
+  const fields = {
+    email: { stringValue: who.email }, kind: { stringValue: feedback.kind }, text: { stringValue: feedback.text.trim() }, stars: { integerValue: String(feedback.stars) },
+    quote: { booleanValue: feedback.quote }, version: { stringValue: version }
+  }
+  // The server's day, not this Mac's: a wrong clock here must not lose what someone wrote.
+  const clock = await call(f, `${documents(c)}/policy/current`, { headers: { authorization: `Bearer ${token}` } }, 'Feedback')
+  const day = Math.floor((Number.isNaN(clock.date) ? Date.now() : clock.date) / (24 * 3600_000))
+  for (let n = 0; n < FEEDBACK_A_DAY; n++) {
+    const name = `projects/${c.firebaseProject}/databases/(default)/documents/feedback/${who.uid}_${day}_${n}`
+    const r = await call(f, `${documents(c)}:commit`, json({ writes: [{ update: { name, fields }, currentDocument: { exists: false }, updateTransforms: [{ fieldPath: 'at', setToServerValue: 'REQUEST_TIME' }] }] }, token), 'Feedback')
+    if (r.status === 200) return
+    // 409: that name is taken. 403: the same, as the rules say it.
+    if (r.status !== 409 && r.status !== 403) throw new Error(`Feedback was not sent: ${reason(r.body)}`)
+  }
+  throw new Error(`Feedback was not sent. You can send ${FEEDBACK_A_DAY} a day; try again tomorrow.`)
 }
 
 // accounts/<account>/days/<day>: the day's totals, written over each time, so a day is never counted twice.

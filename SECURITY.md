@@ -104,6 +104,7 @@ traffic goes through your own Claude Code.
 - **Checking in**, at start and every 6 hours: it sends your email address, the app version and
   the time, and reads whether you may use the app and whether there is a newer version. Three totals a day go along
   (sessions started, cards answered, reviews signed off) unless you turn them off in Settings → General → Account.
+- **Feedback** is sent only when you press Send: your words, stars, email address and the app version.
 - **What the maker can do from there:** stop new sessions and messages, for everyone or for one person, ask for a
   subscription, or require a newer version. Nothing else: no command, file or code can be sent to your app this way,
   and nothing of yours is deleted. Without a connection the last answer holds for 14 days.

@@ -3,9 +3,10 @@
 import { app, ipcMain } from 'electron'
 import { join } from 'path'
 import type { AccessPage, DayCounts } from '../shared/access-view'
+import type { Feedback } from '../shared/feedback'
 import { accessDesk, NO_ACCESS_SERVICE, type AccessDesk } from './access-desk'
 import { ACCESS_FILE, AccessKeeper } from './access-keeper'
-import { checkInWith, requestAccess, signInOrigins, whoSignedIn, type ServiceConfig } from './access-service'
+import { checkInWith, requestAccess, sendFeedback, signInOrigins, whoSignedIn, type ServiceConfig } from './access-service'
 import { waitForBrowserSignIn } from './browser-sign-in'
 import { openExternalSafely } from './security'
 import type { Vault } from './signer'
@@ -33,7 +34,7 @@ export function openAccessDesk(dataDir: string, vault: Vault, counts: () => DayC
   const desk = accessDesk({
     keeper: new AccessKeeper({ file: join(dataDir, ACCESS_FILE), vault, version, checkIn: checkInWith(c, version, counts), changed: told }),
     waitForBrowser: () => waitForBrowserSignIn(signInOrigins(c)), whoSignedIn: (token) => whoSignedIn(c, token),
-    requestAccess: (who) => requestAccess(c, who), openUrl: openExternalSafely, openUpdate: openReleasesPage, counts, changed: told
+    requestAccess: (who) => requestAccess(c, who), sendFeedback: (who, f) => sendFeedback(c, who, version, f), openUrl: openExternalSafely, openUpdate: openReleasesPage, counts, changed: told
   })
   return desk
 }
@@ -46,4 +47,5 @@ export function registerAccessIpc(desk: AccessDesk): void {
   ipcMain.handle('access:check', () => desk.check())
   ipcMain.handle('access:request', () => desk.request())
   ipcMain.handle('access:open', (_e, page: AccessPage) => desk.open(page))
+  ipcMain.handle('feedback:send', (_e, f: Feedback) => desk.feedback(f))
 }

@@ -19,6 +19,7 @@ import SearchView from './ide/Search'
 import SetupScreen, { useSetup } from './ide/Setup'
 import { AccessScreens } from './ide/Access'
 import { useAccess } from './ide/use-access'
+import { FeedbackScreens } from './ide/Feedback'
 import IntegrationsView from './ide/Integrations'
 import ShortcutsHelp from './ide/Shortcuts'
 import { DecisionsSideView, SessionsView, SkillsView, type View } from './ide/Sidebar'
@@ -572,6 +573,7 @@ export default function App(): React.JSX.Element {
         runTask={runTask} runSkill={runSkill} review={review} palette={() => setPalette(true)} search={() => openSearch()} startTicket={() => setStartingTicket(true)}
         pinned={pinned} runPinned={runPinned} browseSkills={() => showView('skills')} />
       <AccessScreens view={access} />
+      <FeedbackScreens view={access} />
       {folder && !trusted && (
         <div className="trust">
           <b>Do you trust the files in {base(folder)}?</b> Claude and tasks run code from this folder, including its Claude Code hooks and connected tools.

@@ -1576,3 +1576,14 @@ body.app-idle .need-notices:hover .need-notice-clock { animation-play-state: pau
 .dialog.access p { margin: 0 0 10px; line-height: 1.5; }
 .dialog.access .bar { display: flex; gap: 8px; align-items: center; margin-top: 14px; }
 .notice.access-line { cursor: default; }
+
+/* Feedback (ide/Feedback.tsx): Settings, and the window from Help. */
+.feedback { display: grid; gap: 10px; }
+.feedback p { margin: 0; }
+.feedback > button { justify-self: start; }
+.feedback textarea { width: 100%; resize: vertical; }
+.feedback-kinds { display: flex; gap: 6px; flex-wrap: wrap; }
+.feedback-kinds button.on { border-color: var(--accent); background: var(--accent-tint); color: var(--ink); }
+.feedback-stars { display: flex; align-items: center; gap: 2px; }
+.feedback-stars button { border: 0; background: transparent; font-size: 24px; line-height: 1; padding: 2px 3px; color: var(--quiet); }
+.feedback-stars button.on { color: var(--brand-ink); }
