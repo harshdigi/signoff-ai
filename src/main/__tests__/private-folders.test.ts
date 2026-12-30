@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { mkdirSync, writeFileSync } from 'fs'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { dirname, join } from '../../shared/path'
+import { dirname, join, resolve } from '../../shared/path'
 import { reposIn } from '../code-search'
 import { findFlowDocs, reposNear } from '../flows'
 import { folderAnswered, isPersonalFolder, needProjectFolder } from '../private-folders'
@@ -50,7 +50,8 @@ describe('your personal folders are not looked into', () => {
 describe('opening a folder', () => {
   it('refuses the home folder and the folders above it, and takes any folder inside it', () => {
     const home = folderFor('home-')
-    for (const dir of [home, dirname(home), '/']) expect(() => needProjectFolder(dir, home)).toThrow('That folder holds all your files. Open one project folder inside it.')
+    // The root of the drive your home folder is on: on Windows a bare '/' can be another drive.
+    for (const dir of [home, dirname(home), resolve(home, '/')]) expect(() => needProjectFolder(dir, home)).toThrow('That folder holds all your files. Open one project folder inside it.')
     for (const dir of [join(home, 'shop'), join(home, 'Documents')]) expect(() => needProjectFolder(dir, home)).not.toThrow()
   })
 
