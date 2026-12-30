@@ -6,6 +6,8 @@ Built since 1.0.8 and not released yet. This list covers the editor's languages 
 the rest of the work since 1.0.8 is described in the pull request and will be written up here at release.
 
 ### New
+- **A website with documentation**, at https://signoff-ai.web.app: short clips of the app, a sample ticket to sign, an
+  honest comparison with a terminal, a step-by-step install guide and sixteen pages of documentation. The page the app opens to sign you in moved to /sign-in/; older versions still reach it.
 - **Signoff's own session host, now the default.** New sessions run in a small program that comes with the app instead of
   tmux: nothing to install, faster typing and screen updates, a crash can only touch one session, and a session opened in
   Terminal scrolls, selects and copies as usual, with no status bar. Running sessions stay where they are. tmux is still
