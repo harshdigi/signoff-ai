@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.1.0, second new build (30 December 2026, late evening IST)
+
+Fixes for the first minutes on a new Mac. The downloads of 1.1.0 were replaced again; the version number is the same.
+
+### Fixed
+- **Open Folder… and Sign in answer at once on a Mac whose terminal profile starts slowly.** They waited until the login shell had
+  started, for as long as that took. The app now waits 5 seconds at most before it starts Claude or git, and picks up the shell's
+  PATH when it comes.
+- **The first screen says what it waits for.** While the app looks for Claude Code and git, a line says so. If your shell answers
+  late, Setup checks again by itself.
+- **Claude no longer searches your whole home folder on a Mac.** Such a search made macOS ask about Desktop, Documents, Music and
+  more, in the app's name. Claude now looks inside the project, and asks you for the folder when something is not there. A
+  folder you name in the chat can be searched. A script that walks folders in its own way is not caught.
+- **Choosing which flow docs to write** opens in a box. With many flows, the list ran off the side of the window with its buttons.
+
 ## 1.1.0, new build (30 December 2026, about 9 pm IST)
 
 A calmer first start. The downloads of 1.1.0 were replaced with this build; the version number is the same. People who already use the app keep their settings.

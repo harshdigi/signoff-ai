@@ -1,6 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
+import type { ShellPathState } from '../shared/setting-up'
 import type { Notice, NoticeTarget } from '../shared/need-notice'
 import type { AddonsState, LanguageServerCheck, LoadedContributions } from '../shared/addon-api'
 import type { CoreView } from '../shared/core-copy'
@@ -215,6 +216,11 @@ const api = {
   gate: {
     status: () => ipcRenderer.invoke('gate:status'),
     setup: (repo: string): Promise<string> => ipcRenderer.invoke('gate:setup', repo)
+  },
+  // How far the app is with reading PATH from the login shell (main/shell-env.ts).
+  shellPath: {
+    state: (): Promise<ShellPathState> => ipcRenderer.invoke('shell:pathState'),
+    onState: (cb: (state: ShellPathState) => void) => subscribe<ShellPathState>('shell:pathState', cb)
   },
   // Time and cost of a session, and of a ticket with its team (main/cost-facts.ts). Only what was recorded.
   cost: {

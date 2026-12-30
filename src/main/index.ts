@@ -25,7 +25,7 @@ import { OwnHost } from './own-host'
 import { sessionHostKind, SessionHosts } from './session-hosts'
 import { Tmux } from './tmux'
 import { ensureUtf8Locale, loadShellPath, withShellPath } from './shell-env'
-import { holdIpcUntilShellPath } from './ipc-shell-path'
+import { holdIpcUntilShellPath, registerShellPathState } from './ipc-shell-path'
 import { ensureBrewDirsOnPath } from './setup'
 import { changes, getWorkspace, isTrusted, TRUST_FIRST } from './workspace'
 import { adoptFileTypes, getSettings, saveSettings, startAsNewInstall } from './settings'
@@ -239,6 +239,7 @@ app.whenReady().then(() => {
   // Before any handler is registered: only the app's page may call the main process; OS permissions denied.
   guardIpc(page)
   holdIpcUntilShellPath(ipcMain)
+  registerShellPathState(ipcMain, (state) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('shell:pathState', state) })
   unsaved.listen()
   ipcMain.handle('window:isFullScreen', () => mainWindow?.isFullScreen() ?? false) // after guardIpc: only the app's page may ask
   denyPermissions()

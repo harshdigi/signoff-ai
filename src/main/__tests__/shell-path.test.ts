@@ -2,11 +2,13 @@
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { join } from '../../shared/path'
 import { execFileSync } from 'child_process'
+import { chmodSync, writeFileSync } from 'fs'
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 import { runGit } from '../git-run'
-import { holdIpcUntilShellPath, READS_BEFORE_PATH } from '../ipc-shell-path'
+import { holdIpcUntilShellPath, NO_PROGRAM_NEEDED, READS_BEFORE_PATH } from '../ipc-shell-path'
+import { settingUpText } from '../../shared/setting-up'
 import { userShell } from '../user-shell'
-import { loadShellPath, shellPathKnown, withShellPath } from '../shell-env'
+import { loadShellPath, onShellPathState, readFromLoginShell, shellPathKnown, shellPathState, withShellPath } from '../shell-env'
 import { clear, folderFor } from './any-system'
 
 // SIGNOFF-60: the login shell's PATH is read while the window opens; only what starts a program waits for it.
@@ -39,7 +41,7 @@ describe('the login shell PATH', () => {
     const known = loadShellPath(() => order.push(`then ${env.PATH}`), env, shell.read)
     void shellPathKnown().then(() => order.push('waiter'))
     expect([shell.shell(), env.PATH, await settled(known)]).toEqual(['/bin/fish', '/usr/bin', false])
-    shell.answer(null, 'motd from the profile\n__PATH__/opt/homebrew/bin:/usr/bin')
+    shell.answer(null, 'motd from the profile\n__PATH__/opt/homebrew/bin:/usr/bin__END__')
     await known
     await shellPathKnown()
     expect(env.PATH).toBe('/opt/homebrew/bin:/usr/bin')
@@ -62,7 +64,7 @@ describe('the login shell PATH', () => {
     const shell = slowShell()
     const known = loadShellPath(() => {}, process.env, shell.read)
     const copy = withShellPath({ ...process.env, DECISION_IDE_APP: '1' })
-    shell.answer(null, `__PATH__/from/the/shell:${realPath}`)
+    shell.answer(null, `__PATH__/from/the/shell:${realPath}__END__`)
     await known
     await Promise.resolve()
     expect([copy.PATH, copy.DECISION_IDE_APP]).toEqual([`/from/the/shell:${realPath}`, '1'])
@@ -75,9 +77,67 @@ describe('the login shell PATH', () => {
     const known = loadShellPath(() => {}, process.env, shell.read)
     const top = runGit(dir, ['rev-parse', '--show-toplevel'])
     expect(await settled(top)).toBe(false)
-    shell.answer(null, `__PATH__${realPath}`)
+    shell.answer(null, `__PATH__${realPath}__END__`)
     await known
     expect((await top).trim()).toBe(dir)
+  })
+})
+
+// SIGNOFF-81: on a Mac with a slow shell profile, Open Folder… did nothing until the shell was ready.
+describe('a slow login shell', () => {
+  it('is waited for only so long; its PATH is used when it comes, also in copies made before', async () => {
+    const said = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const shell = slowShell()
+    const then = vi.fn()
+    const known = loadShellPath(then, process.env, shell.read, 20)
+    const copy = withShellPath({ ...process.env })
+    await known
+    expect([process.env.PATH, copy.PATH, then.mock.calls.length]).toEqual([realPath, realPath, 1])
+    expect(said).toHaveBeenCalledWith('the login shell has not given its PATH after 0.02 seconds; going on without it until it does')
+    shell.answer(null, `__PATH__/late:${realPath}__END__`)
+    expect([process.env.PATH, copy.PATH, then.mock.calls.length]).toEqual([`/late:${realPath}`, `/late:${realPath}`, 2])
+  })
+
+  it('the window hears reading, slow, then known, and says so in words', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const heard: string[] = []
+    onShellPathState((state) => heard.push(state))
+    const shell = slowShell()
+    await loadShellPath(() => {}, {}, shell.read, 20)
+    shell.answer(null, '__PATH__/usr/bin__END__')
+    onShellPathState(() => {})
+    expect([heard, shellPathState()]).toEqual([['reading', 'slow', 'known'], 'known'])
+    expect([settingUpText('reading', true), settingUpText('known', true), settingUpText('known', false)]).toEqual([
+      'Setting up: looking for Claude Code and git on this computer…', 'Setting up: looking for Claude Code and git on this computer…', null])
+    expect(settingUpText('slow', false)).toBe('Your terminal profile is slow to start. Still looking for Claude Code and git…')
+  })
+
+  // A stand-in for the shell: its profile first, then the command it was given ($2), as a real one does.
+  const shellWith = (name: string, profile: string): string => {
+    const file = join(dir, name)
+    writeFileSync(file, `#!/bin/sh\n${profile}\neval "$2"\n`)
+    chmodSync(file, 0o755)
+    return file
+  }
+  const ask = (shell: string, giveUpMs?: number): Promise<{ error: string | null; path: boolean; ms: number }> => {
+    const from = Date.now()
+    return new Promise((resolve) => readFromLoginShell(shell, (e, out) => resolve({ error: e?.message ?? null, path: out.includes('__END__'), ms: Date.now() - from }), giveUpMs))
+  }
+
+  it.skipIf(process.platform === 'win32')('is ended even when it ignores a plain end', async () => {
+    const shell = shellWith('deaf', `trap '' TERM\nsleep 5`)
+    const r = await ask(shell, 300)
+    expect([r.error, r.ms < 3000]).toEqual([`${shell} did not answer in 0.3 seconds`, true])
+  })
+
+  it.skipIf(process.platform === 'win32')('answers when the PATH is printed, not when what its profile started ends', async () => {
+    const r = await ask(shellWith('left-running', 'sleep 5 &'))
+    expect([r.error, r.path, r.ms < 3000]).toEqual([null, true, true])
+  })
+
+  it.skipIf(process.platform === 'win32')('goes on when its profile asks something', async () => {
+    const r = await ask(shellWith('asking', 'read answer'))
+    expect([r.error, r.path, r.ms < 3000]).toEqual([null, true, true])
   })
 })
 
@@ -101,6 +161,16 @@ describe('calls from the window while PATH is being read', () => {
     pathKnown()
     expect([await sending, started]).toEqual(['sent', ['hello']])
     expect(ipc.invoke('chat:send', 'again')).toBe('sent') // not a promise any more: exactly the handler's answer
+  })
+
+  it('the folder box and sign-in never wait for the shell', () => {
+    const ipc = fakeIpc()
+    holdIpcUntilShellPath(ipc as never, () => new Promise(() => {}))
+    for (const channel of NO_PROGRAM_NEEDED) {
+      ipc.handle(channel, () => 'answered')
+      expect([channel, ipc.invoke(channel)]).toEqual([channel, 'answered'])
+    }
+    expect([...NO_PROGRAM_NEEDED]).toEqual(expect.arrayContaining(['ws:pick', 'ws:pickDir', 'access:signIn']))
   })
 
   it('only reads are let through early', () => {

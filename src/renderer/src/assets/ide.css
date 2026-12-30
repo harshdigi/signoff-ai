@@ -175,6 +175,11 @@ details.fold > summary::-webkit-details-marker { display: none; }
 .welcome { padding: 60px; max-width: 560px; }
 .welcome h1 { font-weight: 500; margin: 0 0 6px; }
 .welcome .link { padding: 4px 0; }
+/* What the app is waiting for just after it opens (ide/SettingUp.tsx). */
+.setting-up { display: inline-flex; align-items: center; gap: 8px; color: var(--ink-2); font-size: var(--fs-2); }
+.setting-up .spinner { flex: none; }
+.welcome .setting-up { display: flex; margin-top: 14px; }
+.dialog.setup .setting-up { display: flex; margin: 0 0 10px; }
 .link { cursor: pointer; color: var(--accent); }
 
 /* bottom panel */
