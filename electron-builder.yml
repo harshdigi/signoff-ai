@@ -15,12 +15,14 @@ files:
   - '!*.tsbuildinfo'
   - '!scripts/**'
   - '!out/{linux-native,windows-native}/**'
-  # better-sqlite3: only the prebuilt binaries for this platform are needed at run time, not its C sources.
+  # Sources, the website and notes: the app does not read them. Logs: one written here while packaging damages the archive.
+  - '!{native,firebase,docs,.github}/**'
+  - '!**/*.log'
+  - '!release-access.json'
+  # better-sqlite3 and node-pty: not their C sources or local builds. Their prebuilt binaries: under mac, linux and win
+  # below, only that system's own (named there, so one system can package for another).
   - '!node_modules/better-sqlite3/{deps,src,build}/**'
-  - '!node_modules/better-sqlite3/prebuilds/!(${platform}-*).node'
-  # node-pty: use its prebuilt binary for each architecture, not the local arm64-only build.
   - '!node_modules/node-pty/build/**'
-  - '!node_modules/node-pty/prebuilds/!(${platform}-*)/**'
 # Run as ordinary files: by Claude Code (the plugin and its signoff client), by the app's utility process (out/cli),
 # or loaded by it (SQLite).
 asarUnpack:
@@ -30,6 +32,10 @@ asarUnpack:
   - node_modules/node-pty/**
 # Windows: npm run build:win, on Windows or on any system with mingw-w64. Not signed: Windows asks before the first start.
 win:
+  files:
+    - '!node_modules/better-sqlite3/prebuilds/!(win32-x64).node'
+    - '!node_modules/node-pty/prebuilds/!(win32-x64)/**'
+    - '!node_modules/node-pty/**/*.pdb'
   executableName: signoff-ai
   target:
     - nsis
@@ -54,6 +60,9 @@ electronFuses:
   loadBrowserProcessSpecificV8Snapshot: false
   grantFileProtocolExtraPrivileges: true # the page and its editor workers load from file://
 mac:
+  files:
+    - '!node_modules/better-sqlite3/prebuilds/!(darwin-*).node'
+    - '!node_modules/node-pty/prebuilds/!(darwin-*)/**'
   entitlements: build/entitlements.mac.plist
   entitlementsInherit: build/entitlements.mac.plist
   # Keys added to Info.plist (a map: written as a list, they landed under "0", "1"… and macOS never read them).
@@ -85,6 +94,9 @@ dmg:
 # Linux: build with npm run build:linux on Linux. Two packages, for Intel, then ARM: both at once
 # trip over each other's files in electron-builder 26.15.
 linux:
+  files:
+    - '!node_modules/better-sqlite3/prebuilds/!(linux-*).node'
+    - '!node_modules/node-pty/prebuilds/!(linux-*)/**'
   executableName: signoff-ai
   target:
     - AppImage

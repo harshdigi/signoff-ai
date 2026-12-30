@@ -93,7 +93,7 @@ export async function startTestApp(dir: string, db: Store, o: { gateTimeoutMs: n
 
 // Runs a program without blocking this process (the test app answers from here), and collects what it printed.
 export function runAsync(command: string, args: string[], o: { cwd: string; env: Record<string, string>; input?: string }): Promise<{ code: number; out: string; err: string }> {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const child = spawn(command, args, { cwd: o.cwd, env: o.env, stdio: ['pipe', 'pipe', 'pipe'] })
     // Kept as bytes until the end: a chunk can end in the middle of a character.
     const out: Buffer[] = []
@@ -101,6 +101,8 @@ export function runAsync(command: string, args: string[], o: { cwd: string; env:
     child.stdout.on('data', (d: Buffer) => out.push(d))
     child.stderr.on('data', (d: Buffer) => err.push(d))
     child.on('close', (code) => resolve({ code: code ?? -1, out: Buffer.concat(out).toString('utf8').trim(), err: Buffer.concat(err).toString('utf8').trim() }))
+    // A command that never reads its input may be gone before it is written; its exit code still counts.
+    child.stdin.on('error', (e: NodeJS.ErrnoException) => { if (e.code !== 'EPIPE') reject(e) })
     child.stdin.end(o.input ?? '')
   })
 }
