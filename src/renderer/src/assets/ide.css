@@ -957,8 +957,15 @@ button.ref { all: unset; cursor: pointer; color: var(--accent); text-decoration:
 .sess-tree .fold-gap { width: 14px; flex: none; }
 .role-pill { font-size: 10px; padding: 0 4px; }
 .cm-start.hide { visibility: hidden; }
-.docs-offer { cursor: default; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; max-height: 45vh; overflow-y: auto; }
-.docs-offer .bar { display: inline-flex; gap: 6px; margin: 4px 0 0; padding: 0; }
+/* Choosing which flows to document (ide/FlowDocsStrip.tsx): only the list scrolls, so the buttons are always there. */
+.dialog.flow-choice { width: 640px; max-height: calc(100vh - 160px); display: flex; flex-direction: column; overflow: hidden; cursor: default; }
+.flow-choice > .link { align-self: flex-start; padding: 0; border: none; background: none; }
+.flow-choice-list { flex: 1; min-height: 0; overflow-y: auto; margin: 10px 0; border: 1px solid var(--line); border-radius: 8px; }
+.flow-choice-list label { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; padding: 9px 12px; cursor: pointer; }
+.flow-choice-list label + label { border-top: 1px solid var(--line); }
+.flow-choice-list label:hover { background: var(--accent-tint); }
+.flow-choice-list .meta { display: block; margin-top: 2px; line-height: 1.45; }
+.flow-choice .bar { display: flex; align-items: center; gap: 8px; flex: none; }
 .docs-tools .bar { display: flex; gap: 6px; margin-top: 4px; }
 
 /* A turn's folded steps (chat/transcript.ts foldTurns) */

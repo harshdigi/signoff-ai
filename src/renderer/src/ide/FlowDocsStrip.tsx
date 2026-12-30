@@ -48,20 +48,43 @@ export function FlowDocsStrip({ offer, notNow, openDoc }: { offer: boolean; notN
   )
 }
 
+// One line until you want to choose: the list can be long, and it must not push your work down (SIGNOFF-82).
 function ChooseFlows({ run, err, write }: { run: FlowDocsRun; err: string | null; write: (slugs: string[]) => void }): React.JSX.Element {
+  const [choosing, setChoosing] = useState(false)
+  const cancel = (): void => void window.api.flows.stop()
+  const count = run.flows.length
+  return (
+    <div className="notice access-line" role="status">
+      <span><b>{count === 1 ? '1 flow' : `${count} flows`} found in {projectName(run.folder)}.</b> Claude writes one doc for each, in the background. More docs use more of your Claude plan.</span>
+      {err && <span className="err">{err}</span>}
+      <span className="grow" />
+      <button className="primary" onClick={() => setChoosing(true)}>Choose…</button>
+      <button onClick={cancel}>Cancel</button>
+      {choosing && <FlowChoice run={run} write={(slugs) => { setChoosing(false); write(slugs) }} close={() => setChoosing(false)} />}
+    </div>
+  )
+}
+
+function FlowChoice({ run, write, close }: { run: FlowDocsRun; write: (slugs: string[]) => void; close: () => void }): React.JSX.Element {
   const [picked, setPicked] = useState(() => new Set(run.flows.map((f) => f.slug)))
   const flip = (slug: string): void => setPicked((p) => { const next = new Set(p); if (!next.delete(slug)) next.add(slug); return next })
+  const all = picked.size === run.flows.length
   return (
-    <div className="notice docs-offer" role="group" aria-label="Which flows to document">
-      <b>Which flows of {projectName(run.folder)} should be documented?</b>
-      {run.flows.map((f) => (
-        <label key={f.slug} className="inline"><input type="checkbox" checked={picked.has(f.slug)} onChange={() => flip(f.slug)} /> <b>{f.name}</b> <span className="meta">{f.covers}</span></label>
-      ))}
-      {err && <span className="err">{err}</span>}
-      <span className="bar">
-        <button className="primary" disabled={!picked.size} onClick={() => write([...picked])}>Write {picked.size} {picked.size === 1 ? 'doc' : 'docs'}</button>
-        <button onClick={() => void window.api.flows.stop()}>Cancel</button>
-      </span>
+    <div className="overlay" onKeyDown={(e) => { if (e.key === 'Escape') close() }}>
+      <div className="dialog flow-choice" role="dialog" aria-modal="true" aria-label="Which flows to document">
+        <h3>Which flows of {projectName(run.folder)} should be documented?</h3>
+        <button className="link" autoFocus onClick={() => setPicked(new Set(all ? [] : run.flows.map((f) => f.slug)))}>{all ? 'Select none' : 'Select all'}</button>
+        <div className="flow-choice-list">
+          {run.flows.map((f) => (
+            <label key={f.slug}><input type="checkbox" checked={picked.has(f.slug)} onChange={() => flip(f.slug)} /><span><b>{f.name}</b><span className="meta">{f.covers}</span></span></label>
+          ))}
+        </div>
+        <div className="bar">
+          <span className="meta grow">{picked.size} of {run.flows.length} selected</span>
+          <button onClick={close}>Back</button>
+          <button className="primary" disabled={!picked.size} onClick={() => write([...picked])}>Write {picked.size} {picked.size === 1 ? 'doc' : 'docs'}</button>
+        </div>
+      </div>
     </div>
   )
 }
