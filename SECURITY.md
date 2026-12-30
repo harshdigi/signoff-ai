@@ -2,8 +2,7 @@
 
 Signoff AI runs Claude Code on your machine and shows its work in a desktop window. That gives it real power: it opens
 terminals, reads your repos, runs git and, when you ask it to, edits a few of your config files. This page says how
-that power is kept in check, and where the limits are. It describes version 1.0.8 with the safety changes of
-SIGNOFF-60.
+that power is kept in check, and where the limits are. It describes version 1.1.0.
 
 - Reviews, with every finding, its fix and what is still open: [docs/security-audit.md](docs/security-audit.md)
 - Hard guard rules (enforced in code): `src/main/security-rules.ts`, `src/main/security.ts`,
@@ -47,8 +46,17 @@ SIGNOFF-60.
     the running app over a socket in your data folder, and the app does the work. With the app closed, hooks do
     nothing (Claude Code asks in the terminal) and other commands say the app is not running.
 
+On Windows and Linux the rules are the same. Where a rule names the Keychain, Windows uses its own data protection and
+Linux the password store (GNOME Keyring or KWallet); a macOS dialog is that system's own. Without a password store on
+Linux the app says so, and keeps no sign-in and no signing key.
+
 ## Limits you should know
 
+- Windows: `signoff` reaches the app through a named pipe. Its name is random and kept in your data folder. By Windows'
+  usual rules other accounts on the PC could open it for reading only, so they cannot send a command; an administrator
+  can. The pipe of a running session lets in your account only.
+- The Windows installer has no paid certificate, so Windows cannot tell you who made it. Compare the file with the
+  published checksum. The Linux packages are not signed either.
 - Rule 9 depends on Claude Code asking. In Auto mode, or with allow rules you set in Claude Code yourself, Claude
   Code does not ask for many actions, and the app never sees them. The "always ask" list in a session's autonomy is
   an instruction to Claude, not a block on tool calls.
@@ -94,8 +102,7 @@ SIGNOFF-60.
 ## What the app sends and fetches
 
 The released app checks in with its account service: Firebase, run by Google, in the maker's project. A copy built from
-source has no account service: no sign-in, and none of this is sent. There is no crash reporter in either. Claude
-traffic goes through your own Claude Code.
+source has no account service: no sign-in, and none of this is sent. Claude traffic goes through your own Claude Code.
 
 - **Signing in** happens in your browser, on a page of the maker's Firebase project. The app never sees your password.
   The page hands the sign-in to the app on this Mac only (127.0.0.1), with a one-time code from the app's own link, and
@@ -105,6 +112,10 @@ traffic goes through your own Claude Code.
   the time, and reads whether you may use the app and whether there is a newer version. Three totals a day go along
   (sessions started, cards answered, reviews signed off) unless you turn them off in Settings → General → Account.
 - **Feedback** is sent only when you press Send: your words, stars, email address and the app version.
+- **Failure reports**, at most 20 a day: the error, where in the app it happened, your system and how often. Quoted text,
+  keys, addresses, paths and the names of your folders, branches, tickets and sessions are taken out first; that is
+  automatic, so a word it does not know as a name could remain. Settings → General → Account shows each one word for
+  word, and turns them off.
 - **What the maker can do from there:** stop new sessions and messages, for everyone or for one person, ask for a
   subscription, or require a newer version. Nothing else: no command, file or code can be sent to your app this way,
   and nothing of yours is deleted. Without a connection the last answer holds for 14 days.

@@ -1,7 +1,7 @@
 # Release checklist: signed, notarized, updating
 
 What a public macOS release of Signoff AI needs before it can be called signed, notarized and self-updating.
-Written for version 1.0.8 (December 2026). It lists what to change and how to check it. Nothing here is done yet
+Written for version 1.1.0 (December 2026). It lists what to change and how to check it. Nothing here is done yet
 unless a line says so.
 
 Where things stand in this code:
@@ -17,13 +17,14 @@ Do the steps in this order. Each later step depends on the one before it.
 ## 0. Every release: three systems, one version
 
 1. The run "Tests on macOS, Windows and Linux" is green for the exact commit you release. A red one stops the release.
-2. Build with `release-access.json` in place, or the app has no sign-in: `npm run dist:mac:friends` on a Mac,
+2. `npm run sbom` writes the lists of parts for this version, and the changelog names it.
+3. Build with `release-access.json` in place, or the app has no sign-in: `npm run dist:mac:friends` on a Mac,
    `npm run build:win` (macOS and Linux need mingw-w64), `npm run build:linux` on Linux. `check-package.mjs` reads every
    packed file back. Keep build logs outside the project folder: a growing one damages the package.
-3. Attach these files under these fixed names; the website links to them:
+4. Attach these files under these fixed names; the website links to them:
    `signoff-ai.dmg`, `signoff-ai-setup.exe`, `signoff-ai-amd64.deb`, `signoff-ai-arm64.deb`,
    `signoff-ai-x86_64.AppImage`, `signoff-ai-arm64.AppImage`, and `SHA256SUMS.txt` with a line for each.
-4. Put the website online after the files are there, not before.
+5. Put the website online after the files are there, not before.
 
 The steps below are only about signing for macOS.
 
