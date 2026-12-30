@@ -10,7 +10,7 @@
 
 Signoff AI is an Electron desktop app over the user's own Claude Code. Claude does the work. The user answers decisions and reviews changes. The app:
 
-- starts `claude` in terminals (tmux) inside folders the user has trusted;
+- starts `claude` in terminals (tmux, or its own session host, whose sockets only the user can open) inside folders the user has trusted;
 - reads git repositories in the open folder (diffs, file search, code previews);
 - keeps its own data locally (`~/Library/Application Support/decision-ide`);
 - when the user turns on Terminal integration, edits the user's files (`~/.claude/settings.json`, the shell rc file, `~/.local/bin/decide` and `~/.local/bin/signoff`), with a backup and an Undo;

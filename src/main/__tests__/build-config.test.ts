@@ -36,6 +36,11 @@ describe('packaged build hardening', () => {
     expect(/x64ArchFiles: '([^']+)'/.exec(builder)?.[1]).toContain('resources/decision-protocol/bin/signoff-cli')
   })
 
+  it('the session host ships outside the archive, as one binary for both CPUs, and the Linux packages get their own', () => {
+    expect(/x64ArchFiles: '([^']+)'/.exec(builder)?.[1]).toContain('resources/host/signoff-host')
+    expect(readFileSync(join(root, 'scripts/after-pack.cjs'), 'utf8')).toContain("['signoff-host', 'resources/host/signoff-host']")
+  })
+
   it('the entitlements are exactly the three the app needs', () => {
     const plist = readFileSync(join(root, 'build/entitlements.mac.plist'), 'utf8').replace(/<!--[\s\S]*?-->/g, '')
     const keys = [...plist.matchAll(/<key>([^<]+)<\/key>\s*<true\/>/g)].map((m) => m[1])

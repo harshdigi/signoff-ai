@@ -4,8 +4,10 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, 
 import { execFileSync } from 'child_process'
 import { tmpdir } from 'os'
 import { join } from 'path'
-import { beforeEach, describe, expect, it } from 'vitest'
+import * as pty from 'node-pty'
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { disableIntegration, enableIntegration, integrationPlan, repairIntegration, shellBlock } from '../integration'
+import { OwnHost } from '../own-host'
 
 // A settings.json shaped like a real one: other settings, a docs hook, and the prototype board's hooks.
 const SETTINGS = {
@@ -18,7 +20,7 @@ const SETTINGS = {
     Stop: [{ hooks: [{ type: 'command', command: 'bash "$HOME/Project/decision-board/hooks/stop.sh"', timeout: 5 }] }]
   }
 }
-const app = { client: '/Apps/x/resources/decision-protocol/bin/signoff-cli', resources: '/Apps/x/resources', db: '/data/board.db', shell: '/bin/zsh' }
+const app = { client: '/Apps/x/resources/decision-protocol/bin/signoff-cli', resources: '/Apps/x/resources', db: '/data/board.db', shell: '/bin/zsh', host: null }
 
 let home: string
 let state: string
@@ -64,7 +66,7 @@ describe('terminal integration', () => {
     expect(readFileSync(launcher, 'utf8').split('\n')[3]).toBe(`DECISION_IDE_DB='/data/board.db' exec '/Apps/x/resources/decision-protocol/bin/signoff-cli' "$@"`)
     expect(statSync(launcher).mode & 0o111).toBeTruthy()
     expect(integrationPlan(home, state, app).on).toBe(true)
-    expect(readFileSync(join(home, '.zshrc'), 'utf8')).toBe(`export EDITOR=vim\n\n${shellBlock('/Apps/x/resources/tmux.conf')}\n`)
+    expect(readFileSync(join(home, '.zshrc'), 'utf8')).toBe(`export EDITOR=vim\n\n${shellBlock('/Apps/x/resources/tmux.conf', null)}\n`)
     // Enabling again adds nothing twice.
     enableIntegration(home, state, app)
     expect(settings().hooks.SessionStart).toHaveLength(2)
@@ -97,7 +99,7 @@ describe('terminal integration', () => {
     const conf = join(home, 'tmux.conf')
     writeFileSync(conf, '')
     const rc = join(home, 'rc.sh')
-    writeFileSync(rc, shellBlock(conf))
+    writeFileSync(rc, shellBlock(conf, null))
     execFileSync('zsh', ['-n', rc])
     execFileSync('bash', ['-n', rc])
     const bin = join(home, 'bin')
@@ -106,6 +108,50 @@ describe('terminal integration', () => {
     chmodSync(join(bin, 'claude'), 0o755)
     const out = execFileSync('zsh', ['-c', `source ${rc}; claude --version`], { env: { PATH: `${bin}:/usr/bin:/bin:/opt/homebrew/bin` } }).toString()
     expect(out).toBe('plain claude --version\n')
+  })
+
+  // SIGNOFF-70: the wrapper starts sessions where Settings says new ones run.
+  it('changes the wrapper when sessions run on the own host, and back; a wrapper you removed stays removed', () => {
+    enableIntegration(home, state, app)
+    const rc = join(home, '.zshrc')
+    const own = { ...app, host: { program: '/Apps/x/resources/host/signoff-host', dir: '/u/.signoff/host' } }
+    expect(repairIntegration(home, state, own)).toBe(true)
+    expect([readFileSync(rc, 'utf8').includes('tmux -L'), readFileSync(rc, 'utf8').split("'/Apps/x/resources/host/signoff-host' attach").length]).toEqual([false, 2])
+    expect(repairIntegration(home, state, own)).toBe(false)
+    expect(repairIntegration(home, state, app)).toBe(true)
+    expect(readFileSync(rc, 'utf8')).toContain('tmux -L')
+    writeFileSync(rc, 'export EDITOR=vim\n')
+    expect(repairIntegration(home, state, own)).toBe(false)
+  })
+
+  it.each(['zsh', 'bash'])('in %s, claude runs on the own host at the window\'s size and outlives it; when it cannot, it says so and runs on its own', async (shell) => {
+    const bin = join(home, 'bin')
+    mkdirSync(bin)
+    writeFileSync(join(bin, 'claude'), '#!/bin/sh\necho "claude [$*] in $PWD size $(stty size) shared:${DECISION_IDE_TMUX:+yes}"\n[ "$1" = stay ] && exec cat\nexit 0\n')
+    chmodSync(join(bin, 'claude'), 0o755)
+    const program = join(__dirname, '../../../resources/host/signoff-host')
+    const dir = mkdtempSync('/tmp/sh-')
+    const host = new OwnHost(program, dir)
+    onTestFinished(() => host.stopServer())
+    const rc = join(home, 'rc.sh')
+    const run = (at: string, line: string): { text: () => string; ended: Promise<void>; close: () => void } => {
+      writeFileSync(rc, shellBlock('/none', { program, dir: at }))
+      const p = pty.spawn(shell, ['-c', `source ${rc}; ${line}`], { cols: 91, rows: 23, cwd: '/tmp', env: { PATH: `${bin}:/usr/bin:/bin`, TERM: 'xterm-256color' } })
+      let text = ''
+      p.onData((d) => { text += d })
+      return { text: () => text, ended: new Promise((r) => p.onExit(() => r())), close: () => p.kill() }
+    }
+    const short = run(dir, 'claude "a b" c')
+    await short.ended
+    expect(short.text()).toMatch(/claude \[a b c\] in (\/private)?\/tmp size 23 91 shared:yes/)
+    const long = run(dir, 'claude stay')
+    await vi.waitFor(() => expect(long.text()).toContain('[stay]'), 4000)
+    long.close()
+    await long.ended
+    expect(host.panes().map((p) => p.name)).toEqual([expect.stringMatching(/^claude-\d{8}-\d{6}-\d+$/)])
+    const none = run('/no/such/folder', 'claude x')
+    await none.ended
+    expect(none.text()).toMatch(/signoff-host: \/no\/such\/folder: No such file or directory[\s\S]*could not share this session[\s\S]*claude \[x\][^\n]*shared:\r/)
   })
 
   it('points the launcher and wrapper at the app after it moves (a rename); leaves off or removed integration alone', () => {

@@ -82,6 +82,7 @@ const modified = (path: string | null): number => {
     return 0 // moved or deleted: the app start time counts instead (suspendIdle)
   }
 }
+const QUICK_LOOK_MS = 100    // a screen that costs nothing to read (screenNow) is looked at this soon after it changed
 const READY_QUIET_MS = 800   // after the startup hook ran, the screen is ready once output is quiet this long
 const SLOW_START_MS = 20_000 // still not ready after this long: tell the user to look at the terminal
 const TRANSCRIPT_DEBOUNCE_MS = 100 // a burst of transcript writes is read once
@@ -111,7 +112,7 @@ type Chat = {
   launchedAt: number | null; turnRunning: boolean; typing: number; undelivered: string | null
   heldNoted: boolean // the "answer it first" note was shown for the choice now on screen
   stand_in: string | null // the first-line title, shown until Claude's own title arrives
-  watcher: FSWatcher | null; readTimer: NodeJS.Timeout | null; settleTimer: NodeJS.Timeout | null; slowTimer: NodeJS.Timeout | null
+  watcher: FSWatcher | null; readTimer: NodeJS.Timeout | null; settleTimer: NodeJS.Timeout | null; quickTimer: NodeJS.Timeout | null; slowTimer: NodeJS.Timeout | null
   activityAt: string | null // updated_at of the last hook status seen for it
   hookMode: string | null // permission_mode the hooks last reported
   submits: PendingSubmit[]
@@ -138,6 +139,7 @@ export class ChatManager {
   private agy: AgyEngine
   private ran = defineCheck('chat', 'Chat: safety check for missed output and board messages', '10 s', false)
   private polls = 0
+  private closing = false // the app is quitting (or Reset is clearing it): no session starts any more
   // Tests shorten it.
   private deliveryHookMs = DELIVERY_HOOK_TIMEOUT_MS
 
@@ -148,6 +150,7 @@ export class ChatManager {
       if (!c) return
       c.chat.lastOutput = Date.now()
       this.armSettle(c.session, c.chat)
+      this.armQuickLook(c.session, c.chat)
       // A turn whose transcript is not watched yet (a new chat: the file and its folder appear with the first
       // message): look for it on output, so the reply shows without waiting for the screen to settle.
       if (c.chat.busy && !c.chat.watcher) this.readTranscript(c.session, c.chat)
@@ -524,6 +527,7 @@ export class ChatManager {
   }
 
   private closeAll(keepOwned: boolean): void {
+    this.closing = true
     clearInterval(this.safetyTimer)
     this.offStore()
     this.agy.stopAll()
@@ -642,6 +646,8 @@ export class ChatManager {
   }
 
   private start(session: string): Chat {
+    // An open Terminals tab asks for its session again when the quit closes it; that would leave one running unseen.
+    if (this.closing) throw new b.BoardError('Signoff AI is closing')
     const s = this.db.prepare('SELECT cwd, mode, model, transcript, title, tmux FROM sessions WHERE id = ?').get(session) as
       { cwd: string; mode: Mode | null; model: string | null; transcript: string | null; title: string | null; tmux: string | null } | undefined
     if (!s) throw new b.BoardError(`no chat ${session}`)
@@ -673,7 +679,7 @@ export class ChatManager {
       name, owned: !live || live === session, terminal: '', busy: false, menu: null, transcript: saved, offset: saved ? endOfLines(saved) : 0,
       lastOutput: 0, modeReadAt: 0, trustReadAt: 0, started: Date.now(), queue: [], trustNoted: false, slowNoted: false, stand_in: null,
       launchedAt, turnRunning: false, typing: 0, undelivered: null, heldNoted: false,
-      watcher: null, readTimer: null, settleTimer: null, slowTimer: null, activityAt: null, hookMode: null, submits: []
+      watcher: null, readTimer: null, settleTimer: null, quickTimer: null, slowTimer: null, activityAt: null, hookMode: null, submits: []
     }
     this.chats.set(session, c)
     this.attach(session, c)
@@ -683,9 +689,10 @@ export class ChatManager {
     return c
   }
 
-  // The app's view of the session: a terminal running `tmux attach`.
+  // The app's view of the session: the host's own, or a terminal running `tmux attach`.
   private attach(session: string, c: Chat): void {
-    c.terminal = this.terms.spawn({ ...this.deps.host.attach(c.name), session, repaint: (pid) => this.deps.host.repaint(pid) }).id
+    const view = this.deps.host.view?.(c.name)
+    c.terminal = this.terms.spawn(view ? { process: view, command: 'claude', session } : { ...this.deps.host.attach(c.name), session, repaint: (pid) => this.deps.host.repaint(pid) }).id
     this.emitStatus(session)
   }
 
@@ -852,8 +859,8 @@ export class ChatManager {
   // Everything a chat holds that could wake the app later.
   private release(c: Chat): void {
     this.unwatch(c)
-    for (const t of [c.readTimer, c.settleTimer, c.slowTimer]) if (t) clearTimeout(t)
-    c.readTimer = c.settleTimer = c.slowTimer = null
+    for (const t of [c.readTimer, c.settleTimer, c.quickTimer, c.slowTimer]) if (t) clearTimeout(t)
+    c.readTimer = c.settleTimer = c.quickTimer = c.slowTimer = null
     for (const p of c.submits.splice(0)) {
       clearTimeout(p.timer)
       p.done(false)
@@ -877,6 +884,18 @@ export class ChatManager {
       else this.onSettled(session, c)
     }
     c.settleTimer = setTimeout(fire, READY_QUIET_MS)
+  }
+
+  // On a host whose screen can be read at any time: a question shows and goes away on its card at once, also while a
+  // command keeps the screen moving. One look per QUICK_LOOK_MS at most.
+  private armQuickLook(session: string, c: Chat): void {
+    if (c.quickTimer || !this.deps.host.screenNow) return
+    c.quickTimer = setTimeout(() => {
+      c.quickTimer = null
+      if (this.chats.get(session) !== c) return
+      const screen = this.deps.host.screenNow!(c.name)
+      if (screen) this.showMenu(session, c, terminalMenu(screen))
+    }, QUICK_LOOK_MS)
   }
 
   // The screen settled: type what waits, read the footer and any menu, deliver board messages.
@@ -1055,7 +1074,7 @@ export class ChatManager {
 
   // No mode in the footer (a dialog or Claude's question covers it): the last mode read stays.
   // Read when the screen settled after a change (a mode change redraws the footer) or a hook said it waits on you;
-  // skipped when nothing changed since the last read: each read is a blocking tmux call.
+  // skipped when nothing changed since the last read: with tmux each read is a blocking call.
   private readMode(session: string, c: Chat): void {
     if (c.lastOutput <= c.modeReadAt) return
     c.modeReadAt = Date.now()
@@ -1067,11 +1086,13 @@ export class ChatManager {
     }
     const mode = footerMode(screen)
     if (mode) this.db.prepare('UPDATE sessions SET mode = ? WHERE id = ? AND mode IS NOT ?').run(mode, session, mode)
-    const menu = terminalMenu(screen)
-    if (JSON.stringify(menu) !== JSON.stringify(c.menu)) {
-      c.menu = menu
-      this.emitStatus(session)
-    }
+    this.showMenu(session, c, terminalMenu(screen))
+  }
+
+  private showMenu(session: string, c: Chat, menu: TerminalMenu | null): void {
+    if (JSON.stringify(menu) === JSON.stringify(c.menu)) return
+    c.menu = menu
+    this.emitStatus(session)
   }
 
   // Answer the menu Claude Code shows in the terminal, as if the arrow keys and Enter were pressed there.

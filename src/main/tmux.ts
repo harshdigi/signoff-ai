@@ -8,6 +8,11 @@ import type { AttachCommand, SessionHost, SessionKey, SessionStart } from './ses
 // - The socket folder is private to your macOS user (/tmp/tmux-<uid>, mode 700).
 export const SOCKET = 'decision-ide'
 
+// Said plainly instead of "spawnSync tmux ENOENT".
+export class TmuxMissing extends Error {
+  constructor() { super('tmux is not installed. Chats run in tmux: open Setup (⇧⌘P → Setup) and install it.') }
+}
+
 export class Tmux implements SessionHost {
   constructor(private conf: string, readonly socket = SOCKET) {}
 
@@ -15,8 +20,7 @@ export class Tmux implements SessionHost {
     try {
       return execFileSync('tmux', ['-L', this.socket, '-f', this.conf, ...args], { input, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] })
     } catch (e) {
-      // Said plainly instead of "spawnSync tmux ENOENT".
-      if ((e as { code?: string }).code === 'ENOENT') throw new Error('tmux is not installed. Chats run in tmux: open Setup (⇧⌘P → Setup) and install it.')
+      if ((e as { code?: string }).code === 'ENOENT') throw new TmuxMissing()
       throw e
     }
   }

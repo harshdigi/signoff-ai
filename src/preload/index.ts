@@ -461,6 +461,8 @@ const api = {
     close: (id: string) => ipcRenderer.invoke('term:close', id),
     onData: (cb: (e: DataEvent) => void) => subscribe<DataEvent>('term:data', cb),
     onExit: (cb: (e: ExitEvent) => void) => subscribe<ExitEvent>('term:exit', cb),
+    // Another window set the session's size.
+    onSize: (cb: (e: { id: string; cols: number; rows: number }) => void) => subscribe<{ id: string; cols: number; rows: number }>('term:size', cb),
     // Main closed it (a finished job after its grace period, or an ended session's view).
     onClosed: (cb: (e: { id: string }) => void) => subscribe<{ id: string }>('term:closed', cb)
   }

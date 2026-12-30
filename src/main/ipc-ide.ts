@@ -15,7 +15,7 @@ import { basename, join } from 'path'
 import { leaveToTerminal, type Answer } from '../shared/approvals'
 import type { ApprovalDesk } from './approval-desk'
 import type { Signer } from './signer'
-import { cliClient } from './paths'
+import { cliClient, ownHostAt } from './paths'
 import { deleteSession, renameSession, setParent, setRemoved } from '../shared/board'
 import { needFolder } from '../shared/session-folder'
 import { isAppWorktree } from '../shared/worktree-place'
@@ -35,7 +35,7 @@ import { getSettings, saveSettings, type Settings } from './settings'
 import { forgetSkillDirs, skillDirs } from './skilldirs'
 import { createSkill, type NewSkill } from './skillwriter'
 import { appFiles } from './paths'
-import { disableIntegration, enableIntegration, integrationPlan } from './integration'
+import { disableIntegration, enableIntegration, integrationPlan, repairIntegration, type App as IntegrationApp } from './integration'
 import { syncBoard } from './store/import-board'
 import { resetStore } from './store'
 import { evidenceSnippet } from './evidence'
@@ -313,6 +313,9 @@ export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalMana
     delete patch.customizeSession
     delete patch.look
     const next = saveSettings(db, patch)
+    // Your terminal's claude wrapper starts sessions in the same place; new terminal windows get the new one.
+    // Packaged builds only, as at start: a development run must not rewrite it.
+    if (patch.sessionHost && app.isPackaged) repairIntegration(homedir(), integrationState(), where())
     if (patch.layout) showLayoutInMenu(next.layout === 'pro')
     return next
   })
@@ -324,13 +327,15 @@ export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalMana
   // Terminal integration (IDE/D19). Turning it on also copies the prototype board's sessions, decisions and reviews in.
   const integrationState = (): string => join(app.getPath('userData'), 'terminal-integration.json')
   // Your login shell decides which file gets the `claude` wrapper.
-  const where = (): { resources: string; shell: string } => ({ resources: appFiles().resources, shell: userShell() })
+  const where = (): IntegrationApp => {
+    const { resources } = appFiles()
+    return { client: cliClient(resources), resources, db: db.name, shell: userShell(), host: ownHostAt(resources, getSettings(db).sessionHost) }
+  }
   ipcMain.handle('integration:plan', () => integrationPlan(homedir(), integrationState(), where()))
   ipcMain.handle('integration:enable', () => {
     // The board is found from the prototype's hooks, so read it before they are replaced; copy only once that worked.
     const board = integrationPlan(homedir(), integrationState(), where()).prototypeBoard
-    const files = appFiles()
-    const plan = enableIntegration(homedir(), integrationState(), { client: cliClient(files.resources), resources: files.resources, db: db.name, shell: where().shell })
+    const plan = enableIntegration(homedir(), integrationState(), where())
     return { plan, copied: board ? syncBoard(db, board) : null }
   })
   ipcMain.handle('integration:disable', () => disableIntegration(homedir(), integrationState(), where()))
@@ -474,14 +479,14 @@ export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalMana
   // Visual blocks: the file:line they cite and the local pictures they show, from the same roots.
   registerVisualsIpc({ folder: gitFolder, cwdOf, roots: async (session) => { const open = gitFolder(); return open ? sessionRoots(open, session) : [] } })
   // First-run setup (IDE/D16 H). Each action runs in a visible terminal tab, only when the user clicks.
-  ipcMain.handle('setup:check', () => checkSetup())
+  ipcMain.handle('setup:check', () => checkSetup(getSettings(db).sessionHost === 'own'))
   ipcMain.handle('setup:installClaude', () => {
     const c = installCommand(process.platform)
     return { ...terms.spawn({ command: c.shell, args: c.args, closeAfterExit: true }), title: 'Install Claude Code' }
   })
   ipcMain.handle('setup:login', () => ({ ...terms.spawn({ command: 'claude', args: ['auth', 'login'], closeAfterExit: true }), title: 'Sign in to Claude' }))
   ipcMain.handle('setup:installTmux', async () => {
-    const t = tmuxInstall(process.platform, (await checkSetup()).tmux.brew)
+    const t = tmuxInstall(process.platform, (await checkSetup(false)).tmux.brew)
     if (!t.command) { openExternalSafely(t.url); return null }
     return { ...terms.spawn({ ...inUserShell(t.command), closeAfterExit: true }), title: 'Install tmux' }
   })

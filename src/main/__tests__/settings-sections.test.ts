@@ -32,7 +32,7 @@ describe('Settings sections', () => {
   })
   it('places each setting where the plan says', () => {
     const where = (f: string): string | undefined => rowOf(f)?.section
-    expect(['layout', 'showNeedNotices', 'speechLocale', 'speechAutoSend', 'keepSessionsOnQuit'].map(where)).toEqual(Array(5).fill('general'))
+    expect(['layout', 'showNeedNotices', 'speechLocale', 'speechAutoSend', 'keepSessionsOnQuit', 'sessionHost'].map(where)).toEqual(Array(6).fill('general'))
     expect(['look', 'fileIcons'].map(where)).toEqual(['look', 'look'])
     // SIGNOFF-63: languages and file types are for everyone, in General (one row that opens the Languages page).
     expect(['fileTypes', 'languageServersOff', 'languageServerChoice'].map((f) => rowOf(f)?.id)).toEqual(Array(3).fill('languages'))
