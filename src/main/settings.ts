@@ -25,6 +25,7 @@ export type Settings = {
   pins: Pin[]                        // default none: skills pinned to the top bar
   onOpen: string | null              // default null: nothing runs when the app opens; else a pinned skill's key
   askTicket: boolean                 // default true: with no ticket, Claude first asks whether to create one
+  docsByFolder: Record<string, string> // each opened project's own flow docs folder ('' = none); flowDocs is the open one's
   docsOffered: string[]              // folders already offered "Generate flow docs" (asked once per folder)
   defaultMode: (typeof SAFE_MODES)[number] // default 'default' (Manual): the mode new and resumed chats start in
   tidyDecisions: boolean             // default true: when a turn ends, ask the session once to close decisions the chat settled
@@ -45,10 +46,12 @@ export type Settings = {
   standing: Standing[]               // default none: kinds of go-ahead you said to stop asking for, per project (shared/standing.ts)
   sendFailures: boolean              // default true: what broke is sent, cleaned (shared/failures.ts); only in a build that has sign-in
   sendDailyCounts: boolean           // default true: the three daily totals go with an access check (daily-counts.ts); only in a build that has sign-in
+  systemNotices: 'ask' | 'yes' | 'no' // macOS notifications: 'ask' on a new install, explained before macOS asks (system-permissions.ts)
+  voiceTyping: 'ask' | 'yes'          // the microphone, the same way
   showNeedNotices: boolean           // default true: a notice (in the app, or macOS when elsewhere) when something needs you, or an update is out (update-notifier.ts)
   keepTranscriptCopies: boolean      // default true: Signoff keeps a gzip copy of each conversation (transcript-copies.ts)
   transcriptCopyDays: number | null  // default null, until the first start records 90, or 0 (forever) when copies already exist (copy-retention.ts): a copy is deleted when its conversation has not changed for this many days
-  shareFunes: ShareFunes             // default 'ask': the app asks once before it shares one funes for all sessions; true: shared; false: one per session (funes-hub.ts shouldAskToShare)
+  shareFunes: ShareFunes             // default 'ask': not chosen; sharing one funes for all sessions is offered in Settings only; true: shared; false: one per session (funes-hub.ts shouldAskToShare)
   removeDoneWorktrees: boolean       // default false: worktrees whose pull request is done stay until you remove them; true: the app removes them when nothing would be lost (done-worktrees.ts)
   customizeSession: string | null    // default null: no Customize Signoff session yet; else its id (customize-session.ts)
   coreSource: string                 // default the public repo: where your private copy of the app is cloned from (core-copy.ts); a git URL or a local folder
@@ -68,7 +71,7 @@ export type HostKind = (typeof HOST_KINDS)[number]
 export const FILE_ICONS = ['seti', 'none'] as const
 export type FileIcons = (typeof FILE_ICONS)[number]
 
-// 'ask': not answered yet. The app never changes the funes entry in ~/.claude.json before you say so.
+// 'ask': not chosen yet. The app never changes the funes entry in ~/.claude.json before you say so.
 export type ShareFunes = boolean | 'ask'
 
 // Simple hides most tabs and side views behind More ▸ and ⌘K; Pro is the full layout.
@@ -78,9 +81,16 @@ export type Layout = (typeof LAYOUTS)[number]
 // A skill on the top bar. key = catalog kind:name; label = what the button says (e.g. "Start my day").
 export type Pin = { key: string; label: string }
 
-export const DEFAULTS: Settings = { standing: [], sessionHost: 'own', sendFailures: true, sendDailyCounts: true, profile: 'developer', preferences: '', autoHandoff: true, handoffAt: 75, branching: 'main', branchTemplate: '{KEY}-{slug}', flowDocs: '', nearbySkills: true, pins: [], onOpen: null, askTicket: true, docsOffered: [], defaultMode: 'default', tidyDecisions: true, speechLocale: '', speechAutoSend: false, autonomy: ASK, discuss: false, idleSuspendMinutes: 20, funesOriginal: null, defaultEngine: 'claude', sensitiveRules: { default: SUGGESTED, folders: {} }, betaGodMode: false, keepSessionsOnQuit: false, tourDone: false, tourStep: 0, layout: 'simple', showNeedNotices: true, keepTranscriptCopies: true, transcriptCopyDays: null, shareFunes: 'ask', removeDoneWorktrees: false, customizeSession: null, coreSource: PUBLIC_REPO, coreBaseRef: '', look: DEFAULT_LOOK_ID, confirmBeforeSignOff: false, fileIcons: 'seti', fileTypes: DEFAULT_FILE_TYPES, languageServersOff: [], languageServerChoice: {}, recordClaudeUsage: true }
+export const DEFAULTS: Settings = { standing: [], sessionHost: 'own', sendFailures: true, sendDailyCounts: true, profile: 'developer', preferences: '', autoHandoff: true, handoffAt: 75, branching: 'main', branchTemplate: '{KEY}-{slug}', flowDocs: '', nearbySkills: true, pins: [], onOpen: null, askTicket: true, docsByFolder: {}, docsOffered: [], defaultMode: 'default', tidyDecisions: true, speechLocale: '', speechAutoSend: false, autonomy: ASK, discuss: false, idleSuspendMinutes: 20, funesOriginal: null, defaultEngine: 'claude', sensitiveRules: { default: SUGGESTED, folders: {} }, betaGodMode: false, keepSessionsOnQuit: false, tourDone: false, tourStep: 0, layout: 'simple', systemNotices: 'yes', voiceTyping: 'yes', showNeedNotices: true, keepTranscriptCopies: true, transcriptCopyDays: null, shareFunes: 'ask', removeDoneWorktrees: false, customizeSession: null, coreSource: PUBLIC_REPO, coreBaseRef: '', look: DEFAULT_LOOK_ID, confirmBeforeSignOff: false, fileIcons: 'seti', fileTypes: DEFAULT_FILE_TYPES, languageServersOff: [], languageServerChoice: {}, recordClaudeUsage: true }
 const KEY = 'app'
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
+
+// What a new install starts with, where it differs from DEFAULTS (SIGNOFF-76): Claude works on its own and asks before
+// a push or a pull request. Only for a board made just now: anyone already using the app keeps what they have.
+export const NEW_INSTALL = { autonomy: normalize({ mode: 'fullAskPush' }), defaultMode: 'auto', askTicket: false, systemNotices: 'ask', voiceTyping: 'ask' } as const satisfies Partial<Settings>
+export function startAsNewInstall(db: Store): void {
+  db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING').run(KEY, JSON.stringify(NEW_INSTALL))
+}
 
 export function getSettings(db: Store): Settings {
   const row = db.prepare('SELECT value FROM settings WHERE key = ?').get(KEY) as { value: string } | undefined
@@ -110,6 +120,8 @@ export function saveSettings(db: Store, patch: Partial<Settings>): Settings {
   if (patch.sendFailures !== undefined && typeof patch.sendFailures !== 'boolean') throw new Error(`bad send failures ${String(patch.sendFailures)}`)
   if (patch.sendDailyCounts !== undefined && typeof patch.sendDailyCounts !== 'boolean') throw new Error(`bad send daily counts ${String(patch.sendDailyCounts)}`)
   if (patch.showNeedNotices !== undefined && typeof patch.showNeedNotices !== 'boolean') throw new Error(`bad show notices ${String(patch.showNeedNotices)}`)
+  if (patch.systemNotices !== undefined && !['ask', 'yes', 'no'].includes(patch.systemNotices)) throw new Error(`bad system notices ${String(patch.systemNotices)}`)
+  if (patch.voiceTyping !== undefined && !['ask', 'yes'].includes(patch.voiceTyping)) throw new Error(`bad voice typing ${String(patch.voiceTyping)}`)
   if (patch.shareFunes !== undefined && typeof patch.shareFunes !== 'boolean' && patch.shareFunes !== 'ask') throw new Error(`bad share funes ${String(patch.shareFunes)}`)
   if (patch.removeDoneWorktrees !== undefined && typeof patch.removeDoneWorktrees !== 'boolean') throw new Error(`bad remove done worktrees ${String(patch.removeDoneWorktrees)}`)
   if (patch.keepTranscriptCopies !== undefined && typeof patch.keepTranscriptCopies !== 'boolean') throw new Error(`bad keep conversation copies ${String(patch.keepTranscriptCopies)}`)

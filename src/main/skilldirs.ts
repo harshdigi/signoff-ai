@@ -4,6 +4,7 @@ import { dirname, homedir, join, realpathSync, resolve, slashed } from '../share
 import { isInside } from '../shared/system-paths'
 import { existsSync, readdirSync, readFileSync, statSync } from 'fs'
 import { BoundedMap } from '../shared/bounded-map'
+import { isPersonalFolder } from './private-folders'
 
 // Skills from nearby folders: the folders Claude Code would not load at start, passed as --add-dir.
 // Per the Claude Code docs (skills: "monorepos and subdirectories", "additional directories"):
@@ -42,18 +43,18 @@ export function repoRoot(dir: string): string | null {
   }
 }
 
-function children(dir: string, depth: number, out: string[]): void {
+function children(dir: string, home: string, depth: number, out: string[]): void {
   if (depth > MAX_DEPTH || out.length >= MAX_DIRS) return
   let entries: string[] = []
   try {
-    entries = readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith('.') && !SKIP.has(e.name)).map((e) => e.name)
+    entries = readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith('.') && !SKIP.has(e.name) && !isPersonalFolder(join(dir, e.name), home)).map((e) => e.name)
   } catch {
     return // unreadable folder: skip it
   }
   for (const name of entries.sort()) {
     const p = `${dir}/${name}`
     if (hasClaude(p)) out.push(p)
-    children(p, depth + 1, out)
+    children(p, home, depth + 1, out)
   }
 }
 
@@ -98,7 +99,7 @@ function findSkillDirs(cwd: string, home: string, trusted: (dir: string) => bool
   // Parents above what Claude Code loads by itself (above the repo root, or above the start folder outside git), up to home.
   const top = repoRoot(start) ?? start
   for (let p = dirname(top); p !== dirname(p) && isInside(resolve(home), p); p = dirname(p)) if (hasClaude(p)) found.push(p)
-  children(start, 1, found)
+  children(start, home, 1, found)
   const untrusted = found.filter((d) => !trusted(d))
   for (const d of untrusted) found.splice(found.indexOf(d), 1)
   // A folder whose items are all provided by another (the start folder, or a bigger folder) is a copy: skip it.

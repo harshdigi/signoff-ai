@@ -56,21 +56,23 @@ After that it opens normally. On macOS 14 and older you can instead right-click 
 
 ## Setup inside the app
 
-On first start a short Setup screen checks four things. Each has a button:
+On first start a short Setup screen checks five things. Each has a button:
 
 1. **Claude Code**: installs it with Claude Code's official installer, fetched from `claude.ai` (you can watch it in
    the terminal panel).
 2. **Sign in**: Claude Code's own sign-in opens in your browser. The app never sees your login.
-3. **git**: on a Mac this installs the macOS Command Line Tools if git is missing.
-4. **tmux**: only if you set Settings → General → Where sessions run to tmux. Otherwise there is nothing to install: sessions
+3. **Claude Code's first questions**: what it asks the first time it runs, such as its colours, answered once in the
+   terminal panel.
+4. **git**: on a Mac this installs the macOS Command Line Tools if git is missing.
+5. **tmux**: only if you set Settings → General → Where sessions run to tmux. Otherwise there is nothing to install: sessions
    run in a small program that comes with the app. Installs it with Homebrew; if you have no Homebrew, it installs that
    first (it asks for your Mac password in the terminal panel).
 
 Then click **Open Folder…** and pick a project. The app asks once whether you trust that folder
 (Claude can run code from it).
 
-If funes is set up in your Claude Code, the app asks once whether to share one funes for all its sessions. Saying
-yes changes the `funes` entry in `~/.claude.json`; "Keep one per session" changes nothing.
+The same screen lists what macOS may ask you and why. If funes is set up in your Claude Code, Settings → Claude's toolbox
+can share one funes for all sessions. That changes the funes entry in `~/.claude.json`, so it happens only when you choose it.
 
 Add-ons, Customize Signoff and building your own copy of the app are developer tools. They are off. Turn them on in
 Settings → General only for code you wrote or have read; the app asks you to confirm.
@@ -117,5 +119,5 @@ When a new version also updates the board's format, the app first saves a copy n
 
 - **"Claude Code not found" after installing it**: click **Check again** on the Setup screen. If it still fails,
   quit and reopen the app.
-- **A chat says it could not start claude, or that tmux is not installed**: open the command palette (⇧⌘P, or Ctrl+Shift+P) → **Setup** and check all four items are green.
+- **A chat says it could not start claude, or that tmux is not installed**: open the command palette (⇧⌘P, or Ctrl+Shift+P) → **Setup** and check all items are green.
 - **Terminal tabs stay blank**: quit and reopen the app; if it persists, send the person who shared the app a screenshot.

@@ -957,8 +957,8 @@ button.ref { all: unset; cursor: pointer; color: var(--accent); text-decoration:
 .sess-tree .fold-gap { width: 14px; flex: none; }
 .role-pill { font-size: 10px; padding: 0 4px; }
 .cm-start.hide { visibility: hidden; }
-.docs-offer { cursor: default; }
-.docs-offer .bar { display: inline-flex; gap: 6px; margin-left: 8px; }
+.docs-offer { cursor: default; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; max-height: 45vh; overflow-y: auto; }
+.docs-offer .bar { display: inline-flex; gap: 6px; margin: 4px 0 0; padding: 0; }
 .docs-tools .bar { display: flex; gap: 6px; margin-top: 4px; }
 
 /* A turn's folded steps (chat/transcript.ts foldTurns) */
@@ -1590,3 +1590,9 @@ body.app-idle .need-notices:hover .need-notice-clock { animation-play-state: pau
 .feedback-stars { display: flex; align-items: center; gap: 2px; }
 .feedback-stars button { border: 0; background: transparent; font-size: 24px; line-height: 1; padding: 2px 3px; color: var(--quiet); }
 .feedback-stars button.on { color: var(--brand-ink); }
+
+.permission-list { display: flex; flex-direction: column; gap: 10px; margin-top: 6px; }
+.permission > b { display: block; }
+.setup-permissions { margin-top: 10px; }
+.setup-permissions summary { cursor: pointer; }
+.setup-permissions .permission-list { max-height: 30vh; overflow-y: auto; }

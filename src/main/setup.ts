@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { delimiter, homedir, join } from '../shared/path'
 import { execFile } from 'child_process'
-import { existsSync } from 'fs'
+import { existsSync, readFileSync } from 'fs'
 import { promisify } from 'util'
 
 // First-run setup (IDE/D16 H): Claude Code installed, signed in, git and tmux present (chats run in tmux).
@@ -10,7 +10,7 @@ import { promisify } from 'util'
 // - Sign-in is Claude Code's own browser flow (`claude auth login`); the app never sees a token.
 
 export type Check = { ok: boolean; detail: string }
-export type SetupState = { platform: NodeJS.Platform; claude: Check & { version: string | null }; auth: Check & { method: string | null; plan: string | null }; git: Check; tmux: Check & { brew: boolean } }
+export type SetupState = { platform: NodeJS.Platform; claude: Check & { version: string | null }; auth: Check & { method: string | null; plan: string | null }; firstQuestions: Check; git: Check; tmux: Check & { brew: boolean } }
 
 const run = promisify(execFile)
 
@@ -55,6 +55,28 @@ export function parseAuth(stdout: string, code: number): Check & { method: strin
   return { ok, method, plan, detail: ok ? `Signed in with ${method ?? 'an account'}${plan ? ` (${plan} plan)` : ''}` : 'Not signed in' }
 }
 
+// Whether Claude Code's own first questions (theme and the like) are behind you, from ~/.claude.json (read only).
+// - A chat started before that meets them in its terminal, so Setup offers to answer them once, on their own.
+// - A folder Claude Code has a session in counts too, should Claude Code ever stop writing its own mark.
+export function firstQuestions(home = homedir()): Check {
+  let known: { hasCompletedOnboarding?: boolean; projects?: Record<string, { lastSessionId?: string }> } = {}
+  try {
+    known = JSON.parse(readFileSync(join(home, '.claude.json'), 'utf8'))
+  } catch {
+    known = {} // not there yet, or not readable: not answered as far as the app can tell
+  }
+  const ok = known.hasCompletedOnboarding === true || Object.values(known.projects ?? {}).some((p) => !!p.lastSessionId)
+  return { ok, detail: ok ? 'Answered' : 'Not answered yet' }
+}
+
+// macOS ships /usr/bin/git as a stand-in: with no Command Line Tools, only running it opens Apple's install window.
+// So it is not run before the tools are known to be there; a git from elsewhere (Homebrew) is.
+async function gitVersion(): Promise<string | null> {
+  const first = (process.env.PATH ?? '').split(delimiter).find((dir) => existsSync(join(dir, 'git')))
+  if (process.platform === 'darwin' && first === '/usr/bin' && !(await version('xcode-select', ['-p']))) return null
+  return version('git', ['--version'])
+}
+
 // ownHost: new sessions run on Signoff's own host (Settings), so tmux is not needed.
 export async function checkSetup(ownHost: boolean): Promise<SetupState> {
   const added = ensureInstallDirOnPath()
@@ -69,13 +91,14 @@ export async function checkSetup(ownHost: boolean): Promise<SetupState> {
       auth = parseAuth(err.stdout ?? '', typeof err.code === 'number' ? err.code : 1)
     }
   }
-  const g = await version('git', ['--version'])
   ensureBrewDirsOnPath()
+  const g = await gitVersion()
   const [t, brew] = await Promise.all([version('tmux', ['-V']), version('brew', ['--version'])])
   return {
     platform: process.platform,
     claude: { ok: !!v, version: v, detail: v ? `${v}${added ? ' (found in ~/.local/bin, added to PATH)' : ''}` : 'Not installed' },
     auth,
+    firstQuestions: firstQuestions(),
     git: { ok: !!g, detail: g ?? 'Not installed' },
     tmux: ownHost ? { ok: true, brew: !!brew, detail: 'Not needed: sessions run on Signoff\'s own host' } : { ok: !!t, brew: !!brew, detail: t ?? (brew ? 'Not installed (Homebrew found)' : 'Not installed') }
   }

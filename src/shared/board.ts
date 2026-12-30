@@ -35,7 +35,7 @@ const need = (cond: unknown, msg: string): void => {
 
 export interface SessionFields {
   title?: string | null; description?: string | null; note?: string | null; ticket?: string | null
-  state?: SessionState; cwd?: string | null; branch?: string | null; tty?: string | null; pid?: number | null
+  state?: SessionState; cwd?: string | null; start_cwd?: string | null; branch?: string | null; tty?: string | null; pid?: number | null
   archived?: boolean; via?: string | null
 }
 
@@ -46,7 +46,7 @@ export function touchSession(db: Store, id: string, fields: SessionFields): void
   const sets = Object.entries(fields).filter(([, v]) => v !== undefined)
   if (fields.state) need(SESSION_STATES.includes(fields.state), `bad state ${fields.state}`)
   const cols = sets.map(([k]) => `${k} = @${k}`).concat('updated_at = @updated_at').join(', ')
-  const vals = Object.fromEntries(sets.map(([k, v]) => [k, typeof v === 'boolean' ? (v ? 1 : 0) : k === 'cwd' && typeof v === 'string' ? slashed(v) : v]))
+  const vals = Object.fromEntries(sets.map(([k, v]) => [k, typeof v === 'boolean' ? (v ? 1 : 0) : (k === 'cwd' || k === 'start_cwd') && typeof v === 'string' ? slashed(v) : v]))
   db.prepare(`UPDATE sessions SET ${cols} WHERE id = @id`).run({ ...vals, updated_at: t, id })
 }
 

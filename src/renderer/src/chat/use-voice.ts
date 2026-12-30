@@ -56,6 +56,8 @@ export function useVoice(opts: Opts): Voice {
     void window.api.settings.get().then((s: { speechAutoSend: boolean }) => {
       autoSend.current = s.speechAutoSend
       return window.api.speech.start()
+    }).then((started) => {
+      if (!started) setState('off') // the card asks first (ide/Permissions.tsx)
     }).catch((e: unknown) => {
       o.current.error(e instanceof Error ? e.message : String(e))
       setState('off')

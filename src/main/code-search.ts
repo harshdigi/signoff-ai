@@ -5,6 +5,7 @@ import { chmodSync, existsSync, readdirSync, readFileSync, renameSync, rmSync, s
 import { randomBytes } from 'crypto'
 import { isInside } from '../shared/system-paths'
 import { findOnPath } from './headless'
+import { isPersonalFolder } from './private-folders'
 import { isAppWorktree } from '../shared/worktree-place'
 import { tryGit } from './workspace'
 import { lineOf, runGitLines, runLines } from './git-run'
@@ -27,7 +28,7 @@ export async function reposIn(folder: string): Promise<string[]> {
   const top = await tryGit(folder, ['rev-parse', '--show-toplevel'])
   if (top) return [top]
   return readdirSync(folder, { withFileTypes: true })
-    .filter((d) => d.isDirectory() && existsSync(join(folder, d.name, '.git')))
+    .filter((d) => d.isDirectory() && !isPersonalFolder(join(folder, d.name)) && existsSync(join(folder, d.name, '.git')))
     .map((d) => join(folder, d.name))
 }
 

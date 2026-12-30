@@ -8,6 +8,19 @@ This happens after a browser download, because the app is not registered with Ap
 
 The app has no paid certificate yet. [Here is what to press](/install/#windows).
 
+## macOS asks for a permission
+
+Nothing is asked before it is needed. **Settings → General → Permissions** lists each one, why, and what you lose without it.
+
+| macOS asks for | Why | If you say no |
+|---|---|---|
+| A folder, such as Documents | The project you opened is kept there | That project cannot be opened |
+| Notifications | To tell you Claude needs you. The app explains it first | You see it when you come back |
+| Microphone and speech | Typing with your voice. The app explains it first | You type instead |
+| Keychain | It holds the key that signs your approvals. Most likely after an update | Approvals count only until the app closes |
+
+If macOS asks for a folder and you did not open a project there, press **Don't Allow**.
+
 ## A chat does not start
 
 1. Press ⇧⌘P (Ctrl+Shift+P on Windows and Linux) and type **Check setup**. All items should be green.

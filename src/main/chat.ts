@@ -111,6 +111,7 @@ type Chat = {
   name: string; owned: boolean; terminal: string; busy: boolean; transcript: string | null; offset: number; menu: TerminalMenu | null
   lastOutput: number; modeReadAt: number; trustReadAt: number; started: number; queue: Queued[]; trustNoted: boolean; slowNoted: boolean
   launchedAt: number | null; turnRunning: boolean; typing: number; undelivered: string | null
+  askedForAuto: boolean // started in Auto mode, and the footer has not named the mode yet
   heldNoted: boolean // the "answer it first" note was shown for the choice now on screen
   stand_in: string | null // the first-line title, shown until Claude's own title arrives
   watcher: FSWatcher | null; readTimer: NodeJS.Timeout | null; settleTimer: NodeJS.Timeout | null; quickTimer: NodeJS.Timeout | null; slowTimer: NodeJS.Timeout | null
@@ -196,10 +197,11 @@ export class ChatManager {
 
   // A new chat is a board session too, so its decisions and reviews land in the same place.
   // engine: the agent it runs on (SIGNOFF-49); not given: a sub-session takes its parent's, else Settings' default.
-  create(cwd: string, o: { ticket?: string | null; branch?: string | null; title?: string; parent?: string; mode?: string | null; model?: string | null; workflow?: string | null; role?: string | null; engine?: 'claude' | 'antigravity' } = {}): string {
+  // cwd: the folder Claude starts in, now and at every restart. worksIn: where its work is, when that is another folder.
+  create(cwd: string, o: { worksIn?: string | null; ticket?: string | null; branch?: string | null; title?: string; parent?: string; mode?: string | null; model?: string | null; workflow?: string | null; role?: string | null; engine?: 'claude' | 'antigravity' } = {}): string {
     this.needAccess()
     const id = randomUUID()
-    b.touchSession(this.db, id, { cwd, via: 'chat', state: 'starting', title: o.title ?? 'New chat', ticket: o.ticket ?? undefined, branch: o.branch ?? undefined })
+    b.touchSession(this.db, id, { cwd: o.worksIn ?? cwd, start_cwd: cwd, via: 'chat', state: 'starting', title: o.title ?? 'New chat', ticket: o.ticket ?? undefined, branch: o.branch ?? undefined })
     this.db.prepare('UPDATE sessions SET mode = ?, model = ?, parent_id = ?, workflow = ?, role = ? WHERE id = ?').run(o.mode ?? this.deps.settings().defaultMode, o.model ?? null, o.parent ?? null, o.workflow ?? null, o.role ?? null, id)
     // A team member or sub-session starts with its parent's autonomy (SIGNOFF-24/D1).
     if (o.parent) this.db.prepare('UPDATE sessions SET autonomy = (SELECT autonomy FROM sessions WHERE id = ?) WHERE id = ?').run(o.parent, id)
@@ -214,7 +216,7 @@ export class ChatManager {
     const known = this.db.prepare('SELECT id FROM sessions WHERE id = ?').get(id)
     if (known) b.setRemoved(this.db, id, false)
     else {
-      b.touchSession(this.db, id, { cwd, via: 'chat', state: 'starting', title })
+      b.touchSession(this.db, id, { cwd, start_cwd: cwd, via: 'chat', state: 'starting', title })
       this.db.prepare('UPDATE sessions SET mode = ? WHERE id = ?').run(this.deps.settings().defaultMode, id)
     }
     return id
@@ -403,8 +405,8 @@ export class ChatManager {
 
   // Continue in a fresh chat with a handoff note built from the board (IDE/D16 B).
   async handoff(session: string, reason: 'auto' | 'manual'): Promise<string> {
-    const s = this.db.prepare('SELECT id, title, ticket, branch, cwd, mode, model, context_used, context_window FROM sessions WHERE id = ?').get(session) as
-      { id: string; title: string | null; ticket: string | null; branch: string | null; cwd: string; mode: string | null; model: string | null; context_used: number | null; context_window: number | null } | undefined
+    const s = this.db.prepare('SELECT id, title, ticket, branch, cwd, COALESCE(start_cwd, cwd) AS startsIn, mode, model, context_used, context_window FROM sessions WHERE id = ?').get(session) as
+      { id: string; title: string | null; ticket: string | null; branch: string | null; cwd: string; startsIn: string; mode: string | null; model: string | null; context_used: number | null; context_window: number | null } | undefined
     if (!s) throw new b.BoardError(`no chat ${session}`)
     const idle = (): void => { if (this.chats.get(session)?.busy) throw new b.BoardError('wait for the current turn to finish, or stop it first') }
     idle()
@@ -415,7 +417,7 @@ export class ChatManager {
     const lastReply = [...events].reverse().flatMap((e) => (e.type === 'assistant' ? ((e.message as { content?: { type: string; text?: string }[] }).content ?? []).filter((c) => c.type === 'text').map((c) => c.text ?? '') : [])).find((t) => t.trim()) ?? ''
     const note = handoffNote(this.db, s, changed, { prompts, lastReply })
     const title = (s.title ?? 'Chat').replace(/ \(cont\.( \d+)?\)$/, '') + ' (cont.)'
-    const to = this.create(s.cwd, { ticket: s.ticket, branch: s.branch, title, parent: s.id, mode: s.mode, model: s.model })
+    const to = this.create(s.startsIn, { worksIn: s.cwd, ticket: s.ticket, branch: s.branch, title, parent: s.id, mode: s.mode, model: s.model })
     const pct = s.context_used && s.context_window ? Math.round((100 * s.context_used) / s.context_window) : null
     this.note(session, { type: 'handoff', to, reason, text: reason === 'auto' && pct ? `Context was ${pct}% full, so this continues in a fresh chat.` : 'Continued in a fresh chat.' })
     this.note(to, { type: 'handoff_from', from: session, text: `Continues "${s.title ?? s.id}". The handoff note below came from the board.` })
@@ -649,7 +651,7 @@ export class ChatManager {
   private start(session: string): Chat {
     // An open Terminals tab asks for its session again when the quit closes it; that would leave one running unseen.
     if (this.closing) throw new b.BoardError('Signoff AI is closing')
-    const s = this.db.prepare('SELECT cwd, mode, model, transcript, title, tmux FROM sessions WHERE id = ?').get(session) as
+    const s = this.db.prepare('SELECT COALESCE(start_cwd, cwd) AS cwd, mode, model, transcript, title, tmux FROM sessions WHERE id = ?').get(session) as
       { cwd: string; mode: Mode | null; model: string | null; transcript: string | null; title: string | null; tmux: string | null } | undefined
     if (!s) throw new b.BoardError(`no chat ${session}`)
     // Resume when Claude Code has saved this conversation; otherwise start it under the chat's id.
@@ -679,7 +681,7 @@ export class ChatManager {
     const c: Chat = {
       name, owned: !live || live === session, terminal: '', busy: false, menu: null, transcript: saved, offset: saved ? endOfLines(saved) : 0,
       lastOutput: 0, modeReadAt: 0, trustReadAt: 0, started: Date.now(), queue: [], trustNoted: false, slowNoted: false, stand_in: null,
-      launchedAt, turnRunning: false, typing: 0, undelivered: null, heldNoted: false,
+      launchedAt, turnRunning: false, typing: 0, undelivered: null, heldNoted: false, askedForAuto: !live && s.mode === 'auto',
       watcher: null, readTimer: null, settleTimer: null, quickTimer: null, slowTimer: null, activityAt: null, hookMode: null, submits: []
     }
     this.chats.set(session, c)
@@ -724,9 +726,13 @@ export class ChatManager {
       // The screen is read only when it changed since the last look (store changes call this often).
       const look = !c.trustNoted && c.lastOutput > c.trustReadAt
       if (look) c.trustReadAt = Date.now()
-      if (look && TRUST_PROMPT.test(this.deps.host.screen(c.name).join('\n'))) {
+      const screen = look ? this.deps.host.screen(c.name) : []
+      if (look && TRUST_PROMPT.test(screen.join('\n'))) {
         c.trustNoted = true
-        this.note(session, { type: 'notice', text: 'Claude Code is asking whether to trust this folder. Answer it in the terminal (Terminal button); your message is sent after that.' })
+        // Readable as a menu: its card in the chat asks it, once. Else a line says where to answer.
+        const menu = terminalMenu(screen)
+        if (menu) this.showMenu(session, c, menu)
+        else this.note(session, { type: 'notice', text: 'Claude Code is asking whether to trust this folder. Answer it in the terminal (Terminal button); your message is sent after that.' })
       } else if (!c.slowNoted && !c.trustNoted && now - c.started > SLOW_START_MS) {
         c.slowNoted = true
         this.note(session, { type: 'notice', text: 'Claude Code has not finished starting. Open the terminal to see what it is waiting for; your message is sent once it is ready.' })
@@ -1088,7 +1094,11 @@ export class ChatManager {
       return // the session ended a moment ago; its view's exit removes the chat
     }
     const mode = footerMode(screen)
-    if (mode) this.db.prepare('UPDATE sessions SET mode = ? WHERE id = ? AND mode IS NOT ?').run(mode, session, mode)
+    if (mode) {
+      this.db.prepare('UPDATE sessions SET mode = ? WHERE id = ? AND mode IS NOT ?').run(mode, session, mode)
+      if (c.askedForAuto && mode === 'default') this.note(session, { type: 'notice', text: 'Auto mode is not available for this model or plan, so this chat runs in Manual: Claude asks before each step.' })
+      c.askedForAuto = false // only the first mode shown: a later change is yours
+    }
     this.showMenu(session, c, terminalMenu(screen))
   }
 

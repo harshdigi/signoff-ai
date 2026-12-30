@@ -66,11 +66,11 @@ mac:
   # Keys added to Info.plist (a map: written as a list, they landed under "0", "1"… and macOS never read them).
   extendInfo:
     # Folder prompts: macOS names the app, but usually a Claude session running inside it is the one asking.
-    NSDocumentsFolderUsageDescription: A Claude session you started in Signoff AI is asking, not the app itself (it may also be a project you opened). Allow if you expect a session to work here; change it later in System Settings → Privacy & Security → Files and Folders.
-    NSDownloadsFolderUsageDescription: A Claude session you started in Signoff AI is asking, not the app itself (it may also be a project you opened). Allow if you expect a session to work here; change it later in System Settings → Privacy & Security → Files and Folders.
-    NSDesktopFolderUsageDescription: A Claude session you started in Signoff AI is asking, not the app itself (it may also be a project you opened). Allow if you expect a session to work here; change it later in System Settings → Privacy & Security → Files and Folders.
-    NSNetworkVolumesUsageDescription: A Claude session you started in Signoff AI is asking to use a network drive, not the app itself. Allow if you expect a session to work there.
-    NSRemovableVolumesUsageDescription: A Claude session you started in Signoff AI is asking to use a removable drive, not the app itself. Allow if you expect a session to work there.
+    NSDocumentsFolderUsageDescription: To show and change the files of a project you opened in Signoff AI that is kept in Documents, or that a Claude session there works on. If you did not open one, choose Don't Allow. Everything else still works.
+    NSDownloadsFolderUsageDescription: To show and change the files of a project you opened in Signoff AI that is kept in Downloads, or that a Claude session there works on. If you did not open one, choose Don't Allow. Everything else still works.
+    NSDesktopFolderUsageDescription: To show and change the files of a project you opened in Signoff AI that is kept in Desktop, or that a Claude session there works on. If you did not open one, choose Don't Allow. Everything else still works.
+    NSNetworkVolumesUsageDescription: To show and change the files of a project you opened in Signoff AI that is on a network drive, or that a Claude session there works on. If you did not open one, choose Don't Allow.
+    NSRemovableVolumesUsageDescription: To show and change the files of a project you opened in Signoff AI that is on this drive, or that a Claude session there works on. If you did not open one, choose Don't Allow.
     # Voice input (🎤 in the chat): asked the first time you use it; recognition runs on the Mac only.
     NSMicrophoneUsageDescription: Signoff AI listens only while you use voice input in the chat (🎤 or ⌥Space).
     NSSpeechRecognitionUsageDescription: Signoff AI turns what you say into text for the chat, on this Mac only.

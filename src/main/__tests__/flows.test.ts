@@ -3,7 +3,7 @@
 import { join, tmpdir } from '../../shared/path'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'fs'
 import { describe, expect, it } from 'vitest'
-import { anchorStatus, anchorsFor, docsBrief, findDocs, findFlowDocs, generatePrompt, indexDocs, parseAnchors, readDoc, reposNear, touchedDocs, verifyDocs } from '../flows'
+import { anchorStatus, anchorsFor, docsBrief, docsOfProject, findDocs, findFlowDocs, indexDocs, parseAnchors, readDoc, reposNear, touchedDocs, verifyDocs } from '../flows'
 
 const tmp = (): string => mkdtempSync(join(tmpdir(), 'flows-'))
 const write = (root: string, p: string, s: string): void => {
@@ -92,11 +92,12 @@ describe('flow docs', () => {
     expect(verifyDocs(docs)).toEqual({ checked: 3, skipped: 1, broken: [{ doc: 'orders/CLAUDE.md', docLine: 5, anchor: 'app/gone.rb', problem: 'missing file' }] })
   })
 
-  it('the generate prompt points at the guide, the repos and the target, and asks before writing', () => {
-    const p = generatePrompt({ folder: '/w', target: '/w/Claude Docs', guide: '/app/flow-docs-guide.md', repos: ['/w/api', '/w/web'] })
-    expect(p.split('\n').slice(0, 3)).toEqual(['Write flow docs for the code in /w, into /w/Claude Docs.', 'Read the house style first and follow it exactly: /app/flow-docs-guide.md', 'Repos to cover: api, web.'])
-    expect(p).toContain('Before writing anything, post that list as one decision so the user picks')
-    expect(p).toContain('Do not change any code in the repos. Write only inside the docs folder.')
+  it("each project has its own docs: another project's are never used for it", () => {
+    const [shop, blog, all] = ['shop', 'blog', 'all'].map((n) => join(tmp(), n))
+    for (const d of [shop, blog, all]) mkdirSync(d)
+    const shopDocs = join(shop, 'Claude Docs')
+    expect(docsOfProject(blog, { flowDocs: shopDocs, docsByFolder: { [shop]: shopDocs } })).toBe('')
+    expect(docsOfProject(shop, { flowDocs: '', docsByFolder: { [shop]: shopDocs } })).toBe(shopDocs)
+    expect(docsOfProject(blog, { flowDocs: all, docsByFolder: {} })).toBe(all) // chosen by hand, for every project
   })
 })
-

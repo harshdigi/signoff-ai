@@ -27,6 +27,7 @@ describe("reading Claude Code's transcript", () => {
     const lines = toChatLines([
       { type: 'permission-mode', permissionMode: 'acceptEdits' } as never,
       { type: 'user', uuid: 'u0', timestamp: T, isMeta: true, message: { content: 'injected context' } },
+      { type: 'user', uuid: 'c1', timestamp: T, isCompactSummary: true, message: { content: 'This session is being continued from a previous conversation' } },
       { type: 'user', uuid: 'u1', timestamp: T, message: { content: 'fix the bug' } },
       { type: 'assistant', uuid: 'a1', timestamp: T, isSidechain: true, message: { content: [{ type: 'text', text: 'subagent' }] } },
       { type: 'assistant', uuid: 'a2', timestamp: T, message: { content: [{ type: 'text', text: 'On it.' }] } },
@@ -38,6 +39,7 @@ describe("reading Claude Code's transcript", () => {
       { type: 'file-history-snapshot' }
     ])
     expect(lines.map((l) => l.type)).toEqual(['prompt', 'assistant', 'user', 'prompt', 'turn_end', 'notice', 'title'])
+    expect(lines[0]).toMatchObject({ type: 'prompt', text: 'fix the bug' })
     expect(lines[3]).toMatchObject({ type: 'prompt', text: 'this one', images: 1 })
     expect(lines[4]).toMatchObject({ type: 'turn_end', ms: 2500 })
     expect(lines[5]).toEqual({ type: 'notice', text: 'Background task finished: "Wait for D44" completed (exit code 0)', at: T, uuid: 'n1' })

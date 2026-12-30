@@ -4,7 +4,6 @@ import { join } from '../shared/path'
 import { spawn, type ChildProcess } from 'child_process'
 import { chmodSync, existsSync, readFileSync, unlinkSync, writeFileSync } from 'fs'
 import { createServer, type Server, type Socket } from 'net'
-import type { ShareFunes } from './settings'
 import { shellPathKnown } from './shell-env'
 
 // One funes for every session (SIGNOFF-42-IDLE/D9).
@@ -45,36 +44,6 @@ export function shimScript(socket: string, fallback: string[], platform: NodeJS.
 // Share: the entry runs the shim ($1). Back: the entry runs the original command again ("$@").
 export const SHARE_FUNES = 'claude mcp remove funes --scope user && claude mcp add --scope user funes -- "$1"'
 export const UNSHARE_FUNES = 'claude mcp remove funes --scope user && claude mcp add --scope user funes -- "$@"'
-
-// Sharing rewrites the funes entry in ~/.claude.json, so the app asks first and never does it by itself (SIGNOFF-60).
-// - Asked on start when funes is set up, not shared yet, and you have not chosen "one per session" (shareFunes false).
-// - shareFunes 'ask' (the default) and true both ask: true with an entry that is not shared means it was changed
-//   outside the app, or the share did not go through.
-// - An entry that is already shared stays shared; nothing is asked or written.
-export const shouldAskToShare = (entry: string[] | null, shim: string, shareFunes: ShareFunes): entry is string[] =>
-  shareFunes !== false && !!entry && entry[0] !== shim
-
-export type FunesAnswer = 'share' | 'keep'
-export const FUNES_QUESTION = {
-  message: 'Share one funes for all sessions?',
-  detail: 'funes is set up in Claude Code. Each session starts its own copy, and one that ran a search can hold over 2 GB. Signoff AI can run one for all its sessions instead. That changes the funes entry in ~/.claude.json to a small script from Signoff AI; outside the app funes works as before. You can switch any time in Settings, under Claude\'s toolbox.',
-  share: 'Share one funes for all sessions',
-  keep: 'Keep one per session'
-}
-
-// The question on start, and what follows from the answer. Returns the answer, or 'not asked'.
-// - keep: remembered (shareFunes false), so it is asked once.
-// - share: the caller switches the entry; a failure there is the caller's to report.
-export async function askToShareFunes(p: {
-  entry: string[] | null; shim: string; shareFunes: ShareFunes
-  ask: () => Promise<FunesAnswer>; keep: () => void; share: (entry: string[]) => Promise<void>
-}): Promise<FunesAnswer | 'not asked'> {
-  if (!shouldAskToShare(p.entry, p.shim, p.shareFunes)) return 'not asked'
-  const answer = await p.ask()
-  if (answer === 'share') await p.share(p.entry)
-  else p.keep()
-  return answer
-}
 
 // The funes command a shim runs when the app is not there: its own record of the entry from before sharing, read
 // back from its exec line (the words shimScript quoted). null: no shim, or not one the app wrote.

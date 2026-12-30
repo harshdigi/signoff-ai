@@ -28,7 +28,7 @@ Each line links to the page that explains it.
 
 | | |
 |---|---|
-| [Five levels](/docs/asking/) | From asking everything to running on its own, or your own mix |
+| [Six levels](/docs/asking/) | From asking everything to running on its own, or your own mix |
 | [Learns from you](/docs/asking/) | Offers to stop asking what you always approve |
 | [Always asks](/docs/asking/) | Merges, deletes, money, messages to people and secrets |
 | [Just talk for now](/docs/asking/) | Discuss first. Nothing is changed until you say so |

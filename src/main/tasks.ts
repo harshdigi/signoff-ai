@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { basename, join } from '../shared/path'
 import { existsSync, readdirSync, readFileSync, statSync } from 'fs'
+import { isPersonalFolder } from './private-folders'
 
 // Tasks for the toolbar buttons and the task menu (IDE/D13). Detected from the folder; nothing is written to it.
 // - Each task runs in a visible terminal tab, so the user sees the exact command.
@@ -110,7 +111,7 @@ const MARKERS = ['Gemfile', 'package.json', 'manage.py', 'go.mod', 'pyproject.to
 const isProject = (dir: string): boolean => MARKERS.some((m) => existsSync(join(dir, m)))
 export function runRoots(folder: string): string[] {
   const inside = readdirSync(folder).filter((d) => !d.startsWith('.')).map((d) => join(folder, d))
-    .filter((d) => statSync(d).isDirectory() && existsSync(join(d, '.git')) && isProject(d))
+    .filter((d) => !isPersonalFolder(d) && statSync(d).isDirectory() && existsSync(join(d, '.git')) && isProject(d))
   return [...(isProject(folder) ? [folder] : []), ...inside]
 }
 

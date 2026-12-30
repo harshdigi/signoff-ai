@@ -1,5 +1,34 @@
 # Changelog
 
+## Not released yet
+
+A calmer first start. People who already use the app keep their settings.
+
+### New
+- **Claude works on its own from the first session, and asks before a push or a pull request.** This is the new choice "Before a
+  push or pull request" under "Claude asks", and what a new install starts with, in Claude Code's Auto mode. Where Auto
+  mode is not available, the chat says so and Claude asks before each step.
+- **Flow docs are written in the background.** No session, no terminal and no cards: one line shows how far it is, with Stop,
+  and asks once which flows to write. Claude can only read the open project while it writes them.
+- **Every permission is explained first.** Setup and Settings → General → Permissions list what macOS can ask, why, and what you
+  lose without it. Notifications and the microphone are asked for only after you press Allow.
+- **Claude Code's first questions** have their own step in Setup, so the first chat starts without them.
+
+### Better
+- A clear request starts at once. Claude talks first only when it can mean different things. The card for what "done" means is
+  kept for factory jobs, teams, tickets from an issue, and when you ask for it.
+- Claude starts and restarts in the folder open in the app, also when a session works in another one.
+- Each project has its own flow docs. One project's docs are no longer used in another.
+- The app looks only inside the project you open, never in Music, Documents or other personal folders. Opening your whole
+  home folder asks for one project instead.
+- The app no longer asks about sharing funes when it starts. The choice is in Settings → Claude's toolbox.
+
+### Fixed
+- **Claude's own summary of a long chat** no longer shows as a message from you, and no longer counts as your answer.
+- **Buttons that did nothing at first start.** A folder question from macOS could hold the whole app until it was answered.
+- **The folder box could open behind the app** on macOS. It is now a window of its own, in front.
+- On a Mac without Apple's developer tools, Setup's check for git opened Apple's install window by itself.
+
 ## 1.1.0 (30 December 2026, IST)
 
 Signoff AI now runs on macOS, Windows and Linux, from the same code and in the same version.

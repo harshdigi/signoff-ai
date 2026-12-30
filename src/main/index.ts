@@ -28,12 +28,12 @@ import { ensureUtf8Locale, loadShellPath, withShellPath } from './shell-env'
 import { holdIpcUntilShellPath } from './ipc-shell-path'
 import { ensureBrewDirsOnPath } from './setup'
 import { changes, getWorkspace, isTrusted, TRUST_FIRST } from './workspace'
-import { adoptFileTypes, getSettings, saveSettings } from './settings'
+import { adoptFileTypes, getSettings, saveSettings, startAsNewInstall } from './settings'
 import { skillDirs } from './skilldirs'
 import { appFiles, cliClient, hostFolder, hostProgram, ownHostAt, pinUserData } from './paths'
 import { DEEP_LINK_SCHEMES, parseDeepLink, type DeepLink } from './deeplink'
 import { registerBoardIpc } from './ipc-board'
-import { registerBackgroundIpc, rememberFunesEntry } from './ipc-background'
+import { registerBackgroundIpc } from './ipc-background'
 import { pullRequestOf, startDoneWorktreeSweep } from './done-worktrees'
 import { appWorktrees } from './app-worktrees'
 import { defineCheck } from './checks'
@@ -41,7 +41,7 @@ import { processList } from '../shared/process-list'
 import { parsePs, parseTop, withFootprint, type Row } from './processes'
 import { BLOATED_KB, BLOATED_MINUTES } from './idle'
 import { STUCK_AFTER_MS } from './watchdog'
-import { askToShareFunes, FUNES_QUESTION, FunesHub, funesEntry, hubPaths, SHARE_FUNES, writeShim, CAN_SHARE_FUNES } from './funes-hub'
+import { FunesHub, hubPaths, writeShim, CAN_SHARE_FUNES } from './funes-hub'
 import { viewing } from './visibility'
 import { execFile, spawn } from 'child_process'
 import { promisify } from 'util'
@@ -59,6 +59,8 @@ const COPY_BACKFILL_DELAY_MS = 30_000 // the start-up pass over conversation cop
 import icon from '../../resources/icon.png?asset'
 import { sendTo } from './window-send'
 import { SpeechInput } from './speech'
+import { AskedFirstPermissions } from './system-permissions'
+import type { AskedFirst } from '../shared/system-permissions'
 import { deployWorkflowOf, gh, ghIn, MonitorWatcher } from './monitor-watch'
 import { registerMonitorIpc } from './ipc-monitor'
 import { registerStoryIpc } from './ipc-story'
@@ -280,6 +282,7 @@ app.whenReady().then(() => {
   ensureUtf8Locale()
   const storeWas = storeVersion(dbPath) // before openStore upgrades it: signer.ts signs older answers once, at that upgrade
   store = openStore(dbPath)
+  if (storeWas === 0) startAsNewInstall(store) // no board was here before
   createWindow()
   // Your answers are signed by the app (signer.ts); the key file is encrypted through the macOS Keychain.
   // A key that cannot be read is said in a dialog once the window shows (below): answers then count for this run only.
@@ -387,8 +390,16 @@ app.whenReady().then(() => {
   // (click opens the item). The Dock badge counts open items.
   // Kept until clicked, closed or NOTIFICATION_KEEP_MS old: a notification collected meanwhile loses its click.
   const shown = new Set<Notification>()
-  const notifyMac = (title: string, body: string, opened: () => void): void => {
-    if (!Notification.isSupported()) return
+  const permissions: AskedFirstPermissions = new AskedFirstPermissions({
+    platform: process.platform,
+    kept: () => getSettings(store),
+    keep: (patch) => void saveSettings(store, patch),
+    ask: (what) => sendTo(mainWindow, 'permission:ask', what),
+    firstNotice: () => notifyMac('Signoff AI', 'You get a notice here when Claude needs you.')
+  })
+  ipcMain.handle('permission:answer', (_e, what: AskedFirst, allow: boolean) => permissions.answer(what, allow))
+  const notifyMac = (title: string, body: string, opened: () => void = () => {}): void => {
+    if (!Notification.isSupported() || !permissions.mayUse('notifications')) return
     const note = new Notification({ title, body })
     shown.add(note)
     const forget = setTimeout(() => shown.delete(note), NOTIFICATION_KEEP_MS)
@@ -423,25 +434,9 @@ app.whenReady().then(() => {
   const funesCommand = (): string[] => getSettings(store).funesOriginal ?? ['funes', 'mcp']
   const funesHub = new FunesHub(funesPaths.socket, funesCommand, process.env)
   if (CAN_SHARE_FUNES) funesHub.start()
-  // Sharing changes your funes entry in ~/.claude.json, so nothing is switched on start any more: funes set up and
-  // not shared yet is asked about once, after the window shows (askFunesOnce below). Already shared stays shared.
+  // Sharing changes your funes entry in ~/.claude.json, so it is offered only in Settings (Claude's toolbox) and never
+  // asked about on start. Already shared stays shared.
   if (CAN_SHARE_FUNES) writeShim(funesPaths.shim, funesPaths.socket, funesCommand())
-  const askFunesOnce = async (): Promise<unknown> => CAN_SHARE_FUNES && askToShareFunes({
-    entry: funesEntry(homedir()), shim: funesPaths.shim, shareFunes: getSettings(store).shareFunes,
-    ask: async () => {
-      const options = { type: 'question' as const, message: FUNES_QUESTION.message, detail: FUNES_QUESTION.detail, buttons: [FUNES_QUESTION.share, FUNES_QUESTION.keep], defaultId: 1, cancelId: 1 }
-      const r = mainWindow ? await dialog.showMessageBox(mainWindow, options) : await dialog.showMessageBox(options)
-      return r.response === 0 ? 'share' : 'keep'
-    },
-    keep: () => void saveSettings(store, { shareFunes: false }),
-    // The entry it replaces is remembered first, so "One per session again" can put it back.
-    share: async (entry) => {
-      rememberFunesEntry(store, funesPaths, entry)
-      await pathKnown // `claude` is found on the login shell's PATH
-      await promisify(execFile)('/bin/sh', ['-c', SHARE_FUNES, 'sh', funesPaths.shim], { timeout: 60_000 })
-      console.log('shared one funes for all sessions')
-    }
-  })
   app.on('before-quit', () => funesHub.stop())
   // Worktrees whose pull request is merged or closed are removed when nothing would be lost (done-worktrees.ts).
   // Only while Settings removeDoneWorktrees is on (off by default). The record of worktrees the app made starts here.
@@ -486,14 +481,14 @@ app.whenReady().then(() => {
       // A change watch (SIGNOFF-34/D2): no PR to revert, so no fire-fighting session; the session proposes undoing it.
       if (m.kind === 'change') {
         tell(m, `Monitor ${m.id}, production: ${what} (after: ${m.subject}${m.focus ? `; focus: ${m.focus}` : ''}). Look into it and propose undoing the change; ask the user before changing anything.`)
-        if (Notification.isSupported()) new Notification({ title: `Production problem after: ${m.subject}`, body: what }).show()
+        notifyMac(`Production problem after: ${m.subject}`, what)
         return
       }
       // Fire fighting is this watch's own opt-in (M6). Off: no session starts and none is told or woken; you get the
       // notification below, and the watch's card has Start fire fighting.
       const ff = startFirefight(store, chat, m, what, 'watch')
       if (m.firefight) tell(m, `Monitor ${m.id}, production: ${what} (${m.repo}#${m.pr}).${ff ? ` Fire fighting runs in session ${ff.slice(0, 8)}; it prepares the fix and the rollback for the user's approval.` : ''}`)
-      if (Notification.isSupported()) new Notification({ title: `Production incident: ${m.repo}#${m.pr}`, body: what }).show()
+      notifyMac(`Production incident: ${m.repo}#${m.pr}`, what)
     }
   }, (repo) => deployWorkflowOf(store, repo))
   const monitorsRan = defineCheck('monitors', 'Monitors: GitHub CI and deploys (gh)', '2 min', false)
@@ -721,18 +716,19 @@ app.whenReady().then(() => {
   })
   // Voice input in the chat box (speech.ts): the language comes from Settings, empty = the Mac's own.
   const speech = new SpeechInput(join(files.resources, 'speech/signoff-speech'), (e) => sendTo(mainWindow, 'speech:event', e))
-  ipcMain.handle('speech:start', () => speech.start(getSettings(store).speechLocale || null))
+  // false: the card asks first, so nothing was started (system-permissions.ts).
+  ipcMain.handle('speech:start', () => {
+    if (!permissions.mayUse('voice')) return false
+    speech.start(getSettings(store).speechLocale || null)
+    return true
+  })
   ipcMain.handle('speech:stop', () => speech.stop())
   ipcMain.handle('speech:languages', () => speech.languages())
   app.on('before-quit', () => speech.kill())
 
   // The window was created right after the store opened (above); it shows only after this start-up code has run.
   // A failed switch is logged and shown; sessions then keep their own funes, and Settings → Claude's toolbox can retry.
-  if (signerProblem) mainWindow?.once('ready-to-show', () => dialog.showErrorBox('Your answers cannot be kept signed', `Signoff AI signs each answer you give, so nothing else can answer for you. It could not use its signing key: ${signerProblem}.\n\nAnswers you give now count until you quit. Cards answered before read as not answered to a session that is still waiting on them. ${process.platform === 'darwin' ? 'If macOS asked for access to "Signoff AI Safe Storage", allow it and reopen the app.' : 'Your sign-in is not kept either: nothing is written unencrypted, so you sign in again at each start.'}`))
-  mainWindow?.once('ready-to-show', () => void askFunesOnce().catch((e: unknown) => {
-    console.error('sharing funes failed; each session keeps its own:', e)
-    dialog.showErrorBox('funes was not shared', `Each session keeps its own funes. You can try again in Settings, under Claude's toolbox.\n\n${(e as Error).message}`)
-  }))
+  if (signerProblem) mainWindow?.once('ready-to-show', () => void dialog.showMessageBox({ type: 'error', message: 'Your answers cannot be kept signed', detail: `Signoff AI signs each answer you give, so nothing else can answer for you. It could not use its signing key: ${signerProblem}.\n\nAnswers you give now count until you quit. Cards answered before read as not answered to a session that is still waiting on them. ${process.platform === 'darwin' ? 'If macOS asked for access to "Signoff AI Safe Storage", allow it and reopen the app.' : 'Your sign-in is not kept either: nothing is written unencrypted, so you sign in again at each start.'}` }))
   addWalkthroughToHelp(() => sendTo(mainWindow, 'tour:open'))
   if (access.view().on) addToHelp({ label: 'Send Feedback…', click: () => sendTo(mainWindow, 'feedback:open', null) })
   registerUpdateCheck() // Check for Updates…: the releases page opens in the browser; nothing is fetched by the app

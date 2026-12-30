@@ -1,5 +1,6 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { PermissionList } from './Permissions'
 import { keys, onMac, onWindows } from './platform'
 import { AccountSettings } from './Access'
 import { StandingSettings } from './StandingOffer'
@@ -33,7 +34,7 @@ import { NOT_YOUR_BILL } from '../../../shared/session-usage'
 // - Typing is saved once the keys stop. Closing (Done, Esc, a click outside) saves what is still waiting first,
 //   and stays open when that fails, so an edit is never dropped.
 // - Most values apply to sessions started afterwards (the system prompt is set at start); those rows say so.
-type S = { standing: Standing[]; sendFailures: boolean; sendDailyCounts: boolean; profile: 'developer' | 'product'; preferences: string; autoHandoff: boolean; handoffAt: number; branching: 'main' | 'stacked'; branchTemplate: string; flowDocs: string; nearbySkills: boolean; pins: Pin[]; onOpen: string | null; askTicket: boolean; defaultMode: Mode; tidyDecisions: boolean; confirmBeforeSignOff: boolean; speechLocale: string; speechAutoSend: boolean; autonomy: Autonomy; discuss: boolean; idleSuspendMinutes: number; betaGodMode: boolean; keepSessionsOnQuit: boolean; sessionHost: 'tmux' | 'own'; layout: Layout; showNeedNotices: boolean; keepTranscriptCopies: boolean; transcriptCopyDays: number | null; removeDoneWorktrees: boolean; coreSource: string; coreBaseRef: string; defaultEngine: 'claude' | 'antigravity'; sensitiveRules: SRules; fileIcons: 'seti' | 'none'; fileTypes: FileTypes; recordClaudeUsage: boolean }
+type S = { systemNotices: 'ask' | 'yes' | 'no'; standing: Standing[]; sendFailures: boolean; sendDailyCounts: boolean; profile: 'developer' | 'product'; preferences: string; autoHandoff: boolean; handoffAt: number; branching: 'main' | 'stacked'; branchTemplate: string; flowDocs: string; nearbySkills: boolean; pins: Pin[]; onOpen: string | null; askTicket: boolean; defaultMode: Mode; tidyDecisions: boolean; confirmBeforeSignOff: boolean; speechLocale: string; speechAutoSend: boolean; autonomy: Autonomy; discuss: boolean; idleSuspendMinutes: number; betaGodMode: boolean; keepSessionsOnQuit: boolean; sessionHost: 'tmux' | 'own'; layout: Layout; showNeedNotices: boolean; keepTranscriptCopies: boolean; transcriptCopyDays: number | null; removeDoneWorktrees: boolean; coreSource: string; coreBaseRef: string; defaultEngine: 'claude' | 'antigravity'; sensitiveRules: SRules; fileIcons: 'seti' | 'none'; fileTypes: FileTypes; recordClaudeUsage: boolean }
 type Patch = Partial<S>
 
 // Where Settings opens: a section, the Extensions & health page inside Advanced, or the Languages page inside General.
@@ -166,8 +167,10 @@ export default function Settings({ close, changed, start, catalog, addons, custo
       <>
         <label className="inline"><input type="checkbox" checked={s.showNeedNotices} onChange={(e) => saver.put('notifications', { showNeedNotices: e.target.checked })} /> Tell me when something needs me</label>
         <div className="meta">A question, a change to review, a permission request, or a session waiting, stuck or ended. In the app while it is in front, else a system notification.</div>
+        {window.api.platform === 'darwin' && s.systemNotices !== 'yes' && <div className="meta">System notifications are off. <button className="link" onClick={() => void window.api.permissions.answer('notifications', true).then(() => saver.put('notifications', { systemNotices: 'yes' }))}>Turn on</button> (macOS asks you to confirm once)</div>}
       </>
     ),
+    permissions: () => <PermissionList />,
     voice: () => <VoiceTyping s={s} saver={saver} />,
     quit: () => (
       <>
@@ -690,14 +693,14 @@ function OwnTerminal(): React.JSX.Element {
 function DocsTools(): React.JSX.Element {
   const [msg, setMsg] = useState<string | null>(null)
   const [broken, setBroken] = useState<{ doc: string; docLine: number; anchor: string; problem: string }[] | null>(null)
-  const generate = (): void => void window.api.flows.generate().then(() => setMsg('Started a "Flow docs" session in Sessions. It asks which flows to write before writing anything.'), (e: unknown) => setMsg(errText(e)))
+  const generate = (): void => void window.api.flows.generate().then(() => setMsg('Started in the background, into Claude Docs in the open project. The strip at the top of the window shows how far it is and asks which flows to write.'), (e: unknown) => setMsg(errText(e)))
   const verify = (): void => void window.api.flows.verify().then((v) => {
     setBroken(v.broken)
     setMsg(`${v.checked} links checked, ${v.broken.length} broken${v.skipped ? `, ${v.skipped} not checked (outside docs-meta.json prefixes)` : ''}.`)
   }, (e: unknown) => setMsg(errText(e)))
   return (
     <div className="docs-tools">
-      <div className="bar"><button onClick={generate}>Generate flow docs…</button><button onClick={verify}>Check links</button></div>
+      <div className="bar"><button onClick={generate}>Write flow docs…</button><button onClick={verify}>Check links</button></div>
       {msg && <div className="meta">{msg}</div>}
       {broken && broken.length > 0 && <ul className="err">{broken.slice(0, 20).map((x) => <li key={`${x.doc}:${x.docLine}:${x.anchor}`}>{x.doc}:{x.docLine} · {x.anchor} · {x.problem}</li>)}{broken.length > 20 && <li>…and {broken.length - 20} more</li>}</ul>}
     </div>

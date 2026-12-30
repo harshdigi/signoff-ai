@@ -2,13 +2,14 @@
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { useCallback, useEffect, useState } from 'react'
 import { errText } from './types'
+import { PermissionList } from './Permissions'
 import { TOUR_STEPS } from './tour-flow'
-import { tmuxNote, type SetupNote } from './setup-copy'
+import { FIRST_QUESTIONS_NOTE, setupDone, tmuxNote, type SetupNote } from './setup-copy'
 
-// First-run setup (IDE/D16 H): Claude Code, sign-in, git, the session engine (tmux). Shown on start when something is
+// First-run setup (IDE/D16 H): Claude Code, sign-in, its first questions, git, the session engine (tmux). Shown on start when something is
 // missing, and from the palette. A step's note may be a reason plus numbered lines: what Install does, in order.
 type Check = { ok: boolean; detail: string }
-type State = { platform: string; claude: Check & { version: string | null }; auth: Check & { method: string | null; plan: string | null }; git: Check; tmux: Check & { brew: boolean } }
+type State = { platform: string; claude: Check & { version: string | null }; auth: Check & { method: string | null; plan: string | null }; firstQuestions: Check; git: Check; tmux: Check & { brew: boolean } }
 
 export function useSetup(): { state: State | null; recheck: () => void } {
   const [state, setState] = useState<State | null>(null)
@@ -35,7 +36,7 @@ export default function SetupScreen({ state, recheck, showTerminal, close, tour 
     setErr(null)
     p.then((t) => { if (t) { setRunning(t); showTerminal(t.id, t.title) } }, (e: unknown) => setErr(errText(e)))
   }
-  const ready = !!state && state.claude.ok && state.auth.ok && state.git.ok && state.tmux.ok
+  const ready = !!state && setupDone(state)
   const step = (n: number, title: string, c: Check | undefined, action: React.ReactNode, note?: string | SetupNote): React.JSX.Element => (
     <div className={'setup-step' + (c?.ok ? ' ok' : '')}>
       <span className="setup-mark">{!c ? '…' : c.ok ? '✓' : n}</span>
@@ -48,8 +49,8 @@ export default function SetupScreen({ state, recheck, showTerminal, close, tour 
     </div>
   )
   return (
-    // Leaves the bottom of the window free, so the installer's terminal stays visible.
-    <div className="overlay above-panel">
+    // While a step runs, the bottom of the window stays free for its terminal.
+    <div className={'overlay' + (running ? ' above-panel' : '')}>
       <div className="dialog setup">
         {tour && <div className="tour-progress meta">Step 1 of {TOUR_STEPS.length} · Setup <button className="link" aria-label="Skip tour" onClick={tour.skip}>Skip tour</button></div>}
         <h3>Set up Signoff AI</h3>
@@ -60,12 +61,16 @@ export default function SetupScreen({ state, recheck, showTerminal, close, tour 
         {step(2, 'Sign in to Claude', state?.claude.ok ? state.auth : undefined,
           <button className="primary" disabled={!!running || !state?.claude.ok} onClick={() => act(window.api.setup.login())}>Sign in</button>,
           'Opens Claude Code\'s own sign-in in your browser. Needs a Pro, Max, Team, Enterprise or Console account.')}
-        {step(3, 'git', state?.git,
+        {step(3, "Claude Code's first questions", state?.auth.ok ? state.firstQuestions : undefined,
+          <button className="primary" disabled={!!running} onClick={() => act(window.api.setup.firstQuestions())}>Answer them</button>,
+          FIRST_QUESTIONS_NOTE)}
+        {step(4, 'git', state?.git,
           <button disabled={!!running} onClick={() => act(window.api.setup.installGit())}>{state?.platform === 'darwin' ? 'Install' : 'Download'}</button>,
           state?.platform === 'darwin' ? "Installs Apple's Command Line Tools, which include git." : 'Opens git-scm.com.')}
-        {step(4, 'Session engine (tmux)', state?.tmux,
+        {step(5, 'Session engine (tmux)', state?.tmux,
           <button disabled={!!running} onClick={() => act(window.api.setup.installTmux())}>{state?.platform === 'darwin' ? 'Install' : 'How to install'}</button>,
           tmuxNote(state?.platform, !!state?.tmux.brew))}
+        <details className="setup-permissions"><summary>What your system may ask, and why</summary><PermissionList /></details>
         {running && <p className="meta">Running in the terminal panel. This re-checks when it finishes.</p>}
         <div className="bar">
           <button onClick={recheck}>Check again</button>

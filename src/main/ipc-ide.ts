@@ -1,6 +1,6 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { basename, forExplorer, homedir, join, slashed } from '../shared/path'
+import { basename, forExplorer, homedir, join } from '../shared/path'
 import { BoardError } from '../shared/board'
 import type { Failures } from './failures'
 import { recording } from './failure-watch'
@@ -12,14 +12,16 @@ import { costReportLines } from '../shared/session-cost'
 import { agentEvents, chatPoints } from './chat-digest'
 import { execFile, spawn } from 'child_process'
 import { runGit } from './git-run'
-import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
-import { chmodSync, existsSync, mkdirSync, rmSync, statSync, writeFileSync } from 'fs'
+import { app, BrowserWindow, ipcMain, shell } from 'electron'
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'fs'
 import { leaveToTerminal, type Answer } from '../shared/approvals'
 import type { ApprovalDesk } from './approval-desk'
 import type { Signer } from './signer'
 import { cliClient, ownHostAt } from './paths'
 import { deleteSession, renameSession, setParent, setRemoved } from '../shared/board'
 import { needFolder } from '../shared/session-folder'
+import { askForFolder } from './folder-box'
+import { folderAnswered, needProjectFolder } from './private-folders'
 import { isAppWorktree } from '../shared/worktree-place'
 import { moveSession, removeSessionWorktree, restoreSessionFolder, sessionWorktree, unsavedWords } from './session-folder'
 import { readCatalog } from './catalog'
@@ -27,6 +29,8 @@ import { AREA_NAMES, SUGGESTED } from '../shared/sensitive'
 import { buildArgs, excludeOut, GRAPH_FILE, graphifyBin, safeEnv } from '../shared/graph'
 import { agyBin } from './agy'
 import { isInside } from '../shared/system-paths'
+import { FlowDocsWriter } from './flow-docs-run'
+import { runHeadless } from './headless'
 import { sessionHostKind } from './session-hosts'
 import { onBack, onScreen, setOnScreen, setViewing } from './visibility'
 import { defineCheck } from './checks'
@@ -35,7 +39,7 @@ import { KeptChangeSets, worktreesTouched } from './kept-change-sets'
 import { groupCalls } from './group-calls'
 import { SharedReads } from './shared-reads'
 import { search } from '../shared/memory'
-import { getSettings, saveSettings, type Settings } from './settings'
+import { getSettings, saveSettings, type Settings, startAsNewInstall } from './settings'
 import { forgetSkillDirs, skillDirs } from './skilldirs'
 import { createSkill, type NewSkill } from './skillwriter'
 import { appFiles } from './paths'
@@ -56,7 +60,7 @@ import { customRuns, removeRun } from './runs'
 import { impact } from './impact'
 import { checkSetup, gitInstall, installCommand, tmuxInstall } from './setup'
 import { addArgs, CATALOG, configured, CONNECTORS, CONNECTORS_URL, parseMcpList, SCOPES, specFor, type AddSpec, type Scope } from './integrations'
-import { anchorsFor, anchorStatus, findFlowDocs, generatePrompt, indexDocs, readDoc, reposNear, touchedDocs, verifyDocs } from './flows'
+import { anchorsFor, anchorStatus, docsOfProject, indexDocs, readDoc, reposNear, touchedDocs, verifyDocs } from './flows'
 import { allowedRoots, findFiles, forgetAllowedRoots, grep, newSearch, readCode, reposIn, repoPath, resolveRef, rootsWith, writeCode, type CodeQuery } from './code-search'
 import { findDefinitions, findReferences, forgetListings, listDir } from './code-nav'
 import type { Pipeline } from './pipeline'
@@ -68,7 +72,7 @@ import { gatherDelivery, resultView, type DeliverySources, type Gathered, type S
 import { diffStatOf } from './story'
 import { isTest } from '../shared/spec-runs'
 import { inUserShell, type TerminalManager } from './terminals'
-import { getWorkspace, gitAllowed, isTrusted, openFolder, review, rootsOf, setFileDiff, setTrust, TRUST_FIRST, tryGit, worktreeChanges, type ChangeSet, type DiffMode, type Review, type SessionBase } from './workspace'
+import { getWorkspace, gitAllowed, isTrusted, openFolder, review, rootsOf, setFileDiff, setTrust, TRUST_FIRST, tryGit, worktreeChanges, type ChangeSet, type DiffMode, type Review, type SessionBase, type Workspace } from './workspace'
 import { markReviewed, scoped, SCOPES as REVIEW_SCOPES, type Scope as ReviewScope, type Scoped } from './scopes'
 import { sendTo } from './window-send'
 import { showLayoutInMenu } from './layout-menu'
@@ -115,13 +119,23 @@ export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalMana
   }
   const NO_HITS = { hits: [], truncated: false }
 
-  ipcMain.handle('ws:get', () => getWorkspace(db))
-  ipcMain.handle('ws:pick', async () => {
-    const w = window()
-    const r = w ? await dialog.showOpenDialog(w, { properties: ['openDirectory', 'createDirectory'] }) : null
-    return r && !r.canceled && r.filePaths[0] ? openFolder(db, r.filePaths[0]) : getWorkspace(db)
+  // The window reads the open folder only after this answer, so a macOS question about it is waited for first.
+  // A folder that cannot be read still opens: its lists then say why.
+  ipcMain.handle('ws:get', async () => {
+    const w = getWorkspace(db)
+    if (w.current) await folderAnswered(w.current).catch((e: Error) => console.warn(`the open folder cannot be read: ${e.message}`))
+    return w
   })
-  ipcMain.handle('ws:open', (_e, path: string) => openFolder(db, path))
+  const openAnswered = async (path: string): Promise<Workspace> => {
+    needProjectFolder(path)
+    await folderAnswered(path)
+    return openFolder(db, path)
+  }
+  ipcMain.handle('ws:pick', async () => {
+    const picked = await askForFolder(window(), ['openDirectory', 'createDirectory'])
+    return picked ? openAnswered(picked) : getWorkspace(db)
+  })
+  ipcMain.handle('ws:open', (_e, path: string) => openAnswered(path))
   ipcMain.handle('ws:trust', (_e, path: string, yes: boolean) => {
     const w = setTrust(db, path, yes)
     trustChanged()
@@ -259,45 +273,52 @@ export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalMana
     return { content: readDoc(dir, rel), anchors: indexDocs(dir).anchors.filter((a) => a.doc === rel).map((a) => ({ ...a, status: anchorStatus(a, root) })) }
   })
   ipcMain.handle('flows:list', () => indexDocs(getSettings(db).flowDocs).docs)
-  // Flow docs are built in: when none is set, look for one near the open folder and use it (Settings can change it).
-  // Returns the folder only when it was just set, so the app can say so once.
-  // set: a docs folder just found and set. offer: none found, this folder has repos, and it was not offered before,
-  // so the app asks once whether to generate them.
+  // Flow docs belong to a project: opening one switches to its own (docsOfProject), found in it or written before.
+  // set: a docs folder just found, so the app can say so once. offer: none, there is code, and it was not offered before.
+  const setProjectDocs = (project: string, dir: string): void =>
+    void saveSettings(db, { flowDocs: dir, docsByFolder: { ...getSettings(db).docsByFolder, [project]: dir } })
   ipcMain.handle('flows:detect', () => {
     const w = getWorkspace(db)
     const st = getSettings(db)
-    if (!w.current || st.flowDocs) return { set: null, offer: false }
-    const dir = findFlowDocs(w.current)
-    if (dir) {
-      saveSettings(db, { flowDocs: dir })
-      return { set: dir, offer: false }
-    }
-    return { set: null, offer: !st.docsOffered.includes(w.current) && reposNear(join(w.current, 'Claude Docs')).length > 0 }
+    if (!w.current) return { set: null, offer: false }
+    const dir = docsOfProject(w.current, st)
+    const justFound = !!dir && dir !== st.flowDocs && !(w.current in st.docsByFolder)
+    // Only what is this project's own is remembered as its own; a folder you chose for all projects stays for all.
+    if (dir && (dir !== st.flowDocs || isInside(w.current, dir))) setProjectDocs(w.current, dir)
+    else if (!dir && st.flowDocs) saveSettings(db, { flowDocs: '' })
+    return { set: justFound ? dir : null, offer: !dir && !st.docsOffered.includes(w.current) && reposNear(join(w.current, 'Claude Docs')).length > 0 }
   })
   const offered = (f: string): void => void saveSettings(db, { docsOffered: [...new Set([...getSettings(db).docsOffered, f])] })
   ipcMain.handle('flows:dismissOffer', () => offered(folder()))
-  // Generate flow docs: a Claude session in the open folder explores the repos, asks which flows to write (a decision),
-  // then writes them into <folder>/Claude Docs (or the docs folder already set). The folder is set as flow docs at once.
-  ipcMain.handle('flows:generate', () => {
-    const f = trusted()
-    const target = getSettings(db).flowDocs || join(f, 'Claude Docs')
-    mkdirSync(target, { recursive: true })
-    saveSettings(db, { flowDocs: target })
-    offered(f)
-    const session = chat.create(f, { ticket: 'DOCS', title: 'Flow docs' })
-    chat.send(session, generatePrompt({ folder: f, target, guide: join(appFiles().resources, 'flow-docs-guide.md'), repos: reposNear(target) }))
-    return session
+  // Written in the background (flow-docs-run.ts), into Claude Docs in the open folder, or the docs folder it has there.
+  const docsWriter = new FlowDocsWriter({
+    db,
+    run: (args, o) => runHeadless(args, o),
+    houseStyle: () => readFileSync(join(appFiles().resources, 'flow-docs-guide.md'), 'utf8'),
+    commitOf: (repo) => runGit(repo, ['rev-parse', 'HEAD']).then((sha) => sha.trim(), () => null),
+    firstDocWritten: (project, dir) => {
+      if (getWorkspace(db).current === project) return setProjectDocs(project, dir)
+      saveSettings(db, { docsByFolder: { ...getSettings(db).docsByFolder, [project]: dir } }) // another one is open now
+    },
+    changed: (r) => sendTo(window(), 'flows:run', r)
   })
+  ipcMain.handle('flows:generate', () => {
+    chat.needAccess()
+    const project = trusted()
+    const own = getSettings(db).flowDocs
+    offered(project)
+    void docsWriter.find(project, own && isInside(project, own) ? own : join(project, 'Claude Docs'))
+  })
+  ipcMain.handle('flows:write', (_e, slugs: string[]) => { void docsWriter.write(slugs) })
+  ipcMain.handle('flows:stop', () => docsWriter.stop())
+  ipcMain.handle('flows:hideRun', () => docsWriter.dismiss())
+  ipcMain.handle('flows:run', () => docsWriter.current())
   ipcMain.handle('flows:verify', () => {
     const dir = getSettings(db).flowDocs
     if (!dir) throw new Error('no flow docs folder is set')
     return verifyDocs(dir)
   })
-  ipcMain.handle('ws:pickDir', async () => {
-    const w = window()
-    const r = w ? await dialog.showOpenDialog(w, { properties: ['openDirectory'] }) : null
-    return r && !r.canceled && r.filePaths[0] ? slashed(r.filePaths[0]) : null
-  })
+  ipcMain.handle('ws:pickDir', () => askForFolder(window()))
 
   // Tasks of the open folder and each repo inside it, plus run commands added for them (runs.ts).
   const allTasks = (f: string): ReturnType<typeof detectAll> => detectAll(f, (r) => customRuns(db, r))
@@ -319,6 +340,9 @@ export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalMana
     delete patch.funesOriginal
     delete patch.customizeSession
     delete patch.look
+    delete patch.docsByFolder
+    const open = getWorkspace(db).current
+    if (patch.flowDocs !== undefined && open) patch.docsByFolder = { ...getSettings(db).docsByFolder, [open]: patch.flowDocs }
     const next = saveSettings(db, patch)
     // Your terminal's claude wrapper starts sessions in the same place; new terminal windows get the new one.
     // Packaged builds only, as at start: a development run must not rewrite it.
@@ -493,6 +517,13 @@ export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalMana
     return { ...terms.spawn({ command: c.shell, args: c.args, closeAfterExit: true }), title: 'Install Claude Code' }
   })
   ipcMain.handle('setup:login', () => ({ ...terms.spawn({ command: 'claude', args: ['auth', 'login'], closeAfterExit: true }), title: 'Sign in to Claude' }))
+  // Claude Code's own first questions, answered once in an empty folder of the app's: no project is touched. It starts in
+  // the mode new chats use, so what Claude Code asks about that mode comes up here too.
+  ipcMain.handle('setup:firstQuestions', () => {
+    const empty = join(app.getPath('userData'), 'first-questions')
+    mkdirSync(empty, { recursive: true })
+    return { ...terms.spawn({ command: 'claude', args: ['--permission-mode', getSettings(db).defaultMode], cwd: empty, closeAfterExit: true }), title: 'Claude Code: first questions' }
+  })
   ipcMain.handle('setup:installTmux', async () => {
     const t = tmuxInstall(process.platform, (await checkSetup(false)).tmux.brew)
     if (!t.command) { openExternalSafely(t.url); return null }
@@ -609,12 +640,12 @@ export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalMana
     const w = getWorkflow(db, workflow)
     return chat.create(trusted(), { workflow: w.id === 'solo' ? null : w.id, engine })
   }))
-  // Row +: a new chat nested under a session, in its folder and on its ticket and branch (no worktree, no team role).
+  // Row +: a new chat nested under a session, starting where that one starts and on its ticket and branch (no worktree, no team role).
   ipcMain.handle('chat:createChild', chatCall((_e, parent: string) => {
-    const p = db.prepare('SELECT id, cwd, ticket, branch FROM sessions WHERE id = ?').get(parent) as { id: string; cwd: string | null; ticket: string | null; branch: string | null } | undefined
+    const p = db.prepare('SELECT id, cwd, COALESCE(start_cwd, cwd) AS startsIn, ticket, branch FROM sessions WHERE id = ?').get(parent) as { id: string; cwd: string | null; startsIn: string | null; ticket: string | null; branch: string | null } | undefined
     if (!p?.cwd) throw new Error('That session has no folder to start a session in.')
-    needFolder(p.cwd)
-    return chat.create(p.cwd, { parent: p.id, ticket: p.ticket, branch: p.branch })
+    needFolder(p.startsIn)
+    return chat.create(p.startsIn!, { worksIn: p.cwd, parent: p.id, ticket: p.ticket, branch: p.branch })
   }))
   // Your approval in the app: recorded by teams.start (or adoptTeam below), then signed (signer.ts).
   ipcMain.handle('split:start', async (_e, decision: string, keep: number[]) => {
@@ -642,6 +673,7 @@ export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalMana
     chat.stopAll()
     const data = app.getPath('userData')
     resetStore(db, join(data, `board.backup-${Date.now()}.db`))
+    startAsNewInstall(db)
     for (const d of ['attachments', 'open']) rmSync(join(data, d), { recursive: true, force: true })
     app.relaunch()
     app.exit(0)
@@ -716,11 +748,9 @@ export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalMana
   // A session whose folder is gone: add its worktree again, or move it to a folder you pick (as register --cwd).
   ipcMain.handle('session:restoreFolder', (_e, id: string) => restoreSessionFolder(db, id))
   ipcMain.handle('session:pickFolder', async (_e, id: string) => {
-    const w = window()
-    const r = w ? await dialog.showOpenDialog(w, { properties: ['openDirectory'] }) : null
-    const dir = r && !r.canceled ? r.filePaths[0] : undefined
-    if (dir) await moveSession(db, id, dir)
-    return dir ?? null
+    const dir = await askForFolder(window())
+    if (dir) await folderAnswered(dir).then(() => moveSession(db, id, dir))
+    return dir
   })
   ipcMain.handle('session:delete', async (_e, ids: string[]) => {
     for (const id of ids) {
@@ -799,6 +829,7 @@ export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalMana
     pollNow()
   }
   return () => {
+    docsWriter.stop()
     stopped = true
     clearTimeout(timer)
     repoWatch.close()
