@@ -1,27 +1,54 @@
 # Changelog
 
-## Unreleased
+## 1.1.0 (30 December 2026, IST)
 
-Built since 1.0.8 and not released yet. This list covers the editor's languages and icons and the visuals in chat;
-the rest of the work since 1.0.8 is described in the pull request and will be written up here at release.
+Signoff AI now runs on macOS, Windows and Linux, from the same code and in the same version.
 
 ### New
-- **A website with documentation**, at https://signoff-ai.web.app: short clips of the app, a sample ticket to sign, an
-  honest comparison with a terminal, a step-by-step install guide and sixteen pages of documentation. The page the app opens to sign you in moved to /sign-in/; older versions still reach it.
+- **Windows.** Signoff AI installs on Windows 10 (1809 or newer) and 11. Sessions run in Signoff's own host and go on when
+  the app closes. The installer has no paid certificate yet, so Windows asks once. Not on Windows yet: voice input,
+  Shortcuts links, one shared funes, Signoff from your own terminal, tmux, and Claude Code installed with npm.
+- **Linux.** Signoff AI comes as a `.deb` and an AppImage, for Intel and ARM (Ubuntu 22.04, Debian 12 or newer).
+  Shortcuts use Ctrl. Voice input, Siri and building your own copy stay on macOS. With no password store (GNOME Keyring or KWallet) the app says so and keeps no sign-in or signing key.
+  Where the system blocks the AppImage's sandbox, the app asks before it opens without one; the `.deb` keeps it.
 - **Signoff's own session host, now the default.** New sessions run in a small program that comes with the app instead of
   tmux: nothing to install, faster typing and screen updates, a crash can only touch one session, and a session opened in
   Terminal scrolls, selects and copies as usual, with no status bar. Running sessions stay where they are. tmux is still
   there: Settings → General → Where sessions run.
-- **Windows.** Signoff AI installs on Windows 10 (1809 or newer) and 11. Sessions run in Signoff's own host and go on when
-  the app closes. The installer has no paid certificate yet, so Windows asks once. Not on Windows yet: voice input,
-  Shortcuts links, one shared funes, Signoff from your own terminal, tmux, and Claude Code installed with npm.
+- **It learns what you do not need to be asked.** After you approve the same kind of go-ahead (commit, push, a build on this
+  computer) 10 times in a row in a project, the app offers to stop asking for it there. Settings → Working with Claude →
+  Stopped asking lists them, with "Ask me again". Deploys, merges, deletes, messages, money and secrets always ask.
+- **The maker hears about crashes.** When the app crashes, a window freezes or a chat cannot start, a short report goes out:
+  the error, where in the app it happened, your system and how often. Never your code, prompts, paths or names. Settings →
+  General → Account shows each one word for word, and turns them off.
+- **A website with documentation**, at https://signoff-ai.web.app: short clips of the app, a sample ticket to sign, an
+  honest comparison with a terminal, a step-by-step install guide and sixteen pages of documentation. The page the app
+  opens to sign you in moved to /sign-in/; older versions still reach it.
 - **The old name goes.** On Windows and Linux the app keeps its data in a folder called `signoff-ai`. What it writes into your
   shell file now says Signoff AI; the older text is found and replaced. On macOS the folder moves in a later version.
 - **Tests on macOS, Windows and Linux** run at GitHub for every pull request.
-- **Linux.** Signoff AI builds as a `.deb` and an AppImage, for Intel and ARM (Ubuntu 22.04, Debian 12 or newer).
-  Build it on Linux with `npm run build:linux`. Shortcuts use Ctrl. Voice input, Siri and building your own copy stay
-  on macOS. With no password store (GNOME Keyring or KWallet) the app says so and keeps no sign-in or signing key.
-  Where the system blocks the AppImage's sandbox, the app asks before it opens without one; the `.deb` keeps it.
+
+### Better
+- Every go-ahead says what kind it is, so Full auto recognises "commit and push" and builds, and asks less.
+- Claude can mark a change sensitive only by naming the file and the risk. Your own rules are unchanged.
+- The list of parts in the app (`sbom/`) is now written by a script, for all three systems.
+
+### Fixed
+- **Quitting with a Terminals tab open** no longer leaves a Claude session running unseen.
+- **A large answer to a permission question** was followed by one message too many, and the app logged an error.
+
+### Upgrading from 1.0.8
+- Quit the app, install the new version over it, open it. Your data is kept. See [INSTALL.md](INSTALL.md#updating).
+- Sessions that run in tmux stay there until they end; new ones use Signoff's own host.
+
+## 1.0.8, as published (29 December 2026, IST)
+
+The 1.0.8 on GitHub came out later than the version below and holds more than it.
+
+### New
+- **Sign-in.** The app asks you to sign in. It sends your email address and three totals a day; the totals have an off
+  switch. [docs/privacy.md](docs/privacy.md) lists it.
+- **Simple layout** with Needs you, and a first-run walkthrough. View → Pro layout brings the old one back.
 - **Visuals in chat.** Claude can describe a small block in a reply and the app draws it as a card: a flow, a code
   walkthrough, a comparison, a chart, stats, a timeline, steps, a change map, a callout or a mermaid diagram. Click
   any part for its details and its `file:line` references, which the app checks against the code. Comment on a part
@@ -44,23 +71,14 @@ the rest of the work since 1.0.8 is described in the pull request and will be wr
 - **More colouring.** Kotlin, Elixir, Zig, Vue, Svelte, TOML, GraphQL, Scala, Haskell, OCaml and Nix are coloured, as
   are commit messages, rebase lists and ignore files. Terraform is not: its grammar's licence is outside the ones the
   app takes.
-
 - **Feedback.** Settings → General → Feedback and Help → Send Feedback: suggest an improvement, report a problem or review
   the app with stars. The app asks in one quiet line, after 20 answers or sign-offs on 3 different days.
 - **Update notifications.** A macOS notification when a new version is out, and again the day before a version stops
   working. Only when the window is not in front.
 
-- **It learns what you do not need to be asked.** After you approve the same kind of go-ahead (commit, push, a build on this
-  computer) 10 times in a row in a project, the app offers to stop asking for it there. Settings → Working with Claude →
-  Stopped asking lists them, with "Ask me again". Deploys, merges, deletes, messages, money and secrets always ask.
-
-- **The maker hears about crashes.** When the app crashes, a window freezes or a chat cannot start, a short report goes out:
-  the error, where in the app it happened, your system and how often. Never your code, prompts, paths or names. Settings →
-  General → Account shows each one word for word, and turns them off.
-
 ### Better
-- Every go-ahead says what kind it is, so Full auto recognises "commit and push" and builds, and asks less.
-- Claude can mark a change sensitive only by naming the file and the risk. Your own rules are unchanged.
+- One sign-off for a whole change, with Undo on answers.
+- Live session status, with one-click Resume for a session that crashed or got stuck.
 - **No add-on dialogs at launch.** Add-ons waiting for your OK show one quiet line with **Review**. The dialog is
   shorter, with the technical details behind **Details…**.
 - The three add-ons that used to provide icons, git colouring and language servers show **Now built into Signoff
@@ -74,7 +92,6 @@ the rest of the work since 1.0.8 is described in the pull request and will be wr
 ### Fixed
 - **The "In the terminal" card closes once it is answered**, also while the approved command keeps the screen busy, and
   it folds to one line. A click counts only for the question and command the card shows.
-- **Quitting with a Terminals tab open** no longer leaves a Claude session running unseen.
 
 ## 1.0.8 (3 November 2026, IST)
 

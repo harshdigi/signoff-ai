@@ -1,6 +1,6 @@
 {
   "name": "signoff-ai",
-  "version": "1.0.8",
+  "version": "1.1.0",
   "description": "Signoff AI: Claude builds, you sign off. A desktop layer over your own Claude Code",
   "author": "Harsh Ahuja (harshdigi) (https://github.com/harshdigi)",
   "homepage": "https://github.com/harshdigi/signoff-ai",
@@ -25,7 +25,7 @@
     "build:mac": "npm run build && electron-builder --mac",
     "build:mac:local": "npm run build && electron-builder --mac --dir",
     "dist:mac:friends": "npm run build && electron-builder --mac dmg --universal",
-    "build:linux": "npm run build && npm run build:linux-native && electron-builder --linux --x64 && electron-builder --linux --arm64 && node scripts/check-package.mjs dist/linux-unpacked dist/linux-arm64-unpacked",
+    "build:linux": "NODE_OPTIONS=--max-old-space-size=5000 npm run build && npm run build:linux-native && electron-builder --linux --x64 && electron-builder --linux --arm64 && node scripts/check-package.mjs dist/linux-unpacked dist/linux-arm64-unpacked",
     "build:linux-native": "node scripts/build-linux-native.mjs",
     "test": "npm run build:cli && vitest run",
     "build:site": "node scripts/build-site.mjs",
@@ -33,6 +33,7 @@
     "build:cli": "node scripts/build-cli.mjs",
     "build:speech": "node scripts/build-speech.mjs",
     "notices": "node scripts/third-party-notices.mjs",
+    "sbom": "node scripts/sbom.mjs",
     "notices:check": "node scripts/third-party-notices.mjs --check",
     "screenshots": "ELECTRON_RUN_AS_NODE=1 electron scripts/screenshots.mjs"
   },
