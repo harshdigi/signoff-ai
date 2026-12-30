@@ -39,6 +39,7 @@ export const ROWS = [
   { id: 'look', section: 'look', title: 'Looks', fields: ['look'], find: 'theme colours colors appearance dark light font corners density skin style import export share' },
   { id: 'fileIcons', section: 'look', title: 'File icons', fields: ['fileIcons'], find: 'seti icons files tree tabs changes search' },
 
+  { id: 'standing', section: 'claude', title: 'Stopped asking', fields: ['standing'], find: 'always allow approve commit push build learn' },
   { id: 'profile', section: 'claude', title: 'How technical are you?', fields: ['profile'], find: 'who is deciding developer code product' },
   { id: 'asks', section: 'claude', title: 'How much should Claude ask you?', fields: ['autonomy', 'defaultMode', 'discuss'], find: 'claude asks autonomy auto mode permission plan just talk discuss decide default' },
   { id: 'instructions', section: 'claude', title: 'Instructions for Claude', fields: ['preferences'], find: 'your preferences style writing' },

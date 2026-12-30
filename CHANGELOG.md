@@ -38,7 +38,13 @@ the rest of the work since 1.0.8 is described in the pull request and will be wr
 - **Update notifications.** A macOS notification when a new version is out, and again the day before a version stops
   working. Only when the window is not in front.
 
+- **It learns what you do not need to be asked.** After you approve the same kind of go-ahead (commit, push, a build on this
+  computer) 10 times in a row in a project, the app offers to stop asking for it there. Settings → Working with Claude →
+  Stopped asking lists them, with "Ask me again". Deploys, merges, deletes, messages, money and secrets always ask.
+
 ### Better
+- Every go-ahead says what kind it is, so Full auto recognises "commit and push" and builds, and asks less.
+- Claude can mark a change sensitive only by naming the file and the risk. Your own rules are unchanged.
 - **No add-on dialogs at launch.** Add-ons waiting for your OK show one quiet line with **Review**. The dialog is
   shorter, with the technical details behind **Details…**.
 - The three add-ons that used to provide icons, git colouring and language servers show **Now built into Signoff

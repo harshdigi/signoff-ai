@@ -27,7 +27,7 @@ export function planPrompt(key: string, description: string, hasSkill: boolean, 
     '2. Read the code it touches, and any flow docs for that area.',
     '3. Post every open question as a decision. The decision levels apply: do not ask what the code already settles.',
     `4. When the decisions you need are settled, split the work into small subtasks, each one PR, in order:\n   signoff subtask add --ticket ${key} --title "..." --decision D1 --decision D2   (the decisions it implements)`,
-    `5. Then ask for consent to create the subtasks in Jira (signoff post ... --action consent). Once approved, create them with the Jira tool and record each key:\n   signoff subtask set --ticket ${key} --idx <n> --jira <KEY-123>`,
+    `5. Then ask for consent to create the subtasks in Jira (signoff post ... --action consent --item none). Once approved, create them with the Jira tool and record each key:\n   signoff subtask set --ticket ${key} --idx <n> --jira <KEY-123>`,
     ...(hasSkill ? ['If a start-ticket skill is available, follow its planning steps, but do not create branches: the app creates a branch and worktree per subtask.'] : []),
     'Do not write code in this chat.'
   ].join('\n')
@@ -89,7 +89,7 @@ export class Pipeline {
     this.chat.send(s.session_id, [
       `Open a pull request for subtask ${idx} (${s.title}) from branch ${s.branch}.`,
       hasSkill ? 'Use the create-pr skill.' : 'Use gh pr create. Description: the problem first, what changed, the decisions it implements (with ids), and the tests you ran.',
-      'Ask for consent first (signoff post --action consent), and push only after approval.'
+      'Ask for consent first (signoff post --action consent --item ship.push,ship.pr), and push only after approval.'
     ].join('\n'))
   }
 }

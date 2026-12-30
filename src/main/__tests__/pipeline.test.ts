@@ -133,6 +133,6 @@ describe('Pipeline', () => {
     expect(() => p.openPr('ABC-9', 1, false)).toThrow('subtask 1 has not started')
     const s = await p.startSubtask('ABC-9', 1)
     p.openPr('ABC-9', 1, true)
-    expect(sent.at(-1)).toEqual({ session: s.session_id, text: 'Open a pull request for subtask 1 (Only part) from branch ABC-9-only-part.\nUse the create-pr skill.\nAsk for consent first (signoff post --action consent), and push only after approval.' })
+    expect(sent.at(-1)).toEqual({ session: s.session_id, text: 'Open a pull request for subtask 1 (Only part) from branch ABC-9-only-part.\nUse the create-pr skill.\nAsk for consent first (signoff post --action consent --item ship.push,ship.pr), and push only after approval.' })
   })
 })
