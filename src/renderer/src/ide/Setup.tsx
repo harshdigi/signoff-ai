@@ -22,17 +22,18 @@ export function useSetup(): { state: State | null; recheck: () => void } {
 // tour: set while the first-run walkthrough shows Setup as its first step (ide/Tour.tsx).
 export default function SetupScreen({ state, recheck, showTerminal, close, tour }: { state: State | null; recheck: () => void; showTerminal: (id: string, title: string) => void; close?: () => void; tour?: { skip: () => void } }): React.JSX.Element {
   const [err, setErr] = useState<string | null>(null)
-  const [running, setRunning] = useState<string | null>(null)
+  const [running, setRunning] = useState<{ id: string; title: string } | null>(null)
   // Re-check when the terminal running a setup step exits.
   useEffect(() => window.api.terminal.onExit((e) => {
-    if (e.id === running) {
+    if (running && e.id === running.id) {
+      if (e.exitCode !== 0) window.api.failures.setup(running.title, e.exitCode)
       setRunning(null)
       recheck()
     }
   }), [running, recheck])
   const act = (p: Promise<{ id: string; title: string } | null>): void => {
     setErr(null)
-    p.then((t) => { if (t) { setRunning(t.id); showTerminal(t.id, t.title) } }, (e: unknown) => setErr(errText(e)))
+    p.then((t) => { if (t) { setRunning(t); showTerminal(t.id, t.title) } }, (e: unknown) => setErr(errText(e)))
   }
   const ready = !!state && state.claude.ok && state.auth.ok && state.git.ok && state.tmux.ok
   const step = (n: number, title: string, c: Check | undefined, action: React.ReactNode, note?: string | SetupNote): React.JSX.Element => (

@@ -47,7 +47,7 @@ describe('sending feedback', () => {
   })
   it('the rules allow the same fields and kinds, and nobody to read or change them', () => {
     const rules = readFileSync(join(__dirname, '../../../firebase/firestore.rules'), 'utf8')
-    const block = rules.slice(rules.indexOf('match /feedback/'), rules.indexOf('match /requests/'))
+    const block = rules.slice(rules.indexOf('match /feedback/'), rules.indexOf('match /failures/'))
     expect(block).toContain(`hasOnly([${FEEDBACK_FIELDS.map((f) => `'${f}'`).join(', ')}])`)
     expect(block).toContain(`in [${FEEDBACK_KINDS.map((k) => `'${k.id}'`).join(', ')}]`)
     expect(block.match(/allow (\w+)/g)).toEqual(['allow create'])

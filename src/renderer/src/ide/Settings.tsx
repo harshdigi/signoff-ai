@@ -33,7 +33,7 @@ import { NOT_YOUR_BILL } from '../../../shared/session-usage'
 // - Typing is saved once the keys stop. Closing (Done, Esc, a click outside) saves what is still waiting first,
 //   and stays open when that fails, so an edit is never dropped.
 // - Most values apply to sessions started afterwards (the system prompt is set at start); those rows say so.
-type S = { standing: Standing[]; sendDailyCounts: boolean; profile: 'developer' | 'product'; preferences: string; autoHandoff: boolean; handoffAt: number; branching: 'main' | 'stacked'; branchTemplate: string; flowDocs: string; nearbySkills: boolean; pins: Pin[]; onOpen: string | null; askTicket: boolean; defaultMode: Mode; tidyDecisions: boolean; confirmBeforeSignOff: boolean; speechLocale: string; speechAutoSend: boolean; autonomy: Autonomy; discuss: boolean; idleSuspendMinutes: number; betaGodMode: boolean; keepSessionsOnQuit: boolean; sessionHost: 'tmux' | 'own'; layout: Layout; showNeedNotices: boolean; keepTranscriptCopies: boolean; transcriptCopyDays: number | null; removeDoneWorktrees: boolean; coreSource: string; coreBaseRef: string; defaultEngine: 'claude' | 'antigravity'; sensitiveRules: SRules; fileIcons: 'seti' | 'none'; fileTypes: FileTypes; recordClaudeUsage: boolean }
+type S = { standing: Standing[]; sendFailures: boolean; sendDailyCounts: boolean; profile: 'developer' | 'product'; preferences: string; autoHandoff: boolean; handoffAt: number; branching: 'main' | 'stacked'; branchTemplate: string; flowDocs: string; nearbySkills: boolean; pins: Pin[]; onOpen: string | null; askTicket: boolean; defaultMode: Mode; tidyDecisions: boolean; confirmBeforeSignOff: boolean; speechLocale: string; speechAutoSend: boolean; autonomy: Autonomy; discuss: boolean; idleSuspendMinutes: number; betaGodMode: boolean; keepSessionsOnQuit: boolean; sessionHost: 'tmux' | 'own'; layout: Layout; showNeedNotices: boolean; keepTranscriptCopies: boolean; transcriptCopyDays: number | null; removeDoneWorktrees: boolean; coreSource: string; coreBaseRef: string; defaultEngine: 'claude' | 'antigravity'; sensitiveRules: SRules; fileIcons: 'seti' | 'none'; fileTypes: FileTypes; recordClaudeUsage: boolean }
 type Patch = Partial<S>
 
 // Where Settings opens: a section, the Extensions & health page inside Advanced, or the Languages page inside General.
@@ -182,7 +182,7 @@ export default function Settings({ close, changed, start, catalog, addons, custo
         <div className="meta">For new sessions; running ones stay where they are. The own host is faster, needs nothing installed, and a session opened in Terminal scrolls and copies as usual there. Pick tmux if a session gives you trouble; it has to be installed. If you start claude in your own terminal, open a new terminal window after changing this.</div>
       </>
     ),
-    account: () => <AccountSettings sendCounts={s.sendDailyCounts} setSendCounts={(on) => saver.put('account', { sendDailyCounts: on })} />,
+    account: () => <AccountSettings sendFailures={s.sendFailures} setSendFailures={(on) => saver.put('account', { sendFailures: on })} sendCounts={s.sendDailyCounts} setSendCounts={(on) => saver.put('account', { sendDailyCounts: on })} />,
     feedback: () => <FeedbackSettings view={access} />,
     health: () => (
       <>

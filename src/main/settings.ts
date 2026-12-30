@@ -43,6 +43,7 @@ export type Settings = {
   tourStep: number                   // default 0: the last walkthrough step shown (0 = Setup … 6 = Done)
   layout: Layout                     // default simple: few tabs and plain words; pro: every tab and control
   standing: Standing[]               // default none: kinds of go-ahead you said to stop asking for, per project (shared/standing.ts)
+  sendFailures: boolean              // default true: what broke is sent, cleaned (shared/failures.ts); only in a build that has sign-in
   sendDailyCounts: boolean           // default true: the three daily totals go with an access check (daily-counts.ts); only in a build that has sign-in
   showNeedNotices: boolean           // default true: a notice (in the app, or macOS when elsewhere) when something needs you, or an update is out (update-notifier.ts)
   keepTranscriptCopies: boolean      // default true: Signoff keeps a gzip copy of each conversation (transcript-copies.ts)
@@ -77,7 +78,7 @@ export type Layout = (typeof LAYOUTS)[number]
 // A skill on the top bar. key = catalog kind:name; label = what the button says (e.g. "Start my day").
 export type Pin = { key: string; label: string }
 
-export const DEFAULTS: Settings = { standing: [], sessionHost: 'own', sendDailyCounts: true, profile: 'developer', preferences: '', autoHandoff: true, handoffAt: 75, branching: 'main', branchTemplate: '{KEY}-{slug}', flowDocs: '', nearbySkills: true, pins: [], onOpen: null, askTicket: true, docsOffered: [], defaultMode: 'default', tidyDecisions: true, speechLocale: '', speechAutoSend: false, autonomy: ASK, discuss: false, idleSuspendMinutes: 20, funesOriginal: null, defaultEngine: 'claude', sensitiveRules: { default: SUGGESTED, folders: {} }, betaGodMode: false, keepSessionsOnQuit: false, tourDone: false, tourStep: 0, layout: 'simple', showNeedNotices: true, keepTranscriptCopies: true, transcriptCopyDays: null, shareFunes: 'ask', removeDoneWorktrees: false, customizeSession: null, coreSource: PUBLIC_REPO, coreBaseRef: '', look: DEFAULT_LOOK_ID, confirmBeforeSignOff: false, fileIcons: 'seti', fileTypes: DEFAULT_FILE_TYPES, languageServersOff: [], languageServerChoice: {}, recordClaudeUsage: true }
+export const DEFAULTS: Settings = { standing: [], sessionHost: 'own', sendFailures: true, sendDailyCounts: true, profile: 'developer', preferences: '', autoHandoff: true, handoffAt: 75, branching: 'main', branchTemplate: '{KEY}-{slug}', flowDocs: '', nearbySkills: true, pins: [], onOpen: null, askTicket: true, docsOffered: [], defaultMode: 'default', tidyDecisions: true, speechLocale: '', speechAutoSend: false, autonomy: ASK, discuss: false, idleSuspendMinutes: 20, funesOriginal: null, defaultEngine: 'claude', sensitiveRules: { default: SUGGESTED, folders: {} }, betaGodMode: false, keepSessionsOnQuit: false, tourDone: false, tourStep: 0, layout: 'simple', showNeedNotices: true, keepTranscriptCopies: true, transcriptCopyDays: null, shareFunes: 'ask', removeDoneWorktrees: false, customizeSession: null, coreSource: PUBLIC_REPO, coreBaseRef: '', look: DEFAULT_LOOK_ID, confirmBeforeSignOff: false, fileIcons: 'seti', fileTypes: DEFAULT_FILE_TYPES, languageServersOff: [], languageServerChoice: {}, recordClaudeUsage: true }
 const KEY = 'app'
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 
@@ -106,6 +107,7 @@ export function saveSettings(db: Store, patch: Partial<Settings>): Settings {
   if (patch.tourDone !== undefined && typeof patch.tourDone !== 'boolean') throw new Error(`bad walkthrough done ${String(patch.tourDone)}`)
   if (patch.tourStep !== undefined && !(Number.isInteger(patch.tourStep) && patch.tourStep >= 0 && patch.tourStep <= 6)) throw new Error(`bad walkthrough step ${String(patch.tourStep)}`)
   if (patch.standing) { const bad = badStanding(patch.standing); if (bad) throw new Error(bad) }
+  if (patch.sendFailures !== undefined && typeof patch.sendFailures !== 'boolean') throw new Error(`bad send failures ${String(patch.sendFailures)}`)
   if (patch.sendDailyCounts !== undefined && typeof patch.sendDailyCounts !== 'boolean') throw new Error(`bad send daily counts ${String(patch.sendDailyCounts)}`)
   if (patch.showNeedNotices !== undefined && typeof patch.showNeedNotices !== 'boolean') throw new Error(`bad show notices ${String(patch.showNeedNotices)}`)
   if (patch.shareFunes !== undefined && typeof patch.shareFunes !== 'boolean' && patch.shareFunes !== 'ask') throw new Error(`bad share funes ${String(patch.shareFunes)}`)
