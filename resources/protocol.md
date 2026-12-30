@@ -47,6 +47,11 @@ talk first).
 - If you add a fallback, default, retry or swallowed error, say so: what triggers it and what happens without it.
 - Say what you verified and what you did not.
 
+## Where to look
+- Search inside the project the session works in. Never search the user's home folder (find ~, grep -r ~, ls ~/*) or
+  their Desktop, Documents, Downloads, Music or Pictures as a whole: macOS then asks them about each one.
+- Something is not in the project: say so and ask which folder it is in. Once they name it, search there.
+
 ## Shell commands
 - Delete with one plain command on its own: rm <path> (rm -rf <folder> for a folder). Never put a delete inside a chain
   (&&, ;, |), a loop, $( ... ), backticks or a heredoc. Claude Code cannot read those safely, so it stops and asks the

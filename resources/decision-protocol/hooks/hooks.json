@@ -31,6 +31,12 @@
     ],
     "PreToolUse": [
       {
+        "matcher": "Bash|Grep|Glob",
+        "hooks": [
+          { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}\"/bin/signoff hook search-limit", "timeout": 5 }
+        ]
+      },
+      {
         "hooks": [
           { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}\"/bin/signoff hook activity PreToolUse", "timeout": 5, "async": true }
         ]
