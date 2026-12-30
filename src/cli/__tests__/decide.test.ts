@@ -1,9 +1,8 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { join, realpathSync, tmpdir } from '../../shared/path'
 import { execFileSync, spawnSync } from 'child_process'
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'fs'
-import { tmpdir } from 'os'
-import { join } from 'path'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { runAsync, startTestApp, type TestApp } from '../../main/__tests__/test-app'
 import { openStore } from '../../main/store'
@@ -11,8 +10,7 @@ import { answer, postDecision, queueMessage, submitReview } from '../../shared/b
 import { saveSettings } from '../../main/settings'
 import { REQUIREMENT_ITEM, RESULT_ITEM, setAutonomy } from '../../shared/autonomy'
 import { GOD_MODE_BRIEF, setGodMode } from '../../shared/project-map'
-import { pathWith, runnable } from '../../main/__tests__/any-system'
-import { slashed } from '../../shared/system-paths'
+import { pathWith, runnable, sh, WINDOWS } from '../../main/__tests__/any-system'
 
 // Runs the bundled CLI (npm run build:cli first; `npm test` does it) against a throwaway store.
 const CLI = join(__dirname, '../../../out/cli/decide.cjs')
@@ -188,7 +186,7 @@ describe('decide CLI', () => {
       env: { PATH: process.env.PATH!, DECISION_IDE_DB: join(dir, 'board.db'), CLAUDE_CODE_SESSION_ID: 'test-runner' }
     })
     const out = JSON.parse(r.stdout)
-    expect([realpathSync(out.cwd), out.ticket]).toEqual([slashed(realpathSync(dir)), 'ABC-9'])
+    expect([realpathSync(out.cwd), out.ticket]).toEqual([realpathSync(dir), 'ABC-9'])
   })
 
   it('register --cwd moves the session to that folder and reads its branch there; a missing folder is refused', () => {
@@ -224,9 +222,9 @@ describe('decide CLI', () => {
   })
 
   it('session-start from $HOME or a folder outside git keeps the recorded folder and transcript, gone or not', () => {
-    const home = slashed(realpathSync(mkdtempSync(join(tmpdir(), 'home-'))))
-    const plain = slashed(realpathSync(mkdtempSync(join(tmpdir(), 'plain-'))))
-    const wt = join(slashed(realpathSync(dir)), 'wt')
+    const home = realpathSync(mkdtempSync(join(tmpdir(), 'home-')))
+    const plain = realpathSync(mkdtempSync(join(tmpdir(), 'plain-')))
+    const wt = join(realpathSync(dir), 'wt')
     mkdirSync(wt)
     decide([...S, 'register', '--cwd', wt])
     const db = openStore(join(dir, 'board.db'))
@@ -241,7 +239,7 @@ describe('decide CLI', () => {
   })
 
   it('session-start in a git folder for a session with no folder yet registers it there, as before', () => {
-    const repo = slashed(realpathSync(mkdtempSync(join(tmpdir(), 'repo-'))))
+    const repo = realpathSync(mkdtempSync(join(tmpdir(), 'repo-')))
     execFileSync('git', ['init', '-q', '-b', 'KA-3-fix'], { cwd: repo })
     decide(['hook', 'session-start'], {}, JSON.stringify({ session_id: 'fresh', cwd: repo, transcript_path: '/t/fresh.jsonl' }))
     const db = openStore(join(dir, 'board.db'))
@@ -360,7 +358,7 @@ describe('decide CLI', () => {
 
   it('"stop asking" holds for every worktree of that project, and only for it (SIGNOFF-72)', () => {
     const git = (cwd: string, ...a: string[]): void => void execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd })
-    const [shop, blog, tree] = ['shop', 'blog', 'shop-tree'].map((n) => slashed(join(realpathSync(dir), n)))
+    const [shop, blog, tree] = ['shop', 'blog', 'shop-tree'].map((n) => join(realpathSync(dir), n))
     for (const r of [shop, blog]) { mkdirSync(r); git(r, 'init', '-q'); git(r, 'commit', '-q', '--allow-empty', '-m', 'x') }
     git(shop, 'worktree', 'add', '-q', tree)
     decide([...S, 'register'])
@@ -377,7 +375,7 @@ describe('decide CLI', () => {
   })
 
   it('propose: with a code graph, lists what else the change affects; a broken graph is said, not fatal (SIGNOFF-46-GRAPH)', () => {
-    const repo = slashed(realpathSync(dir))
+    const repo = realpathSync(dir)
     execFileSync('git', ['init', '-q'], { cwd: repo })
     mkdirSync(join(repo, 'graphify-out'))
     writeFileSync(join(repo, 'graphify-out', 'graph.json'), JSON.stringify({
@@ -400,11 +398,11 @@ describe('decide CLI', () => {
     expect(JSON.parse(row.impact).files).toEqual([{ file: 'app/svc.rb', via: ['migrate() (calls)'] }])
     expect(row.checks).toBeNull()
     const failed = decide([...S, 'propose', '--ticket', 'ABC-2', '--title', 'Mig 2', '--patch', 'm.diff'], { ...env, GRAPHIFY_FAIL: '1' })
-    expect(failed.out.split('\n').slice(0, 3)).toEqual(['R-2', '  C1 db/migrate/x.rb', expect.stringMatching(/^code graph not used: Command failed: .*graphify update/)])
+    expect(failed.out.split('\n').slice(0, 3)).toEqual(['R-2', '  C1 db/migrate/x.rb', expect.stringMatching(/^code graph not used: Command failed: .*graphify(\.exe)? update/)])
   })
 
   it('propose: lists related paths not changed, the other callers of what the diff calls (SIGNOFF-51)', () => {
-    const repo = slashed(realpathSync(dir))
+    const repo = realpathSync(dir)
     execFileSync('git', ['init', '-q'], { cwd: repo })
     mkdirSync(join(repo, 'graphify-out'))
     writeFileSync(join(repo, 'graphify-out', 'graph.json'), JSON.stringify({
@@ -425,7 +423,7 @@ describe('decide CLI', () => {
   })
 
   it('map: add checks the name near the line, then link, prop, trace and show build on the repo map (SIGNOFF-51)', () => {
-    const repo = slashed(realpathSync(dir))
+    const repo = realpathSync(dir)
     execFileSync('git', ['init', '-q'], { cwd: repo })
     mkdirSync(join(repo, 'app'))
     writeFileSync(join(repo, 'app', 'otp.rb'), 'class OtpService\n  EXPIRES_IN = 5\n  def verify(code)\n  end\nend\n')
@@ -449,7 +447,7 @@ describe('decide CLI', () => {
   })
 
   it('map: a session in a folder that holds several repos uses --repo, and says so when it is missing (SIGNOFF-51)', () => {
-    const parent = slashed(realpathSync(dir))
+    const parent = realpathSync(dir)
     const repo = join(parent, 'svc')
     mkdirSync(join(repo, 'app'), { recursive: true })
     execFileSync('git', ['init', '-q'], { cwd: repo })
@@ -462,7 +460,7 @@ describe('decide CLI', () => {
   })
 
   it('map add --suggested --reason records a candidate; show lists suggestions apart (SIGNOFF-51)', () => {
-    const repo = slashed(realpathSync(dir))
+    const repo = realpathSync(dir)
     execFileSync('git', ['init', '-q'], { cwd: repo })
     mkdirSync(join(repo, 'app'))
     writeFileSync(join(repo, 'app', 'otp.rb'), 'class OtpService\nend\n')
@@ -505,7 +503,7 @@ describe('decide CLI', () => {
     expect(decide(['graph', 'query', 'refund'], env).err).toBe('signoff: no code graph for this repo yet (the user builds it in Settings → Code graph)')
     mkdirSync(join(dir, 'graphify-out'))
     writeFileSync(join(dir, 'graphify-out', 'graph.json'), '{"nodes":[],"edges":[]}')
-    const top = slashed(realpathSync(dir))
+    const top = realpathSync(dir)
     // The update before it runs quietly; only the answer is printed.
     expect(decide(['graph', 'affected', 'Refund'], env).out).toBe(`ran: affected Refund --graph ${top}/graphify-out/graph.json`)
   })
@@ -622,7 +620,7 @@ describe('decide CLI', () => {
     expect(decide([...S, 'subtask', 'add', '--ticket', 'ABC-9', '--title', 'Session status'])).toMatchObject({ code: 0, out: 'ABC-9 #1 [planned] Session status' })
     const db = openStore(join(dir, 'board.db'))
     expect(db.prepare("SELECT context, if_wrong FROM decisions WHERE id = 'ABC-9/D1'").get()).toEqual({ context: JSON.stringify(['Status is new', 'Partners lack ids']), if_wrong: 'Easy to add later' })
-    expect(db.prepare("SELECT key, folder FROM tickets WHERE key = 'ABC-9'").get()).toEqual({ key: 'ABC-9', folder: slashed(realpathSync(dir)) })
+    expect(db.prepare("SELECT key, folder FROM tickets WHERE key = 'ABC-9'").get()).toEqual({ key: 'ABC-9', folder: realpathSync(dir) })
     db.close()
   })
 
@@ -714,20 +712,22 @@ describe('decide CLI', () => {
   it('the plugin wrappers (signoff, and decide, its old name) run the app\'s client beside them, never the app binary as Node', async () => {
     const db = openStore(join(dir, 'board.db'))
     await running()
-    const env = { PATH: '/usr/bin:/bin', DECISION_IDE_DB: join(dir, 'board.db'), CLAUDE_CODE_SESSION_ID: 'test-runner' }
+    const env = { PATH: '/usr/bin:/bin', SystemRoot: process.env.SystemRoot ?? '', DECISION_IDE_DB: join(dir, 'board.db'), CLAUDE_CODE_SESSION_ID: 'test-runner' }
     const bin = join(__dirname, '../../../resources/decision-protocol/bin')
+    // Windows: Claude Code runs them in Git Bash.
+    const runWrapper = (name: string, args: string[], o: Parameters<typeof runAsync>[2]): ReturnType<typeof runAsync> => (WINDOWS ? runAsync(sh(), [join(bin, name), ...args], { ...o, env: { ...o.env, PATH: process.env.PATH! } }) : runAsync(join(bin, name), args, o))
     for (const name of ['signoff', 'decide']) {
       expect(readFileSync(join(bin, name), 'utf8')).not.toContain('ELECTRON_RUN_AS_NODE')
-      expect(await runAsync(join(bin, name), ['hook', 'activity', 'UserPromptSubmit'], { cwd: dir, env, input: JSON.stringify({ session_id: name, prompt: 'hi' }) })).toEqual({ code: 0, out: '', err: '' })
-      expect(await runAsync(join(bin, name), ['list'], { cwd: dir, env })).toEqual({ code: 0, out: '', err: '' })
+      expect(await runWrapper(name, ['hook', 'activity', 'UserPromptSubmit'], { cwd: dir, env, input: JSON.stringify({ session_id: name, prompt: 'hi' }) })).toEqual({ code: 0, out: '', err: '' })
+      expect(await runWrapper(name, ['list'], { cwd: dir, env })).toEqual({ code: 0, out: '', err: '' })
     }
     expect(db.prepare('SELECT session_id, status, detail FROM session_activity ORDER BY session_id').all()).toEqual([{ session_id: 'decide', status: 'working', detail: null }, { session_id: 'signoff', status: 'working', detail: null }])
     db.close()
     // With the app closed a hook does nothing and does not fail; a command says why.
     app!.stop()
     app = null
-    expect(await runAsync(join(bin, 'signoff'), ['hook', 'stop'], { cwd: dir, env, input: '{}' })).toEqual({ code: 0, out: '', err: '' })
-    expect(await runAsync(join(bin, 'signoff'), ['list'], { cwd: dir, env })).toEqual({ code: 1, out: '', err: 'signoff: Signoff AI is not running, or was updated and needs a restart. Open or restart the app, then run this again.' })
+    expect(await runWrapper('signoff', ['hook', 'stop'], { cwd: dir, env, input: '{}' })).toEqual({ code: 0, out: '', err: '' })
+    expect(await runWrapper('signoff', ['list'], { cwd: dir, env })).toEqual({ code: 1, out: '', err: 'signoff: Signoff AI is not running, or was updated and needs a restart. Open or restart the app, then run this again.' })
   })
 })
 

@@ -1,8 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { homedir, join, slashed } from '../../shared/path'
 import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'fs'
-import { homedir } from 'os'
-import { join } from 'path/posix'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { pendingApprovals } from '../../shared/approvals'
 import { answer, postDecision, queueMessage, touchSession } from '../../shared/board'
@@ -40,7 +39,7 @@ describe('the signoff client and the app\'s socket', () => {
     mkdirSync(where)
     expect(await signoff(['--session', 's1', 'post', '--ticket', 'abc-1', '--id', 'd1', '--question', 'Line 1\n"quoted" \\ ünï'], { cwd: where })).toEqual({ code: 0, out: 'ABC-1/D1', err: '' })
     expect(db.prepare("SELECT question FROM decisions WHERE id = 'ABC-1/D1'").get()).toEqual({ question: 'Line 1\n"quoted" \\ ünï' })
-    expect(app!.jobs.map((j) => [j.cwd, j.argv[2]])).toEqual([[where, 'post']])
+    expect(app!.jobs.map((j) => [slashed(j.cwd), j.argv[2]])).toEqual([[where, 'post']])
     // Errors and exit codes come back as the CLI gives them.
     expect(await signoff(['nope'])).toMatchObject({ code: 2, out: '' })
     expect(await signoff(['list', '--ticket', 'ABC-1'])).toEqual({ code: 0, out: 'ABC-1/D1 [open] Line 1\n"quoted" \\ ünï', err: '' })
@@ -60,9 +59,11 @@ describe('the signoff client and the app\'s socket', () => {
   it('a hook\'s stdin reaches the command in a file that is removed after; a folder that is gone falls back to home', async () => {
     const gone = join(dir, 'gone')
     mkdirSync(gone)
-    const r = await runAsync('/bin/sh', ['-c', `cd "$1" && rmdir "$1" && exec "$2" hook stop`, 'sh', gone, CLIENT], { cwd: dir, env: env(), input: JSON.stringify({ session_id: 's1', stop_hook_active: true }) })
-    expect(r).toEqual({ code: 0, out: '', err: '' })
-    expect(app!.jobs.map((j) => j.cwd)).toEqual([homedir()])
+    if (!WINDOWS) { // which never lets go of a folder a program runs in, so it cannot be gone
+      const r = await runAsync('/bin/sh', ['-c', `cd "$1" && rmdir "$1" && exec "$2" hook stop`, 'sh', gone, CLIENT], { cwd: dir, env: env(), input: JSON.stringify({ session_id: 's1', stop_hook_active: true }) })
+      expect(r).toEqual({ code: 0, out: '', err: '' })
+      expect(app!.jobs.map((j) => j.cwd)).toEqual([homedir()])
+    }
     const out = await signoff(['hook', 'session-start'], { input: JSON.stringify({ session_id: 's2', cwd: dir }) })
     expect(JSON.parse(out.out).hookSpecificOutput.additionalContext).toContain('Registered on the board as session s2.')
     expect(readdirSync(join(dir, 'cli-input'))).toEqual([])

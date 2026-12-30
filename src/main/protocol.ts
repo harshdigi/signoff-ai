@@ -1,7 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { delimiter, join } from '../shared/path'
 import { readFileSync, renameSync, writeFileSync } from 'fs'
-import { delimiter, join } from 'path'
 import { shellQuote } from './core-installer'
 import type { Settings } from './settings'
 

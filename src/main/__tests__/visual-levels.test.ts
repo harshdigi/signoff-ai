@@ -1,8 +1,8 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { join, slashed } from '../../shared/path'
 import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'fs'
 
-import { join } from 'path/posix'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { addComment, addVisualComment, openComments, replyComment, sendComments } from '../../shared/comments'
 import { HOUSE_TINTED, STATUS_TINT } from '../../shared/look-gate'
@@ -18,7 +18,6 @@ import { inView, STATUS } from '../../renderer/src/visuals/card'
 import { openStore, type Store } from '../store'
 import { FRAMES_KEPT, LIVE_HOST, liveFrame, LiveFrames } from '../visual-live'
 import { clear, folderFor } from './any-system'
-import { slashed } from '../../shared/system-paths'
 
 // The three levels of visuals (SIGNOFF-61): what the app does to plain Markdown by itself (0), what makes a described
 // visual a small artifact (1: statuses, comments), and the sealed frame of a live one (2).

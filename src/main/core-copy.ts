@@ -1,7 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { dirname, join } from '../shared/path'
 import { existsSync, mkdirSync } from 'fs'
-import { dirname, join } from 'path'
 import { runGit } from './git-run'
 
 // Your private copy of the app's source (SIGNOFF-59 step 6): a git clone in <userData>/core.

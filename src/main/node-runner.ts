@@ -1,6 +1,6 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { join } from 'path'
+import { join } from '../shared/path'
 import type { NodeRunner } from './addon-check'
 
 // The Node that add-on checks run (addon-check.ts: `node --input-type=module --check`).

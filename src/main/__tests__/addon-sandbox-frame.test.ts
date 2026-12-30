@@ -1,14 +1,13 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { join, slashed } from '../../shared/path'
 import { spawn } from 'child_process'
 import { copyFileSync, readFileSync, writeFileSync } from 'fs'
 import { createRequire } from 'module'
 
-import { join } from 'path/posix'
 import { build, type Plugin } from 'esbuild'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { clear, folderFor } from './any-system'
-import { slashed } from '../../shared/system-paths'
 
 // SIGNOFF-61 (audit C1): the sandbox itself, in a real Electron window. Node tests cannot show this part.
 // - The page is the app's index.html policy with the app's real frame layer, sessions and runtime (bundled here from

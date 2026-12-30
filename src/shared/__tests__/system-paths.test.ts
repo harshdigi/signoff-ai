@@ -1,13 +1,12 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { join, slashed, tmpdir } from '../path'
 import { mkdtempSync, readFileSync, writeFileSync } from 'fs'
 import { connect, createServer } from 'net'
-import { tmpdir } from 'os'
-import { join } from 'path'
 import { describe, expect, it } from 'vitest'
 import { listenAt, socketAddress } from '../local-socket'
 import { processList, programOf } from '../process-list'
-import { appDataFolder, dataFolderName, fromShell, isFullPath, isInside, namePathPlainly, programName, slashed } from '../system-paths'
+import { appDataFolder, dataFolderName, fromShell, isFullPath, isInside, namePathPlainly, programName } from '../system-paths'
 import { parsePs } from '../../main/processes'
 import { execFileSync } from 'child_process'
 

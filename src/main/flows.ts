@@ -1,8 +1,8 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { basename, dirname, join, resolve } from '../shared/path'
 import { isInside, relativePath } from '../shared/system-paths'
 import { existsSync, readdirSync, readFileSync, statSync } from 'fs'
-import { basename, dirname, join, resolve } from 'path'
 import { matchScore } from '../shared/search-score'
 
 // Flow docs (IDE/D16 G): Markdown docs whose claims carry `path:line` anchors into the code, like Claude Docs.

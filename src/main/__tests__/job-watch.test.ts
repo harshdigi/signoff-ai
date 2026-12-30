@@ -1,10 +1,9 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { join, slashed, tmpdir } from '../../shared/path'
 import { execFileSync } from 'child_process'
 import { randomBytes } from 'crypto'
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'fs'
-import { tmpdir } from 'os'
-import { join } from 'path/posix'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { answer, pendingMessages, touchSession } from '../../shared/board'
 import { getJob, jobEvents, openJob, startJob } from '../../shared/jobs'
@@ -18,7 +17,6 @@ import { Signer } from '../signer'
 import { openStore, type Store } from '../store'
 import { BUILT_IN } from '../workflows'
 import { folderFor } from './any-system'
-import { slashed } from '../../shared/system-paths'
 
 // SIGNOFF-62, step 3: the app's side of a job. It looks when the store changes, reads risk from the pieces' diffs
 // in a real git repo, and shows a job whose sessions are not running as paused. It never starts a session.

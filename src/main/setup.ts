@@ -1,9 +1,8 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { delimiter, homedir, join } from '../shared/path'
 import { execFile } from 'child_process'
 import { existsSync } from 'fs'
-import { homedir } from 'os'
-import { delimiter, join } from 'path'
 import { promisify } from 'util'
 
 // First-run setup (IDE/D16 H): Claude Code installed, signed in, git and tmux present (chats run in tmux).

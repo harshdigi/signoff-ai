@@ -1,9 +1,8 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { join, tmpdir } from '../../shared/path'
 import { execFileSync } from 'child_process'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'fs'
-import { tmpdir } from 'os'
-import { join } from 'path'
 import { describe, expect, it, vi } from 'vitest'
 import { openStore, type Store } from '../store'
 import { askInput, askMap, askPrompt, checkAnswer, codeExcerpts, CODE_EXCERPT_BUDGET, DEEP_PASS_BUDGET_USD, CODE_HITS, CODE_HITS_PER_FILE, questionTerms, searchPart, TOP_PLACES, type AskSources, type SearchAnswer } from '../map-ask'

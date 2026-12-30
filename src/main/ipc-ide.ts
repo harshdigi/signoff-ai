@@ -1,5 +1,6 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { basename, forExplorer, homedir, join, slashed } from '../shared/path'
 import { BoardError } from '../shared/board'
 import type { Failures } from './failures'
 import { recording } from './failure-watch'
@@ -13,8 +14,6 @@ import { execFile, spawn } from 'child_process'
 import { runGit } from './git-run'
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { chmodSync, existsSync, mkdirSync, rmSync, statSync, writeFileSync } from 'fs'
-import { homedir } from 'os'
-import { basename, join } from 'path'
 import { leaveToTerminal, type Answer } from '../shared/approvals'
 import type { ApprovalDesk } from './approval-desk'
 import type { Signer } from './signer'
@@ -27,7 +26,7 @@ import { readCatalog } from './catalog'
 import { AREA_NAMES, SUGGESTED } from '../shared/sensitive'
 import { buildArgs, excludeOut, GRAPH_FILE, graphifyBin, safeEnv } from '../shared/graph'
 import { agyBin } from './agy'
-import { isInside, slashed } from '../shared/system-paths'
+import { isInside } from '../shared/system-paths'
 import { sessionHostKind } from './session-hosts'
 import { onBack, onScreen, setOnScreen, setViewing } from './visibility'
 import { defineCheck } from './checks'
@@ -469,7 +468,7 @@ export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalMana
     const f = gitFolder()
     return f ? listDir(f, root, dir) : []
   })
-  ipcMain.handle('code:reveal', async (_e, root: string, path: string) => shell.showItemInFolder(await repoPath(trusted(), root, path)))
+  ipcMain.handle('code:reveal', async (_e, root: string, path: string) => shell.showItemInFolder(forExplorer(await repoPath(trusted(), root, path))))
   // A code reference in a message: looked up in the session's own repo or worktree first, then the folder's repos.
   const cwdOf = (session: string | null): string | null =>
     (session ? (db.prepare('SELECT cwd FROM sessions WHERE id = ?').get(session) as { cwd: string | null } | undefined)?.cwd : null) ?? null
@@ -671,7 +670,7 @@ export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalMana
       await new Promise<void>((ok, failed) => { opened.once('spawn', ok); opened.once('error', failed) })
       return opened.unref()
     }
-    const err = await shell.openPath(file)
+    const err = await shell.openPath(forExplorer(file))
     if (err) throw new Error(err)
   })
   ipcMain.handle('workflows:list', () => listWorkflows(db).map((w) => ({ ...w, line: teamLine(w) })))

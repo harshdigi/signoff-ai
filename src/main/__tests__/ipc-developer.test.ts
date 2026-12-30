@@ -1,15 +1,15 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { join, slashed } from '../../shared/path'
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs'
 
-import { join } from 'path/posix'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AddonUpkeep } from '../addon-upkeep'
 import type { CoreManager } from '../core-manager'
 import { testSeal, writeAddon } from './addon-fixtures'
 import { APP_SERVERS } from '../../shared/language-servers'
 import { clear, folderFor } from './any-system'
-import { programName, slashed } from '../../shared/system-paths'
+import { programName } from '../../shared/system-paths'
 
 // SIGNOFF-60: the window's add-on, core, language-server and developer calls, as the main process answers them.
 // Electron is faked: handlers are kept by channel, the add-on scheme by its one handler, the dialog answers `answer`.

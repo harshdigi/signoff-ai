@@ -1,7 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { join } from '../../shared/path'
 import { readFileSync } from 'fs'
-import { join } from 'path'
 import { describe, expect, it } from 'vitest'
 import { asksComment, consentWords } from '../../renderer/src/board/sign-off'
 import { findingsWords, gateWords, loopInputs, MAX_ROUNDS as SHOWN_ROUNDS, roundWords, type FindingsFact } from '../../renderer/src/ide/review-loop'

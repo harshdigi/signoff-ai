@@ -1,7 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { dirname, join, normalize } from '../shared/path'
 import { existsSync, statSync } from 'fs'
-import { join, posix } from 'path'
 import { ASK_EXCLUDED_DIRS, ASK_EXCLUDED_FILES, esc, insideRoot, readText, rootsWith, snake } from './code-search'
 import { runGit, runGitLines } from './git-run'
 
@@ -98,7 +98,7 @@ const EXTENSIONS = ['.ts', '.tsx', '.d.ts', '.js', '.jsx', '.mjs', '.cjs']
 // './thing' from src/a/b.ts -> src/a/thing.ts, src/a/thing/index.ts, ... (the first file that exists).
 export function resolveImport(root: string, fromPath: string, spec: string): string | null {
   if (!spec.startsWith('.')) return null
-  const p = posix.normalize(posix.join(posix.dirname(fromPath), spec))
+  const p = normalize(join(dirname(fromPath), spec))
   if (p.startsWith('..')) return null
   const stem = p.replace(/\.(m|c)?js$/, '') // ESM TypeScript imports name the built file: './x.js' is x.ts
   const tries = [p, ...EXTENSIONS.map((e) => stem + e), ...EXTENSIONS.map((e) => `${p}/index${e}`)]
@@ -152,12 +152,12 @@ export async function findDefinitions(folder: string, root: string, path: string
   const imported = lang === 'js' ? await followImport(allowed, root, path, text, word) : null
   const { lines } = await runGitLines(root, ['grep', '-n', '-I', '--no-color', '-P', ...patterns.flatMap((p) => ['-e', p]), '--', '.', ...excludes(isTestPath(path))], MAX_GREP_LINES)
   const rails = lang === 'ruby' ? railsFiles(linesOf(text)[line - 1] ?? '', word) : []
-  const folderOf = posix.dirname(path)
+  const folderOf = dirname(path)
   const tier = (h: CodeSpot): number =>
     h.path === path ? 0
     : imported && h.path === imported.path ? 1
     : rails.some((f) => h.path === f || h.path.endsWith('/' + f)) ? 2 + rails.findIndex((f) => h.path.endsWith(f)) / 10 + (h.path.startsWith('app/') ? 0 : h.path.startsWith('lib/') ? 0.03 : 0.06)
-    : posix.dirname(h.path) === folderOf ? 3
+    : dirname(h.path) === folderOf ? 3
     : 4
   const seen = new Set<string>()
   const hits = [...own, ...(imported ? [imported] : []), ...parseGrep(root, lines)]

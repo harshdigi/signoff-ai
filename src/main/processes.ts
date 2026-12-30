@@ -1,8 +1,8 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { basename } from '../shared/path'
 import type { HostedPane } from './session-host'
 import { programOf } from '../shared/process-list'
-import { basename } from 'path'
 
 // The processes the app runs, for the Background view (SIGNOFF-39-PROCS/D1, D3).
 // - From one `ps` listing: each process with what it started below it (a session's tools count towards the session);

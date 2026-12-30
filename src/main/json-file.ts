@@ -1,7 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { dirname } from '../shared/path'
 import { mkdirSync, renameSync, writeFileSync } from 'fs'
-import { dirname } from 'path'
 
 // A small JSON record of the app's own (approvals), private to you.
 // Written whole, then renamed: a read at the same moment never sees half a file.

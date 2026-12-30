@@ -1,9 +1,9 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'fs'
-import { basename, dirname, join } from 'path'
+import { basename, dirname, join, realpathSync, slashed } from '../shared/path'
+import { existsSync, readdirSync, readFileSync, statSync } from 'fs'
 import { realFolder } from '../shared/session-folder'
-import { isInside, relativePath, slashed } from '../shared/system-paths'
+import { isInside, relativePath } from '../shared/system-paths'
 import { worktreePlace } from '../shared/worktree-place'
 import { runGit, runGitBytes } from './git-run'
 import type { KeptChangeSets } from './kept-change-sets'
@@ -175,7 +175,7 @@ export async function addWorktree(root: string, branch: string, base: string): P
   const path = worktreePlace(await mainCheckout(root), branch)
   if (existsSync(path)) {
     const list = (await tryGit(root, ['worktree', 'list', '--porcelain'])) ?? ''
-    const mine = list.split('\n\n').some((w) => w.split('\n').includes(`worktree ${slashed(realpathSync(path))}`) && w.split('\n').includes(`branch refs/heads/${branch}`))
+    const mine = list.split('\n\n').some((w) => w.split('\n').includes(`worktree ${realpathSync(path)}`) && w.split('\n').includes(`branch refs/heads/${branch}`))
     if (mine) return path
     throw new Error(`${path} already exists`)
   }

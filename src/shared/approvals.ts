@@ -1,7 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { resolve } from './path'
 import { randomBytes } from 'crypto'
-import { resolve } from 'path'
 import { isInside } from './system-paths'
 import { BoardError, now } from './board'
 import { isOutward } from './outward'

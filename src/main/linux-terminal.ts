@@ -1,7 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { delimiter, join } from '../shared/path'
 import { accessSync, constants } from 'fs'
-import { delimiter, join } from 'path'
 
 // "Open in Terminal" on Linux. There is no one way to open a terminal: these are tried in order, the first two being
 // the desktop's own choice. Each is given the script to run.

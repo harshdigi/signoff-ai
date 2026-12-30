@@ -1,8 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { join, tmpdir } from '../../shared/path'
 import * as fs from 'fs'
-import { tmpdir } from 'os'
-import { join } from 'path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { chatLinesOf, KEEP_CHATS, tailChatLines } from '../transcript'
 

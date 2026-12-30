@@ -1,12 +1,11 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { join, slashed } from '../../shared/path'
 import { mkdirSync, readFileSync, symlinkSync, truncateSync, writeFileSync } from 'fs'
 
-import { join } from 'path/posix'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { claudeScratch, IMAGE_MAX_BYTES, isImage, localImage, type ImagePlaces } from '../visual-images'
 import { clear, folderFor, WINDOWS } from './any-system'
-import { slashed } from '../../shared/system-paths'
 
 // A local picture in a message is read by main, only from the session's folders, only as an image (SIGNOFF-61).
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13])

@@ -1,7 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { join } from '../../shared/path'
 import { readFileSync } from 'fs'
-import { join } from 'path'
 import { describe, expect, it } from 'vitest'
 import { anyLabel, INTAKE_NOTE, INTAKE_SETTING_NOTE, issueAge, needsListing, repoLine, waitingIssues, type RepoIssues } from '../../renderer/src/ide/intake-view'
 import { ISSUE_LIMIT, SUGGESTED_LABEL } from '../intake'

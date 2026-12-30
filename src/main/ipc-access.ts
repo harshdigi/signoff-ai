@@ -1,7 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { join } from '../shared/path'
 import { app, ipcMain } from 'electron'
-import { join } from 'path'
 import type { AccessPage, DayCounts } from '../shared/access-view'
 import type { Feedback, Usage } from '../shared/feedback'
 import { accessDesk, NO_ACCESS_SERVICE, type AccessDesk } from './access-desk'

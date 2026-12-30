@@ -1,8 +1,8 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { join } from '../../shared/path'
 import { mkdirSync, writeFileSync } from 'fs'
 
-import { join } from 'path/posix'
 import { afterEach, describe, expect, it } from 'vitest'
 import { ignored, RepoWatch } from '../repo-watch'
 import { clear, folderFor } from './any-system'

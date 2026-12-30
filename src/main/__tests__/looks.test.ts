@@ -1,8 +1,8 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { join, slashed } from '../../shared/path'
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'fs'
 
-import { join } from 'path/posix'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { currentLook, SAFE_MODE_LOOK } from '../ipc-looks'
 import { BUILTIN_LOOKS, lookPath, LookStore, MAX_LOOK_FILES, readLookFile } from '../looks'
@@ -13,7 +13,6 @@ import { DEFAULT_LOOK_ID, LOOK_ATTRS, LOOK_FILE_END, LOOK_MAX_BYTES, LOOK_VARS, 
 import { gateLook, houseOf, measureLook, tightestPair } from '../../shared/look-gate'
 import { applyLook, clearLook, type LookTargets } from '../../renderer/src/looks/look-apply'
 import { clear, folderFor, WINDOWS } from './any-system'
-import { slashed } from '../../shared/system-paths'
 
 // SIGNOFF-61: looks on this computer. The shipped ones, the looks folder (path guard, no links), saving and
 // sharing, which look shows, and how the window puts one on and takes it off.

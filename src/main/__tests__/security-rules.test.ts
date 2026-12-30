@@ -1,8 +1,8 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { join } from '../../shared/path'
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'fs'
-import { join } from 'path'
 import { ADDON_SCHEME, frameUrl } from '../addon-scheme'
 import { allowedPermission, checkClaudeArgs, externalAllowed, isAppUrl, isSealedFrameLeaving, windowClaudeArgs } from '../security-rules'
 import { LIVE_HOST, LiveFrames } from '../visual-live'

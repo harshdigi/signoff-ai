@@ -1,8 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { dirname, join, resolve, slashed } from '../../shared/path'
 import { existsSync, readFileSync } from 'fs'
-import { dirname, join, resolve } from 'path'
-import { slashed } from '../../shared/system-paths'
 import { describe, expect, it } from 'vitest'
 
 // The window's entry chunk must not hold the editor platform or the map (SIGNOFF-60: 16.8 MB became about 1 MB).

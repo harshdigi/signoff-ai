@@ -1,9 +1,9 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { join, realpathSync } from '../../shared/path'
 import { execFileSync } from 'child_process'
-import { mkdirSync, realpathSync, utimesSync, writeFileSync } from 'fs'
+import { mkdirSync, utimesSync, writeFileSync } from 'fs'
 
-import { join } from 'path/posix'
 import { describe, expect, it } from 'vitest'
 import { markReviewed, scoped, type Scope } from '../scopes'
 import { openStore } from '../store'

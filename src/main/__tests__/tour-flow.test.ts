@@ -1,11 +1,11 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { join } from '../../shared/path'
 import { describe, expect, it, vi } from 'vitest'
 import {
   CARD, cardPlace, findTarget, firstRun, LAST_STEP, reopen, stepIndex, stepTargets, stepText, TOUR_CLOSED, TOUR_STEPS, tourKey, tourStep, type Rect, type TourState
 } from '../../renderer/src/ide/tour-flow'
 import { readFileSync } from 'fs'
-import { join } from 'path'
 
 // The walkthrough's steps, controls, target lookup and Help → Walkthrough.
 const open = (at: number): TourState => ({ at, open: true, finished: false })

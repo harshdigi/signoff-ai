@@ -1,7 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { join } from '../../shared/path'
 import { readFileSync } from 'fs'
-import { join } from 'path'
 import { describe, expect, it } from 'vitest'
 import { declared, pairContrast, parseCss, themeTokens, THEMES } from '../../shared/css-tokens'
 import { CHIP_SHORTS, chipCard, chipLabel, chipText, chipTitle, fitShort, panelOf, STATE_CHIP, waitsLine, type ChipShort, type JobState, type JobStrip } from '../../renderer/src/ide/job-view'

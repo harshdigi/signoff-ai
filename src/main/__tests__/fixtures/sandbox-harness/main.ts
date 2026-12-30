@@ -1,12 +1,12 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { join } from '../../../../shared/path'
 import { socketAddress } from '../../../../shared/local-socket'
 import { app, BrowserWindow, ipcMain, netLog, protocol, session } from 'electron'
 import { createSocket } from 'dgram'
 import { mkdirSync, readFileSync, writeFileSync } from 'fs'
 import { connect, createServer } from 'net'
 import { networkInterfaces } from 'os'
-import { join } from 'path'
 import { AddonBroker } from '../../../addon-broker'
 import { AddonHost } from '../../../addon-host'
 import { memoryApprovals } from '../../../addon-approvals'

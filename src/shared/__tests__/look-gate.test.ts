@@ -1,7 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { join } from '../path'
 import { readFileSync } from 'fs'
-import { join } from 'path'
 import { describe, expect, it } from 'vitest'
 import { declared, fillPairs, pairContrast, parseCss, surfacePairs, themeTokens, THEMES, tokenOf } from '../css-tokens'
 import { PLAIN_APPLIED } from '../look'

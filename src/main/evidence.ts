@@ -1,7 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'fs'
-import { isAbsolute, join, sep } from 'path'
+import { isAbsolute, join, realpathSync, sep } from '../shared/path'
+import { existsSync, readdirSync, readFileSync, statSync } from 'fs'
 
 // The code behind a decision's evidence ("app/models/link.rb:12-14 :: what it shows"), so the card shows the lines
 // themselves. Paths are tried against the session's folder, then each folder directly inside it (a folder of repos).

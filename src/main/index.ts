@@ -1,13 +1,13 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { homedir, join } from '../shared/path'
 import { SANDBOX_OFF, sandboxOff } from './linux-sandbox'
 import { noKeyStore, passwordStoreFor } from './key-store'
 import { userShell } from './user-shell'
 import { app, BrowserWindow, dialog, ipcMain, Notification, safeStorage } from 'electron'
 
 import { writeSync } from 'fs'
-import { homedir, hostname, userInfo } from 'os'
-import { join } from 'path'
+import { hostname, userInfo } from 'os'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { openStore, storeVersion, type Store } from './store'
 import { TerminalManager } from './terminals'

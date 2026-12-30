@@ -1,9 +1,8 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { isInside, slashed } from '../shared/system-paths'
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'fs'
-import { homedir } from 'os'
-import { dirname, join, resolve } from 'path'
+import { dirname, homedir, join, realpathSync, resolve, slashed } from '../shared/path'
+import { isInside } from '../shared/system-paths'
+import { existsSync, readdirSync, readFileSync, statSync } from 'fs'
 import { BoundedMap } from '../shared/bounded-map'
 
 // Skills from nearby folders: the folders Claude Code would not load at start, passed as --add-dir.
@@ -38,7 +37,7 @@ export function repoRoot(dir: string): string | null {
   for (let p = resolve(dir); ; p = dirname(p)) {
     const git = join(p, '.git')
     const kind = statSync(git, { throwIfNoEntry: false })
-    if (kind?.isFile() || (kind?.isDirectory() && existsSync(join(git, 'HEAD')))) return slashed(realpathSync(p))
+    if (kind?.isFile() || (kind?.isDirectory() && existsSync(join(git, 'HEAD')))) return realpathSync(p)
     if (p === dirname(p)) return null
   }
 }
@@ -94,7 +93,7 @@ export function skillDirs(cwd: string, home = homedir(), trusted?: (dir: string)
 }
 
 function findSkillDirs(cwd: string, home: string, trusted: (dir: string) => boolean): SkillDirs {
-  const start = slashed(resolve(cwd))
+  const start = resolve(cwd)
   const found: string[] = []
   // Parents above what Claude Code loads by itself (above the repo root, or above the start folder outside git), up to home.
   const top = repoRoot(start) ?? start

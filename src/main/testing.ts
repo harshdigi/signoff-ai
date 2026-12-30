@@ -1,9 +1,8 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { basename, dirname, join, tmpdir } from '../shared/path'
 import { isInside, relativePath } from '../shared/system-paths'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'fs'
-import { tmpdir } from 'os'
-import { basename, dirname, join, posix } from 'path'
 import { runGit } from './git-run'
 import { inUserShell, type TerminalManager } from './terminals'
 
@@ -62,7 +61,7 @@ export function relatedSpecs(fw: Framework, changed: string[], all: string[]): s
       if (ctrl) candidates.push(`spec/requests/${ctrl[1]}_spec.rb`, `spec/requests/${ctrl[1]}_controller_spec.rb`)
     } else if (fw === 'pytest' && f.endsWith('.py')) {
       const name = basename(f, '.py')
-      candidates.push(posix.join(dirname(f), `test_${name}.py`), `tests/test_${name}.py`, posix.join('tests', dirname(f), `test_${name}.py`))
+      candidates.push(join(dirname(f), `test_${name}.py`), `tests/test_${name}.py`, join('tests', dirname(f), `test_${name}.py`))
     } else if (fw === 'go' && f.endsWith('.go')) {
       candidates.push(f.replace(/\.go$/, '_test.go'))
     } else if ((fw === 'vitest' || fw === 'jest') && /\.[cm]?[jt]sx?$/.test(f)) {
@@ -70,7 +69,7 @@ export function relatedSpecs(fw: Framework, changed: string[], all: string[]): s
       const name = basename(f, ext)
       const dir = dirname(f)
       for (const kind of ['test', 'spec']) for (const e of [ext, '.ts', '.tsx', '.js'])
-        candidates.push(posix.join(dir, `${name}.${kind}${e}`), posix.join(dir, '__tests__', `${name}.${kind}${e}`))
+        candidates.push(join(dir, `${name}.${kind}${e}`), join(dir, '__tests__', `${name}.${kind}${e}`))
     }
     for (const c of candidates) if (have.has(c)) out.add(c)
   }

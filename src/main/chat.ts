@@ -1,9 +1,9 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { basename, dirname, join } from '../shared/path'
 import { defineCheck } from './checks'
 import { randomUUID } from 'crypto'
 import { existsSync, mkdirSync, statSync, watch, writeFileSync, type FSWatcher } from 'fs'
-import { basename, dirname, join } from 'path'
 import * as b from '../shared/board'
 import { needFolder } from '../shared/session-folder'
 import { indexChatEvent } from '../shared/memory'

@@ -1,7 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { join } from '../../shared/path'
 import { readdirSync, readFileSync } from 'fs'
-import { join } from 'path'
 import { describe, expect, it } from 'vitest'
 
 // SIGNOFF-60: the packaged app's hardening, read from the build config (the build itself is not run here).

@@ -1,8 +1,8 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { chmodSync, existsSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'fs'
+import { basename, dirname, join, realpathSync, sep } from '../shared/path'
+import { chmodSync, existsSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'fs'
 import { randomBytes } from 'crypto'
-import { basename, dirname, join, sep } from 'path'
 import { isInside } from '../shared/system-paths'
 import { findOnPath } from './headless'
 import { isAppWorktree } from '../shared/worktree-place'

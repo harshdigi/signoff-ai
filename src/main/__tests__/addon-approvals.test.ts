@@ -1,10 +1,9 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { join, tmpdir } from '../../shared/path'
 import { randomBytes } from 'crypto'
 import { mkdtempSync, readFileSync, writeFileSync } from 'fs'
 import Database from 'better-sqlite3'
-import { tmpdir } from 'os'
-import { join } from 'path/posix'
 import { afterEach, describe, expect, it } from 'vitest'
 import { AddonHost } from '../addon-host'
 import { approvalFor, approvalsFile, fileApprovals, isApproval, sealedFields, signerSeal, type AddonApproval, type ApprovalData } from '../addon-approvals'

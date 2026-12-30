@@ -1,11 +1,10 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { join, realpathSync, slashed, tmpdir } from '../../shared/path'
 import { spawn } from 'child_process'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'fs'
-import { tmpdir } from 'os'
-import { join } from 'path'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs'
 import { afterEach, describe, expect, it } from 'vitest'
-import { programName, slashed } from '../../shared/system-paths'
+import { programName } from '../../shared/system-paths'
 import { CliServer, type CliServerDeps } from '../cli-server'
 import { OwnHost } from '../own-host'
 import { runGit } from '../git-run'
@@ -21,13 +20,13 @@ const resources = join(__dirname, '../../../resources')
 const folder = (): string => {
   const dir = join(mkdtempSync(join(windows ? tmpdir() : '/tmp', 'so ')), 'my work')
   mkdirSync(dir)
-  return slashed(realpathSync(dir))
+  return realpathSync(dir)
 }
-const until = async (cond: () => boolean, what: string, ms = 15_000, seen = (): string => ''): Promise<void> => {
+const until = async (cond: () => boolean, what: string, ms = 15_000, seen = (): string => '', every = 20): Promise<void> => {
   const end = Date.now() + ms
   while (!cond()) {
     if (Date.now() > end) throw new Error(`still not after ${ms} ms: ${what}\n${seen()}`)
-    await new Promise((r) => setTimeout(r, 20))
+    await new Promise((r) => setTimeout(r, every))
   }
 }
 const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true } catch { return false } }
@@ -47,11 +46,11 @@ console.log('cwd ' + process.cwd())
 console.log('env ' + process.env.GIVEN + ' ' + (process.env.CLAUDECODE || 'none'))
 console.log('args ' + JSON.stringify(process.argv.slice(2)))
 console.log('size ' + process.stdout.columns + 'x' + process.stdout.rows)
-// Asked, not told: on Windows Node hears of a new size only while it reads single keys, as Claude Code does.
-let size = process.stdout.getWindowSize().join('x')
-setInterval(() => { const now = process.stdout.getWindowSize().join('x'); if (now !== size) console.log('now ' + (size = now)) }, 50)
-require('readline').createInterface({ input: process.stdin }).on('line', (l) => {
+// "keys": reads single keys, as Claude Code does. Then Windows too tells it of a new size.
+if (process.argv[2] === 'keys') { process.stdin.setRawMode(true); process.stdin.resume(); process.stdout.on('resize', () => console.log('told ' + process.stdout.columns + 'x' + process.stdout.rows)) }
+else require('readline').createInterface({ input: process.stdin }).on('line', (l) => {
   console.log('got <' + l + '>')
+  if (l === 'size') console.log('is ' + process.stdout.getWindowSize().join('x'))
   if (l === 'child') console.log('child ' + spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' }).pid + ' started')
   if (l === 'bye') process.exit(7)
 })
@@ -89,7 +88,13 @@ describe('a session on Signoff\'s own host', () => {
     h.key('s', 'Enter')
     await until(() => shows(h, 'got <ünd so weiter>'), 'the line came back')
     h.view('s').resize(120, 30)
-    await until(() => shows(h, 'now 120x30'), 'the program saw the size', 15_000, () => screen(h))
+    await until(() => { h.type('s', 'size'); h.key('s', 'Enter'); return shows(h, 'is 120x30') }, 'the size is the new one', 15_000, () => screen(h), 500)
+  }, 30_000)
+
+  it('tells a program that reads single keys of a new size, as Claude Code needs', async () => {
+    const { h } = await started(['keys'])
+    h.view('s').resize(120, 30)
+    await until(() => shows(h, 'told 120x30'), 'the program was told', 15_000, () => screen(h))
   }, 30_000)
 
   it('keeps running when the app closes, and is there again with its screen', async () => {

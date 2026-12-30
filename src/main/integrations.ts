@@ -1,8 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { homedir, join } from '../shared/path'
 import { existsSync, readFileSync } from 'fs'
-import { homedir } from 'os'
-import { join } from 'path'
 
 // Integrations (connect Slack, GitHub, Notion, your own MCP servers) without editing config files.
 // - Everything goes through Claude Code's own commands (`claude mcp add|login|remove`), run in a visible terminal.

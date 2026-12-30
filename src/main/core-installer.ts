@@ -1,7 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { dirname } from '../shared/path'
 import { chmodSync, mkdirSync, writeFileSync } from 'fs'
-import { dirname } from 'path'
 
 // "Restart to use your build" (SIGNOFF-59 step 6): a zsh script, run detached after the app quits, that swaps your
 // staged build in. Its checks are those of the proven dist/install-local.sh:

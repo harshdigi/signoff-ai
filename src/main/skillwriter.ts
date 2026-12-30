@@ -1,8 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { homedir, join } from '../shared/path'
 import { existsSync, mkdirSync, writeFileSync } from 'fs'
-import { homedir } from 'os'
-import { join } from 'path'
 
 // New skills made in the app are ordinary Claude Code skills (<dir>/.claude/skills/<name>/SKILL.md),
 // so they work in every Claude session, inside the app or not.

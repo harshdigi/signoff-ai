@@ -1,15 +1,15 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { join } from '../../shared/path'
 import { execFileSync } from 'child_process'
 import { readFileSync, writeFileSync } from 'fs'
 
-import { join } from 'path/posix'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { GIT_LIMIT, runGit } from '../git-run'
 import { groupCalls } from '../group-calls'
 import { SharedReads } from '../shared-reads'
 import { review, worktreeChanges } from '../workspace'
-import { clear, folderFor, runnable, sh } from './any-system'
+import { clear, folderFor, runnable, gitProgram } from './any-system'
 
 // SIGNOFF-55: 79 worktrees started 80 to 190 git processes at once.
 const WORKTREES = 80
@@ -32,7 +32,7 @@ const processes = (): { started: number; peak: number } => {
 }
 
 beforeAll(() => {
-  const git = execFileSync(sh(), ['-c', 'command -v git'], { encoding: 'utf8' }).trim()
+  const git = gitProgram()
   const g = (cwd: string, ...a: string[]): string => execFileSync(git, ['-c', 'user.email=t@t', '-c', 'user.name=t', ...a], { cwd, encoding: 'utf8' })
   execFileSync('mkdir', ['-p', root, join(dir, 'bin')])
   g(root, 'init', '-q', '-b', 'main')

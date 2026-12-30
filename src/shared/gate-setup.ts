@@ -1,6 +1,6 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { basename } from 'path'
+import { basename } from './path'
 import { GATE_SETUP_ITEM, type Signed } from './autonomy'
 import { BoardError, decisionId, postDecision, queueMessage, withdraw } from './board'
 import type { GateCommand } from './gate'

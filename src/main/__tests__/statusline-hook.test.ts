@@ -1,10 +1,11 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { listenAt } from '../../shared/local-socket'
+import { join, slashed } from '../../shared/path'
 import { spawn } from 'child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs'
 import { createServer, type Server, type Socket } from 'net'
 
-import { join } from 'path/posix'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { touchSession } from '../../shared/board'
 import { HELPERS_NOT_DOCUMENTED, NOT_YOUR_BILL } from '../../shared/session-usage'
@@ -16,7 +17,6 @@ import { Tmux } from '../tmux'
 import { CLIENT, startTestApp, type TestApp } from './test-app'
 import { endTestServer } from './test-tmux'
 import { folderFor, runnable, WINDOWS } from './any-system'
-import { slashed } from '../../shared/system-paths'
 
 // SIGNOFF-62/D4: signoff hook statusline, the real client (native/cli/signoff-cli.c, built by npm run build:cli)
 // against the app's real socket server. Claude Code shows whatever it prints, so it must print a line whatever
@@ -109,7 +109,7 @@ describe('signoff hook statusline, no status line of your own', () => {
       // Takes the connection and the request, and never answers (half-open, so it does not close when the client
       // has sent everything).
       slow = createServer({ allowHalfOpen: true }, (s) => { s.on('data', () => {}); s.on('error', () => {}); held.push(s) })
-      await new Promise<void>((res) => slow.listen(sock(), res))
+      await listenAt(slow, sock())
     })
     afterEach(() => { for (const s of held.splice(0)) s.destroy(); slow.close() })
 
@@ -120,7 +120,7 @@ describe('signoff hook statusline, no status line of your own', () => {
       expect(r.ms).toBeLessThan(APP_WAIT_MS + 1200)
     })
 
-    it('your own status line is still shown', async () => {
+    it.skipIf(WINDOWS)('your own status line is still shown', async () => {
       own('user', command("printf 'mine'"))
       expect(await hook(json(), { env: { SIGNOFF_SOCK: sock() } })).toMatchObject({ code: 0, out: 'mine', err: '' })
     })

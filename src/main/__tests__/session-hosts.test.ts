@@ -1,8 +1,8 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { join } from '../../shared/path'
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
-import { join } from 'path'
 import { OwnHost } from '../own-host'
 import { SessionHosts } from '../session-hosts'
 import { DEFAULTS, type HostKind } from '../settings'

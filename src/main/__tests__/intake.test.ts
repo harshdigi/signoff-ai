@@ -1,9 +1,9 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { join, realpathSync, slashed } from '../../shared/path'
 import { execFileSync } from 'child_process'
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, unlinkSync, writeFileSync, symlinkSync } from 'fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync, symlinkSync } from 'fs'
 
-import { join } from 'path/posix'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as b from '../../shared/board'
 import * as tk from '../../shared/tickets'
@@ -18,7 +18,6 @@ import { DEFAULTS } from '../settings'
 import { openStore, type Store } from '../store'
 import { setOnScreen } from '../visibility'
 import { folderFor, runnable } from './any-system'
-import { slashed } from '../../shared/system-paths'
 
 // SIGNOFF-62 step 4: issues labelled for Signoff are listed with gh, and one starts as a ticket only on a click.
 // gh here is a stand-in script on PATH: it writes down how it was called and answers as its `mode` file says.

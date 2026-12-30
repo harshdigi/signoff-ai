@@ -1,16 +1,15 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { join, slashed } from '../../shared/path'
 import { execFileSync } from 'child_process'
 import { existsSync, mkdirSync, symlinkSync, utimesSync, writeFileSync } from 'fs'
 
-import { join } from 'path/posix'
 import { describe, expect, it } from 'vitest'
 import { readCatalog } from '../catalog'
 import { protocolLaunch } from '../protocol'
 import { DEFAULTS } from '../settings'
 import { forgetSkillDirs, repoRoot, skillDirs, trustedIn } from '../skilldirs'
 import { folderFor, pathWith, runnable } from './any-system'
-import { slashed } from '../../shared/system-paths'
 
 const skill = (dir: string, name: string): void => {
   mkdirSync(join(dir, '.claude/skills', name), { recursive: true })
