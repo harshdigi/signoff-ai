@@ -1,8 +1,8 @@
 # Changelog
 
-## Not released yet
+## 1.1.0, new build (30 December 2026, about 9 pm IST)
 
-A calmer first start. People who already use the app keep their settings.
+A calmer first start. The downloads of 1.1.0 were replaced with this build; the version number is the same. People who already use the app keep their settings.
 
 ### New
 - **Claude works on its own from the first session, and asks before a push or a pull request.** This is the new choice "Before a

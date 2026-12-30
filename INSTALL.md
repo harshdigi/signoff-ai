@@ -78,7 +78,7 @@ Add-ons, Customize Signoff and building your own copy of the app are developer t
 Settings → General only for code you wrote or have read; the app asks you to confirm.
 ## Where your data lives
 
-The app's own data stays on your computer: `~/Library/Application Support/decision-ide/` on a Mac,
+The app's own data stays on your computer: `~/Library/Application Support/decision-ide/` on a Mac (the app's first name),
 `%APPDATA%\signoff-ai` on Windows, `~/.config/signoff-ai/` on Linux. That includes a copy of each
 conversation, kept until you delete them in Settings → Safety.
 
