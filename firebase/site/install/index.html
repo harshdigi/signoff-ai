@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Install Signoff AI</title>
+<meta name="description" content="Claude builds. You sign off. A free desktop app over your own Claude Code.">
+<link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/install/install.css">
+<script defer src="/install/copy.js"></script>
+</head>
+<body class="page">
+<main>
+  <h1>Install <span>Signoff AI</span></h1>
+  <p class="lead">Claude builds. You sign off. A free Mac app over your own Claude Code.</p>
+
+  <h2>The quick way</h2>
+  <p>Open <b>Terminal</b> (press ⌘ Space and type Terminal), paste this, press Return.</p>
+  <div class="command"><code id="command">curl -fsSL https://signoff-ai.web.app/install.sh | bash</code><button id="copy" type="button">Copy</button></div>
+  <p class="small">It downloads the latest release from GitHub, checks it is the published file, and puts it in Applications. It never asks for your password. <a href="https://github.com/harshdigi/signoff-ai/blob/main/firebase/site/install.sh">Read the script</a> first if you like. Run it again to update.</p>
+  <p class="small">You need macOS 13 or newer, and Claude Code with a plan that includes it.</p>
+
+  <h2>Or download it in the browser</h2>
+  <p><a href="https://github.com/harshdigi/signoff-ai/releases/latest/download/signoff-ai.dmg">Download the .dmg</a>, open it, and drag Signoff AI into Applications. The first time, macOS stops it. Here is why, and what to press:</p>
+  <p class="why">Apple shows this for every app whose maker has not paid for Apple's yearly developer account. This is a new, free project, so it has not yet. The code is <a href="https://github.com/harshdigi/signoff-ai">public</a>, so you can check what it does.</p>
+  <ol class="steps">
+    <li><div><b>Open Signoff AI.</b> macOS says it was not opened. Press <b>Done</b>, not "Move to Trash".</div>
+      <div class="mock dialog" aria-hidden="true"><b>"Signoff AI" Not Opened</b><small>Apple could not verify it is free of malware.</small><span class="btn">Move to Trash</span><span class="btn go">Done</span></div></li>
+    <li><div>Open <b>System Settings → Privacy &amp; Security</b> and scroll down to Security.</div>
+      <div class="mock" aria-hidden="true"><small>Privacy &amp; Security</small><span class="line"></span><span class="line short"></span><small>↓ Security</small></div></li>
+    <li><div>Next to the line about Signoff AI, press <b>Open Anyway</b>.</div>
+      <div class="mock row" aria-hidden="true"><small>"Signoff AI" was blocked to protect your Mac.</small><span class="btn go">Open Anyway</span></div></li>
+    <li><div>Press <b>Open Anyway</b> once more and confirm with your Mac password or Touch ID. macOS asks this only once per version.</div>
+      <div class="mock dialog" aria-hidden="true"><b>Open "Signoff AI"?</b><span class="btn go">Open Anyway</span><span class="btn">Done</span></div></li>
+  </ol>
+  <p class="small">The pictures are drawings; your Mac may word it a little differently. On a work Mac, your company may block this. Ask your IT team.</p>
+
+  <h2>What happens next</h2>
+  <p>The app checks that Claude Code and git are there, and asks you to sign in once, in your browser. It is free. It sends your email address, the app version and three totals a day, never your code or prompts: <a href="https://github.com/harshdigi/signoff-ai/blob/main/docs/privacy.md">privacy</a>.</p>
+  <p class="small">Something wrong? <a href="https://github.com/harshdigi/signoff-ai/issues">Tell me on GitHub</a>. Windows and Linux are not available yet.</p>
+</main>
+</body>
+</html>

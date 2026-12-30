@@ -134,15 +134,16 @@ through the `signoff` command (decisions, reviews, test plans, team splits), whi
 
 ## Install (macOS)
 
-1. Download the latest version from [Releases](https://github.com/harshdigi/signoff-ai/releases), or from a terminal:
+1. In Terminal:
 
    ```bash
-   curl -LO https://github.com/harshdigi/signoff-ai/releases/latest/download/signoff-ai.dmg
+   curl -fsSL https://signoff-ai.web.app/install.sh | bash
    ```
 
-   Open the `.dmg` and drag **Signoff AI** into Applications.
-2. First launch only: macOS blocks apps that are not notarized yet. Open it, click **Done**, then
-   **System Settings → Privacy & Security → Open Anyway**.
+   It downloads the latest release, checks it against the published SHA-256 and puts it in Applications, without your
+   password. Run it again to update. [Read the script](firebase/site/install.sh).
+2. Or download the `.dmg` from [Releases](https://github.com/harshdigi/signoff-ai/releases). macOS then stops the first
+   launch, because the app is not notarized: [what to press, with pictures](https://signoff-ai.web.app/install/).
 3. The Setup screen checks Claude Code, sign-in and git (and tmux, if you chose it) and installs what is missing.
 
 You need macOS 13 or newer and a Claude plan that includes Claude Code (Pro, Max, Team or Enterprise).

@@ -1,7 +1,5 @@
 # Privacy
 
-Draft. The maker of Signoff AI reads and publishes this before the first release that has sign-in.
-
 This is about the released app. A copy you build from source has no sign-in and sends nothing.
 
 ## What the app sends, and why
@@ -36,5 +34,6 @@ Both open a web page in your browser, run by the payment service. The app never 
 
 ## Having it removed
 
-Sign out in Settings, then ask for your record to be deleted: [contact address to be added by the maker]. Your work on
-your Mac is not touched.
+In the app, open Settings → General → Feedback and write "delete my account". Only the maker can read it. If you can no
+longer sign in, open an issue at https://github.com/harshdigi/signoff-ai/issues without your email address in it, and you
+will be asked for it privately. Your work on your Mac is not touched.
