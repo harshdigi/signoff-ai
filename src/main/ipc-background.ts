@@ -11,7 +11,7 @@ import { getSettings, saveSettings } from './settings'
 import { classify, parsePs, parseTop, sameStop, withFootprint, type Proc, type Stop } from './processes'
 import type { Store } from './store'
 import type { TerminalManager } from './terminals'
-import type { Tmux } from './tmux'
+import type { SessionHost } from './session-host'
 
 const run = promisify(execFile)
 const FOOTPRINT_MS = 15_000
@@ -28,7 +28,7 @@ export function rememberFunesEntry(db: Store, funes: { socket: string; shim: str
 // funes: the shared funes (D9): the hub, and where its socket and shim are.
 // agyPanes: Antigravity sessions' processes, listed like tmux panes (SIGNOFF-49).
 // doneKept: worktrees whose pull request is done but that were kept, and why (done-worktrees.ts).
-export function registerBackgroundIpc(db: Store, tmux: Tmux, terms: TerminalManager, suspend: (session: string) => void, agyPanes: () => { name: string; pid: number }[], funes: { hub: FunesHub; socket: string; shim: string }, doneKept: () => DoneKept[]): void {
+export function registerBackgroundIpc(db: Store, tmuxSocket: string, host: SessionHost, terms: TerminalManager, suspend: (session: string) => void, agyPanes: () => { name: string; pid: number }[], funes: { hub: FunesHub; socket: string; shim: string }, doneKept: () => DoneKept[]): void {
   // Footprint (top) costs about half a second of CPU, so it is read at most every 15 s; the 3 s refresh reuses it.
   // - top fails: memory falls back to rss (ps) for that read, and the view says so (memory: 'resident').
   let footprint: { at: number; kb: Map<number, number> } | null = null
@@ -51,8 +51,8 @@ export function registerBackgroundIpc(db: Store, tmux: Tmux, terms: TerminalMana
     const rows = parsePs(stdout)
     return classify(kb ? withFootprint(rows, kb) : rows, {
       appPid: process.pid,
-      socket: tmux.socket,
-      panes: [...tmux.panes(), ...agyPanes()],
+      socket: tmuxSocket,
+      panes: [...host.panes(), ...agyPanes()],
       terminals: terms.list().filter((t) => !t.exited),
       session: (id) => {
         const r = session.get(id) as { title: string | null; archived: number } | undefined
@@ -70,7 +70,7 @@ export function registerBackgroundIpc(db: Store, tmux: Tmux, terms: TerminalMana
   ipcMain.handle('bg:stop', async (_e, stop: Stop) => {
     if (!(await list(null)).some((p) => p.kind === 'leftover' && sameStop(p.stop, stop))) throw new Error('That is no longer a leftover, so nothing was stopped.')
     if ('server' in stop) await run('tmux', ['-L', stop.server, 'kill-server'])
-    else tmux.stop(stop.session)
+    else host.stop(stop.session)
   })
   // Shared funes (D9): your funes entry is switched with Claude Code's own `claude mcp` commands, in a visible terminal.
   // - Sharing remembers the entry it replaces, and the shim runs that entry when the app is not running.

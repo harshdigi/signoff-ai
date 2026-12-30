@@ -1,5 +1,6 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import type { HostedPane } from './session-host'
 import { basename } from 'path'
 
 // The processes the app runs, for the Background view (SIGNOFF-39-PROCS/D1, D3).
@@ -17,7 +18,7 @@ export type Proc = { key: string; kind: ProcKind; name: string; detail: string; 
 export type Context = {
   appPid: number
   socket: string                                   // the app's tmux socket
-  panes: { name: string; pid: number }[]           // its tmux sessions, by Claude's pid
+  panes: HostedPane[]                              // the running sessions, by Claude's pid (and their own host's, if any)
   terminals: { pid: number; session: string | null; command: string; args: string[] }[]  // the app's terminal tabs
   session: (id: string) => { title: string | null; live: boolean } | null
 }
@@ -115,11 +116,11 @@ export function classify(rows: Row[], ctx: Context): Proc[] {
   }
   const extra = (list: Row[]): string => (list.length > 1 ? ` · ${list.length - 1} more below it` : '')
 
-  // Claude sessions: each tmux pane is the session's claude; what it runs counts towards it.
+  // Claude sessions: each pane is the session's claude; what it runs, and its own host, count towards it.
   const sessionProc = new Map<string, Proc>()
   for (const pane of ctx.panes) {
     const s = ctx.session(pane.name)
-    const list = tree(pane.pid)
+    const list = tree(pane.host ?? pane.pid)
     const p = s?.live
       ? add(`session:${pane.name}`, 'session', s.title || pane.name.slice(0, 8), `Claude session${extra(list)}`, pane.name, list)
       : add(`session:${pane.name}`, 'leftover', s?.title || pane.name.slice(0, 8), s ? 'Claude still running for a removed session' : 'Claude running for a session not on the board', pane.name, list, { session: pane.name })
