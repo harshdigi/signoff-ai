@@ -147,7 +147,7 @@ through the `signoff` command (decisions, reviews, test plans, team splits), whi
 3. The Setup screen checks Claude Code, sign-in and git (and tmux, if you chose it) and installs what is missing.
 
 You need macOS 13 or newer and a Claude plan that includes Claude Code (Pro, Max, Team or Enterprise).
-More in [INSTALL.md](INSTALL.md).
+More in [INSTALL.md](INSTALL.md), and in the [documentation](https://signoff-ai.web.app/docs/).
 
 ## Build from source
 

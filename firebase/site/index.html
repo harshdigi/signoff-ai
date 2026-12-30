@@ -1,26 +1,95 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="origin">
-<title>Sign in to Signoff AI</title>
-<link rel="stylesheet" href="style.css">
-<script type="module" src="page.js"></script>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<script src="/to-sign-in.js"></script>
+<title>Signoff AI: Claude builds, you sign off</title>
+<meta name="description" content="A free Mac app over your own Claude Code. Claude does the work; every question, change and commit comes to you as a card to sign.">
+<meta property="og:title" content="Claude builds. You sign off."><meta property="og:description" content="A free Mac app over your own Claude Code.">
+<meta property="og:image" content="https://signoff-ai.web.app/pics/questions-light.jpg"><meta property="og:url" content="https://signoff-ai.web.app/">
+<link rel="icon" href="/logo.svg"><link rel="stylesheet" href="/site.css">
+<script defer src="/home.js"></script>
 </head>
 <body>
-<main>
-  <h1>Sign in to <span>Signoff AI</span></h1>
-  <p id="say" role="status">Loading…</p>
-  <div id="providers"></div>
-  <form id="password" hidden>
-    <label>Email <input name="email" type="email" autocomplete="username" required></label>
-    <label>Password <input name="password" type="password" autocomplete="current-password" minlength="6" required></label>
-    <div class="bar"><button class="primary" name="do" value="in">Sign in</button><button name="do" value="new">Create account</button></div>
-    <button type="button" class="link" id="forgot">Forgot password?</button>
-  </form>
-  <div id="confirm" hidden>
-    <button class="primary" id="confirmed">I clicked the link</button><button id="again">Send it again</button>
+<a class="skip" href="#try">Skip to the app</a>
+<header class="hero band">
+  <nav aria-label="Main">
+    <a class="brand" href="/"><img src="/logo.svg" alt="" width="36" height="36">Signoff AI</a>
+    <span class="links"><a href="/docs/">Documentation</a><a href="/install/">Install</a><a href="https://github.com/harshdigi/signoff-ai">GitHub</a></span>
+  </nav>
+  <div class="open">
+    <h1>Claude builds.<br>You sign off.</h1>
+    <div><p class="lead">A free Mac app over your own Claude Code.</p>
+      <div class="command"><code>curl -fsSL https://signoff-ai.web.app/install.sh | bash</code><button type="button" data-copy>Copy</button></div></div>
   </div>
-  <p id="problem" role="alert"></p>
+  <section class="app" id="try" aria-label="Try it: a sample ticket"><noscript><img src="/pics/questions-light.jpg" alt="The app, with three cards waiting for an answer" width="1200" height="750"></noscript></section>
+  <div class="under"><p>A sketch you can play. Nothing is saved.</p><div class="looks" id="looks" role="group" aria-label="Change the look"></div></div>
+</header>
+
+<main>
+  <section class="band night" id="why">
+    <h2>AI writes the code.<br>Deciding is the job.</h2>
+    <div class="why">
+      <div>
+        <div class="seg" id="askfirst" role="group" aria-label="How the AI starts"><button type="button" aria-pressed="true">Just write it</button><button type="button" aria-pressed="false">Ask first</button></div>
+        <div class="dots100" id="dots" aria-hidden="true"></div>
+      </div>
+      <div>
+        <p class="score" aria-live="polite"><b id="score">55</b> of 100 issues solved</p>
+        <p class="fine">Claude Sonnet 4.5 on real GitHub issues with details missing. <a href="https://arxiv.org/abs/2603.26233">The 2026 study</a></p>
+        <blockquote>“The craft has always been figuring out what code to write.”<cite><a href="https://simonwillison.net/guides/agentic-engineering-patterns/what-is-agentic-engineering">Simon Willison</a></cite></blockquote>
+      </div>
+    </div>
+    <ul class="gains"><li>The right thing gets built</li><li>You read less, and know more</li><li>You can say why, months later</li></ul>
+    <p class="fine"><a href="/docs/why/">What the newest studies say, for and against</a></p>
+  </section>
+
+  <section class="band dial" id="dial">
+    <h2>But don't decide everything.</h2>
+    <p class="lead">Choose how much Claude asks.</p>
+    <div class="stops" id="stops" role="group" aria-label="How much Claude asks"></div>
+    <div class="sides2"><div><h3>You</h3><ul id="you"></ul></div><div><h3>Claude</h3><ul id="claude"></ul></div></div>
+    <p class="fine"><a href="/docs/asking/">All the choices</a></p>
+  </section>
+
+  <section class="band night">
+    <div class="mapwrap">
+      <div><h2>Ask how it works. Get a map.</h2>
+        <div class="seg" id="when" role="group" aria-label="Which version"><button type="button" aria-pressed="false">Today</button><button type="button" aria-pressed="true">After the ticket</button></div>
+        <div class="peek" id="peek" aria-live="polite"></div></div>
+      <div class="map" id="map"></div>
+    </div>
+  </section>
+
+  <section class="band">
+    <div class="race">
+      <div><h2>Big ticket? Split it.</h2><button type="button" class="sign" id="split">Split the ticket</button><p class="fine" id="racesay" aria-live="polite">Each builder gets its own branch.</p></div>
+      <ol id="lanes"></ol>
+    </div>
+  </section>
+
+  <section class="band tint">
+    <h2>Now the real one</h2>
+    <ul class="tiles" id="tiles"><li><button type="button" class="tile" data-clip="question"><img src="/clips/question.webp" alt="" width="1200" height="749" loading="lazy"><span>Answer a question</span></button></li><li><button type="button" class="tile" data-clip="review"><img src="/clips/review.webp" alt="" width="1200" height="749" loading="lazy"><span>Review a change</span></button></li><li><button type="button" class="tile" data-clip="asks"><img src="/clips/asks.webp" alt="" width="1200" height="749" loading="lazy"><span>Set how much it asks</span></button></li><li><button type="button" class="tile" data-clip="teams"><img src="/clips/teams.webp" alt="" width="1200" height="749" loading="lazy"><span>Run a team</span></button></li><li><button type="button" class="tile" data-clip="visuals"><img src="/clips/visuals.webp" alt="" width="1200" height="749" loading="lazy"><span>See how code works</span></button></li><li><button type="button" class="tile" data-clip="looks"><img src="/clips/looks.webp" alt="" width="1200" height="749" loading="lazy"><span>Make it yours</span></button></li></ul>
+  </section>
+
+  <section class="band honest">
+    <div class="yes"><h2>Great for</h2><p>Real tickets</p><p>Code you answer for</p><p>Several sessions at once</p></div>
+    <div class="no"><h2>Not for</h2><p>Windows or Linux, yet</p><p>One-line fixes</p><p>A nearly used-up Claude plan</p></div>
+    <p class="fine"><a href="/docs/limits/">The honest comparison</a> <a href="/docs/features/">Everything it does</a> <a href="https://github.com/harshdigi/signoff-ai/issues/new?title=Tell%20me%20when%20Signoff%20AI%20runs%20on%20Windows">Tell me when Windows is ready</a></p>
+  </section>
+
+  <section class="band night stay"><h2>Your code stays on your Mac.</h2><p>The app sends your email address, its version, a few totals and its own errors. <a href="/docs/privacy/">See the whole list</a></p></section>
 </main>
+
+<footer class="band close">
+  <div class="split">
+    <div><h2>Keep the pen.</h2>
+      <div class="command"><code>curl -fsSL https://signoff-ai.web.app/install.sh | bash</code><button type="button" data-copy>Copy</button></div>
+      <p class="fine"><a href="/install/">Step-by-step install guide</a></p></div>
+    <div class="paper"><p class="tab">Sign here</p><canvas id="pad" width="1040" height="360" aria-label="Draw your signature"></canvas><div class="padline"><button type="button" id="forme">Sign for me</button><button type="button" id="clear">Clear</button><span class="stamp" id="padstamp" hidden>Signed off</span></div></div>
+  </div>
+  <p class="fine foot"><a href="/docs/">Documentation</a><a href="/docs/privacy/">Privacy</a><a href="https://github.com/harshdigi/signoff-ai/issues">Report a problem</a><a href="https://github.com/harshdigi/signoff-ai/blob/main/LICENSE.md">License</a></p>
+</footer>
 </body>
 </html>
