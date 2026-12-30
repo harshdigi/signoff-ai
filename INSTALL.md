@@ -13,17 +13,19 @@ You do not need to install Claude Code, Node or anything else first. The app set
 
 ## Install
 
-Download the latest version from [Releases](https://github.com/harshdigi/signoff-ai/releases), or from a terminal:
+In Terminal:
 
 ```bash
-curl -LO https://github.com/harshdigi/signoff-ai/releases/latest/download/signoff-ai.dmg
+curl -fsSL https://signoff-ai.web.app/install.sh | bash
 ```
 
-1. Open the `.dmg`.
-2. Drag **Signoff AI** onto **Applications**.
-3. Eject the disk image.
+It downloads the latest release, checks it against the published SHA-256 and puts it in Applications, without your
+password. macOS does not stop an app installed this way, so you can skip the next section. Run it again to update.
 
-## First launch (one-time "Open Anyway")
+Or in the browser: download the `.dmg` from [Releases](https://github.com/harshdigi/signoff-ai/releases), open it, drag
+**Signoff AI** onto **Applications**, and eject the disk image.
+
+## First launch after a browser download ("Open Anyway")
 
 The app is not signed with a Developer ID or notarized yet, so macOS blocks it the first time and cannot tell you
 who built it. Use only a download from the Releases page above.
