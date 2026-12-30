@@ -1,18 +1,19 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { execFileSync } from 'child_process'
-import { chmodSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'fs'
-import { tmpdir } from 'os'
-import { join } from 'path'
+import { readFileSync, writeFileSync } from 'fs'
+
+import { join } from 'path/posix'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { GIT_LIMIT, runGit } from '../git-run'
 import { groupCalls } from '../group-calls'
 import { SharedReads } from '../shared-reads'
 import { review, worktreeChanges } from '../workspace'
+import { clear, folderFor, runnable, sh } from './any-system'
 
 // SIGNOFF-55: 79 worktrees started 80 to 190 git processes at once.
 const WORKTREES = 80
-const dir = realpathSync(mkdtempSync(join(tmpdir(), 'git-load-')))
+const dir = folderFor('git-load-')
 const root = join(dir, 'repo')
 const log = join(dir, 'git.log')
 const realPath = process.env.PATH
@@ -31,7 +32,7 @@ const processes = (): { started: number; peak: number } => {
 }
 
 beforeAll(() => {
-  const git = execFileSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim()
+  const git = execFileSync(sh(), ['-c', 'command -v git'], { encoding: 'utf8' }).trim()
   const g = (cwd: string, ...a: string[]): string => execFileSync(git, ['-c', 'user.email=t@t', '-c', 'user.name=t', ...a], { cwd, encoding: 'utf8' })
   execFileSync('mkdir', ['-p', root, join(dir, 'bin')])
   g(root, 'init', '-q', '-b', 'main')
@@ -43,13 +44,13 @@ beforeAll(() => {
   writeFileSync(join(root, 'a.rb'), 'edited\n')
   // The short sleep lets them overlap where git is very quick (Linux).
   writeFileSync(join(dir, 'bin/git'), `#!/bin/sh\necho start >> '${log}'\n'${git}' "$@"\nrc=$?\nsleep 0.02\necho end >> '${log}'\nexit $rc\n`)
-  chmodSync(join(dir, 'bin/git'), 0o755)
+  runnable(join(dir, 'bin/git'))
   process.env.PATH = `${join(dir, 'bin')}:${realPath}`
 }, 120_000)
 beforeEach(() => writeFileSync(log, ''))
 afterAll(() => {
   process.env.PATH = realPath
-  rmSync(dir, { recursive: true, force: true })
+  clear(dir)
 })
 
 describe('git processes', () => {

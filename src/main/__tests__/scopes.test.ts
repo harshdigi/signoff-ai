@@ -1,16 +1,17 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { execFileSync } from 'child_process'
-import { mkdirSync, mkdtempSync, realpathSync, utimesSync, writeFileSync } from 'fs'
-import { tmpdir } from 'os'
-import { join } from 'path'
+import { mkdirSync, realpathSync, utimesSync, writeFileSync } from 'fs'
+
+import { join } from 'path/posix'
 import { describe, expect, it } from 'vitest'
 import { markReviewed, scoped, type Scope } from '../scopes'
 import { openStore } from '../store'
+import { folderFor } from './any-system'
 
 const yesterday = new Date(Date.now() - 36 * 3600 * 1000).toISOString()
 const setup = (): { repo: string; db: ReturnType<typeof openStore> } => {
-  const top = realpathSync(mkdtempSync(join(tmpdir(), 'scope-')))
+  const top = folderFor('scope-')
   const repo = join(top, 'service')
   mkdirSync(repo)
   const g = (date: string | null, ...a: string[]): void => void execFileSync('git', a, {

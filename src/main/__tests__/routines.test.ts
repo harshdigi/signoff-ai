@@ -10,6 +10,7 @@ import { DEEP_LINK_SCHEMES, parseDeepLink } from '../deeplink'
 import { getSettings, saveSettings } from '../settings'
 import { createSkill } from '../skillwriter'
 import { openStore } from '../store'
+import { programName } from '../../shared/system-paths'
 
 describe('your own skills', () => {
   it('are written as Claude Code skills that read back the same, in your folder or the repo', () => {
@@ -99,7 +100,7 @@ describe('Siri and Shortcuts', () => {
   it('finds claude where the official installer puts it, even with the short PATH Shortcuts uses', () => {
     const home = mkdtempSync(join(tmpdir(), 'home-'))
     mkdirSync(join(home, '.local/bin'), { recursive: true })
-    writeFileSync(join(home, '.local/bin/claude'), '')
-    expect(findClaude('/usr/bin:/bin', home)).toBe(join(home, '.local/bin/claude'))
+    writeFileSync(join(home, '.local/bin', programName('claude')), '')
+    expect(findClaude('/usr/bin:/bin', home)).toBe(join(home, '.local/bin', programName('claude')))
   })
 })

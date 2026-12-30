@@ -1,11 +1,12 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, utimesSync, writeFileSync } from 'fs'
+import { appendFileSync, mkdirSync, mkdtempSync, utimesSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
-import { join } from 'path'
+import { join } from 'path/posix'
 import { describe, expect, it } from 'vitest'
 import { chatLinesOf, editedFiles, endOfLines, findTranscript, listConversations, readNew, shellDirs, toChatLines } from '../transcript'
 import { toRows, waitingInTerminal } from '../../renderer/src/chat/transcript'
+import { folderFor } from './any-system'
 
 const T = '2026-10-07T10:00:00.000Z'
 
@@ -78,7 +79,7 @@ describe("reading Claude Code's transcript", () => {
 
   it("lists a folder's saved conversations newest first, titled by Claude or by the first message; empty ones are left out", () => {
     const home = mkdtempSync(join(tmpdir(), 'home-'))
-    const folder = realpathSync(mkdtempSync(join(tmpdir(), 'proj-')))
+    const folder = folderFor('proj-')
     const dir = join(home, '.claude', 'projects', folder.replace(/[^a-zA-Z0-9]/g, '-'))
     mkdirSync(dir, { recursive: true })
     const put = (id: string, lines: object[], when: number): void => {

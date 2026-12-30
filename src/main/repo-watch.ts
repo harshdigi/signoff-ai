@@ -1,6 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { watch, type FSWatcher } from 'fs'
+import { slashed } from '../shared/system-paths'
 
 // Repos watched for file changes (SIGNOFF-39-PROCS/D4): macOS reports them (FSEvents), so git runs after an edit,
 // not on a timer.
@@ -38,10 +39,11 @@ export class RepoWatch {
 
   private add(root: string): void {
     try {
-      const w = watch(root, { recursive: true }, (_event, file) => {
-        if (file && this.skip(String(file))) return
+      const w = watch(root, { recursive: true }, (_event, name) => {
+        const file = name ? slashed(String(name)) : ''
+        if (file && this.skip(file)) return
         const files = this.changed.get(root) ?? new Set<string>()
-        this.changed.set(root, files.add(file ? String(file) : ''))
+        this.changed.set(root, files.add(file))
         clearTimeout(this.timers.get(root))
         this.timers.set(root, setTimeout(() => {
           this.timers.delete(root)

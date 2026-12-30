@@ -1,11 +1,12 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { execFileSync } from 'child_process'
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'fs'
-import { tmpdir } from 'os'
-import { join } from 'path'
+import { mkdirSync, writeFileSync } from 'fs'
+
+import { join } from 'path/posix'
 import { touchSession } from '../../shared/board'
 import { openStore, type Store } from '../store'
+import { folderFor } from './any-system'
 
 // A team on a temp git repo, as teams.ts leaves it: a lead in the main checkout, an implementer in its own worktree
 // on a branch cut from the lead's, and a reviewer in the lead's folder. Made-up shop content only.
@@ -13,7 +14,7 @@ export type TeamRepo = { dir: string; repo: string; worktree: string; db: Store;
 const ME = ['-c', 'user.name=t', '-c', 'user.email=t@t.invalid', '-c', 'commit.gpgsign=false']
 
 export function teamRepo(): TeamRepo {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'gate-')))
+  const dir = folderFor('gate-')
   const repo = join(dir, 'shop_service')
   const worktree = join(dir, 'worktrees', 'shop_service', 'ABC-12-cards-api')
   const git = (cwd: string, ...args: string[]): string => execFileSync('git', [...ME, ...args], { cwd, encoding: 'utf8' }).trim()

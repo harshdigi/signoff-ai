@@ -1,6 +1,6 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { dirname, join } from 'path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -20,11 +20,12 @@ import { waitingAddons, waitingLine } from '../../renderer/src/addons/waiting'
 import { GIT_LANGUAGES } from '../../renderer/src/ide/git-languages'
 import { languageOf, setFileTypes } from '../../renderer/src/ide/languages'
 import { languageExtension } from '../../renderer/src/ide/vscode-contrib'
+import { clear } from './any-system'
 
 // SIGNOFF-63: what used to be three add-ons is part of the app: file icons, the git grammars with your file type
 // choices, and language servers (language-servers.test.ts). The add-ons themselves are listed as built in.
 let dirs: string[] = []
-afterEach(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); dirs = [] })
+afterEach(() => { for (const d of dirs) clear(d); dirs = [] })
 const temp = (): string => { const d = mkdtempSync(join(tmpdir(), 'built-in-')); dirs.push(d); return d }
 
 describe('an add-on whose work is now in the app', () => {

@@ -1,6 +1,6 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { rmSync, writeFileSync } from 'fs'
+import { writeFileSync } from 'fs'
 import { dirname, join } from 'path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { AddonUpkeep, memoryUpkeep, settingsTableUpkeep } from '../addon-upkeep'
@@ -9,11 +9,12 @@ import { memoryState } from '../addon-state'
 import { memoryApprovals } from '../addon-approvals'
 import { openStore } from '../store'
 import { allowsAll, anySeal, tempAddonsDir, testSeal, writeAddon } from './addon-fixtures'
+import { clear } from './any-system'
 
 // SIGNOFF-59 step 7: add-ons checked after an app update, held off until they pass; crash notices once per version.
 const dirs: string[] = []
 afterEach(() => {
-  for (const d of dirs.splice(0)) rmSync(dirname(d), { recursive: true, force: true })
+  for (const d of dirs.splice(0)) clear(dirname(d))
 })
 const node = { bin: process.execPath, env: process.env }
 function setup(): { dir: string; upkeep: AddonUpkeep; host: AddonHost } {

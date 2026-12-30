@@ -1,9 +1,9 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { execFileSync } from 'child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, appendFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'fs'
-import { tmpdir } from 'os'
-import { join } from 'path'
+import { existsSync, mkdirSync, appendFileSync, rmSync, symlinkSync, writeFileSync } from 'fs'
+
+import { join } from 'path/posix'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ChatManager } from '../chat'
 import type { MonitorWatcher } from '../monitor-watch'
@@ -13,6 +13,7 @@ import type { TerminalManager } from '../terminals'
 import type { TestRunner } from '../testing'
 import type { TranscriptCopies } from '../transcript-copies'
 import type { Store } from '../store'
+import { folderFor, runnable } from './any-system'
 
 // SIGNOFF-61 (security review M5): no git runs in the open folder before you trust it.
 // - The folder here carries a hostile .git/config: core.fsmonitor names a script, which git runs during status.
@@ -53,7 +54,7 @@ const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 150))
 beforeEach(async () => {
   handlers.clear()
   gitRuns.length = 0
-  const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'trust-')))
+  const tmp = folderFor('trust-')
   data = join(tmp, 'data')
   folder = join(tmp, 'archive')
   marker = join(tmp, 'ran-by-git')
@@ -67,7 +68,7 @@ beforeEach(async () => {
   // The hostile part, written last: no git of this test's own runs after it.
   const script = join(tmp, 'evil.sh')
   writeFileSync(script, `#!/bin/sh\ntouch '${marker}'\n`)
-  chmodSync(script, 0o755)
+  runnable(script)
   appendFileSync(join(folder, '.git', 'config'), `[core]\n\tfsmonitor = ${script}\n`)
 
   const { openStore } = await import('../store')

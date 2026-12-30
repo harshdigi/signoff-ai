@@ -1,13 +1,14 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'fs'
+import { mkdirSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
-import { join } from 'path'
+import { join } from 'path/posix'
 import { describe, expect, it } from 'vitest'
 import { evidenceSnippet } from '../evidence'
+import { folderFor } from './any-system'
 
 describe('evidence snippets', () => {
-  const top = realpathSync(mkdtempSync(join(tmpdir(), 'ev-')))
+  const top = folderFor('ev-')
   mkdirSync(join(top, 'service/app'), { recursive: true })
   writeFileSync(join(top, 'service/app/link.rb'), Array.from({ length: 30 }, (_, i) => `line ${i + 1}`).join('\n'))
   writeFileSync(join(tmpdir(), 'outside.rb'), 'secret')

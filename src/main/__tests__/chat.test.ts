@@ -3,7 +3,7 @@
 import { randomBytes } from 'crypto'
 import { ApprovalDesk } from '../approval-desk'
 import { Signer } from '../signer'
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { dirname, join } from 'path'
 import { gunzipSync } from 'zlib'
@@ -27,6 +27,7 @@ import { readActivity, recordActivity, runActivityHook } from '../../shared/acti
 import { STUCK_AFTER_MS } from '../watchdog'
 import type { Row } from '../processes'
 import { endLeftoverTestServers, endTestServer } from './test-tmux'
+import { folderFor, HOST, WINDOWS, hostFolder, pathWith, runnable } from './any-system'
 
 beforeAll(endLeftoverTestServers)
 
@@ -135,16 +136,17 @@ const OWN = process.env.SIGNOFF_TEST_HOST === 'own'
 let socket: string
 let host: SessionHost
 let n = 0
-const env = { PATH: process.env.PATH, HOME: process.env.HOME }
+const env = { PATH: process.env.PATH, HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE } // USERPROFILE: what Windows calls the home folder
 let settings: Settings
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), 'tchat-'))
+  dir = folderFor('tchat-')
   writeFileSync(join(dir, 'claude'), FAKE)
-  chmodSync(join(dir, 'claude'), 0o755)
+  runnable(join(dir, 'claude'))
   log = join(dir, 'log.jsonl')
   writeFileSync(log, '')
-  process.env.PATH = `${dir}:${env.PATH}`
+  process.env.PATH = pathWith(dir, env.PATH)
   process.env.HOME = dir
+  if (WINDOWS) process.env.USERPROFILE = dir
   process.env.FAKE_LOG = log
   delete process.env.FAKE_TRUST
   process.env.FAKE_DB = join(dir, 'board.db')
@@ -153,7 +155,7 @@ beforeEach(() => {
   terms = new TerminalManager()
   settings = { ...DEFAULTS }
   socket = `dide-chat-${process.pid}-${n++}`
-  host = OWN ? new OwnHost(join(__dirname, '../../../resources/host/signoff-host'), mkdtempSync('/tmp/sh-')) : new Tmux(join(__dirname, '../../../resources/tmux.conf'), socket)
+  host = OWN ? new OwnHost(HOST, hostFolder()) : new Tmux(join(__dirname, '../../../resources/tmux.conf'), socket)
   chat = new ChatManager(db, () => ({ args: ['--plugin-dir', '/p'], env: { DECISION_IDE_DB: 'x' }, decide: '/bin/decide' }), { mayStart: () => {}, settings: () => settings, files: () => ['a.rb'], attachments: join(dir, 'att'), host, copies: new TranscriptCopies(join(dir, 'copies'), () => settings.keepTranscriptCopies), ...agyDeps(db) }, terms)
 })
 afterEach(() => {
@@ -163,6 +165,7 @@ afterEach(() => {
   else endTestServer(socket)
   process.env.PATH = env.PATH
   process.env.HOME = env.HOME
+  if (WINDOWS) process.env.USERPROFILE = env.USERPROFILE
 })
 
 const until = async (cond: () => boolean, ms = 8000): Promise<void> => {

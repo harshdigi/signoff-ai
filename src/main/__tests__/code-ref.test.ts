@@ -1,17 +1,18 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { execFileSync } from 'child_process'
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'fs'
-import { tmpdir } from 'os'
-import { join } from 'path'
+import { mkdirSync, writeFileSync } from 'fs'
+
+import { join } from 'path/posix'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { resolveRef } from '../code-search'
 import { around, looksLikeRef } from '../../renderer/src/ide/code-ref'
+import { folderFor } from './any-system'
 
 let root: string
 let other: string
 const repo = (files: Record<string, string>): string => {
-  const r = realpathSync(mkdtempSync(join(tmpdir(), 'cref-')))
+  const r = folderFor('cref-')
   execFileSync('git', ['init', '-q'], { cwd: r })
   for (const [p, t] of Object.entries(files)) {
     mkdirSync(join(r, p, '..'), { recursive: true })

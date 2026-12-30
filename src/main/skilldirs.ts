@@ -52,7 +52,7 @@ function children(dir: string, depth: number, out: string[]): void {
     return // unreadable folder: skip it
   }
   for (const name of entries.sort()) {
-    const p = join(dir, name)
+    const p = `${dir}/${name}`
     if (hasClaude(p)) out.push(p)
     children(p, depth + 1, out)
   }
@@ -94,7 +94,7 @@ export function skillDirs(cwd: string, home = homedir(), trusted?: (dir: string)
 }
 
 function findSkillDirs(cwd: string, home: string, trusted: (dir: string) => boolean): SkillDirs {
-  const start = resolve(cwd)
+  const start = slashed(resolve(cwd))
   const found: string[] = []
   // Parents above what Claude Code loads by itself (above the repo root, or above the start folder outside git), up to home.
   const top = repoRoot(start) ?? start

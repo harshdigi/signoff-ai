@@ -1,9 +1,9 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { execFileSync } from 'child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, unlinkSync, writeFileSync, symlinkSync } from 'fs'
-import { tmpdir } from 'os'
-import { join } from 'path'
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, unlinkSync, writeFileSync, symlinkSync } from 'fs'
+
+import { join } from 'path/posix'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as b from '../../shared/board'
 import * as tk from '../../shared/tickets'
@@ -17,6 +17,8 @@ import { Pipeline, type ChatPort } from '../pipeline'
 import { DEFAULTS } from '../settings'
 import { openStore, type Store } from '../store'
 import { setOnScreen } from '../visibility'
+import { folderFor, runnable } from './any-system'
+import { slashed } from '../../shared/system-paths'
 
 // SIGNOFF-62 step 4: issues labelled for Signoff are listed with gh, and one starts as a ticket only on a click.
 // gh here is a stand-in script on PATH: it writes down how it was called and answers as its `mode` file says.
@@ -74,11 +76,11 @@ esac
 `
 
 beforeEach(() => {
-  dir = realpathSync(mkdtempSync(join(tmpdir(), 'intake-')))
+  dir = folderFor('intake-')
   bin = join(dir, 'bin')
   mkdirSync(bin)
   writeFileSync(join(bin, 'gh'), GH_SCRIPT(bin))
-  chmodSync(join(bin, 'gh'), 0o755)
+  runnable(join(bin, 'gh'))
   mode('ok')
   issues([])
   // Only the stand-in gh, and the system's git: the real gh of this Mac is never run.
@@ -440,7 +442,7 @@ describe('the background check', () => {
 })
 
 describe('what this code can do, read from its source', () => {
-  const src = (f: string): string => readFileSync(join(__dirname, '..', f), 'utf8')
+  const src = (f: string): string => readFileSync(join(slashed(__dirname), '..', f), 'utf8')
   const intake = src('intake.ts')
   const ipc = src('ipc-intake.ts')
 

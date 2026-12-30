@@ -1,10 +1,12 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'fs'
-import { tmpdir } from 'os'
-import { join } from 'path'
+import { mkdirSync, readFileSync, symlinkSync, truncateSync, writeFileSync } from 'fs'
+
+import { join } from 'path/posix'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { claudeScratch, IMAGE_MAX_BYTES, isImage, localImage, type ImagePlaces } from '../visual-images'
+import { clear, folderFor, WINDOWS } from './any-system'
+import { slashed } from '../../shared/system-paths'
 
 // A local picture in a message is read by main, only from the session's folders, only as an image (SIGNOFF-61).
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13])
@@ -16,10 +18,10 @@ let top: string
 let repo: string
 let scratch: string
 let places: ImagePlaces
-const uid = process.getuid!()
+const uid = process.getuid?.() ?? 501 // Windows has no user ids, and no such folder
 
 beforeAll(() => {
-  top = realpathSync(mkdtempSync(join(tmpdir(), 'visual-images-')))
+  top = folderFor('visual-images-')
   repo = join(top, 'shop_service')
   mkdirSync(join(repo, 'tmp'), { recursive: true })
   writeFileSync(join(repo, 'tmp/plot.png'), PNG)
@@ -44,7 +46,7 @@ beforeAll(() => {
   writeFileSync(join(scratch, 'tasks/shot.png'), PNG)
   places = { folders: [repo], bases: [repo], scratch }
 })
-afterAll(() => rmSync(top, { recursive: true, force: true }))
+afterAll(() => clear(top))
 const url = (type: string, bytes: Buffer | string): { ok: true; url: string } => ({ ok: true, url: `data:${type};base64,${Buffer.from(bytes).toString('base64')}` })
 const refused = (src: string, p = places): string => {
   const a = localImage(src, p)
@@ -63,11 +65,11 @@ describe('a picture inside the session’s folders', () => {
   it('an SVG is only ever an image: its type says so, and the window draws it with <img>, where its scripts do not run', () => {
     const a = localImage('tmp/my plot.svg', places)
     expect(a.ok && a.url.startsWith('data:image/svg+xml;base64,')).toBe(true)
-    const view = readFileSync(join(__dirname, '../../renderer/src/visuals/LocalImage.tsx'), 'utf8')
+    const view = readFileSync(join(slashed(__dirname), '../../renderer/src/visuals/LocalImage.tsx'), 'utf8')
     expect(view.match(/<img /g)).toHaveLength(2)
     for (const way of ['dangerouslySetInnerHTML', '<object', '<embed', '<iframe', 'innerHTML', '<svg']) expect(view, way).not.toContain(way)
     // Mermaid's own SVG goes the same way.
-    const mermaid = readFileSync(join(__dirname, '../../renderer/src/visuals/Mermaid.tsx'), 'utf8')
+    const mermaid = readFileSync(join(slashed(__dirname), '../../renderer/src/visuals/Mermaid.tsx'), 'utf8')
     expect(mermaid).toContain("securityLevel: 'strict'")
     expect(mermaid).toContain('<img src={url}')
     for (const way of ['dangerouslySetInnerHTML', 'innerHTML']) expect(mermaid, way).not.toContain(way)
@@ -126,7 +128,7 @@ describe('what counts as an image', () => {
 })
 
 describe('Claude Code’s scratch folder', () => {
-  it('is <tmp>/claude-<uid> when it is a real folder this user owns', () => {
+  it.skipIf(WINDOWS)('is <tmp>/claude-<uid> when it is a real folder this user owns', () => {
     expect(claudeScratch(join(top, 'tmp'), uid)).toBe(scratch)
     expect(claudeScratch(join(top, 'tmp'), uid + 1)).toBeNull() // no such folder
     expect(claudeScratch(join(top, 'nowhere'), uid)).toBeNull()

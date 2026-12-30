@@ -2,14 +2,17 @@
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { existsSync, mkdtempSync, readFileSync, statSync } from 'fs'
 import { tmpdir } from 'os'
-import { join } from 'path'
+import { delimiter, join } from 'path'
 import { describe, expect, it } from 'vitest'
 import { protocolLaunch, sessionSettings } from '../protocol'
 import { checkClaudeArgs, windowClaudeArgs } from '../security-rules'
 import { DEFAULTS } from '../settings'
+import { WINDOWS } from './any-system'
 
 const resources = join(__dirname, '../../../resources')
 const read = (p: string): string => readFileSync(join(resources, p), 'utf8')
+// Windows: signoff is found by its name, so its folder is put on PATH.
+const PATH_TOO = WINDOWS ? { PATH: [join(resources, 'decision-protocol', 'bin'), process.env.PATH].join(delimiter) } : {}
 const promptFile = (): string => join(mkdtempSync(join(tmpdir(), 'protocol-')), 'session-prompt.md')
 
 describe('protocolLaunch', () => {
@@ -18,10 +21,10 @@ describe('protocolLaunch', () => {
     const l = protocolLaunch({ resources, db: '/data/board.db', settings: DEFAULTS, promptFile: file })
     expect(l).toEqual({
       args: ['--plugin-dir', join(resources, 'decision-protocol'), '--append-system-prompt-file', file, '--settings', sessionSettings(resources)],
-      env: { DECISION_IDE_DB: '/data/board.db', DECISION_IDE_APP: '1' }
+      env: { DECISION_IDE_DB: '/data/board.db', DECISION_IDE_APP: '1', ...PATH_TOO }
     })
     expect(readFileSync(file, 'utf8')).toBe([read('protocol.md'), read('profiles/developer.md'), read('tickets-ask.md')].join('\n'))
-    expect(statSync(file).mode & 0o777).toBe(0o600)
+    if (!WINDOWS) expect(statSync(file).mode & 0o777).toBe(0o600)
     expect(existsSync(join(resources, 'decision-protocol/.claude-plugin/plugin.json'))).toBe(true)
   })
 
@@ -78,7 +81,7 @@ describe('protocolLaunch', () => {
       expect(DEFAULTS.recordClaudeUsage).toBe(true)
       const args = launch(true, ['/work/skills'])
       expect(args.slice(-4)).toEqual(['--add-dir', '/work/skills', '--settings', sessionSettings(resources)])
-      expect(JSON.parse(args[args.length - 1])).toEqual({ statusLine: { type: 'command', command: `'${join(resources, 'decision-protocol/bin/signoff')}' hook statusline` } })
+      expect(JSON.parse(args[args.length - 1])).toEqual({ statusLine: { type: 'command', command: WINDOWS ? 'signoff hook statusline' : `'${join(resources, 'decision-protocol/bin/signoff')}' hook statusline` } })
       expect(existsSync(join(resources, 'decision-protocol/bin/signoff'))).toBe(true)
     })
 
@@ -86,7 +89,7 @@ describe('protocolLaunch', () => {
       const file = promptFile()
       expect(protocolLaunch({ resources, db: '/data/board.db', settings: { ...DEFAULTS, recordClaudeUsage: false }, promptFile: file })).toEqual({
         args: ['--plugin-dir', join(resources, 'decision-protocol'), '--append-system-prompt-file', file],
-        env: { DECISION_IDE_DB: '/data/board.db', DECISION_IDE_APP: '1' }
+        env: { DECISION_IDE_DB: '/data/board.db', DECISION_IDE_APP: '1', ...PATH_TOO }
       })
       expect(launch(false, ['/work/skills']).join(' ')).not.toContain('statusLine')
     })

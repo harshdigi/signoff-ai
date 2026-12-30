@@ -3,7 +3,7 @@
 import { randomBytes } from 'crypto'
 import { ApprovalDesk } from '../approval-desk'
 import { Signer } from '../signer'
-import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'fs'
+import { mkdtempSync, readFileSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
@@ -16,6 +16,7 @@ import { openStore, type Store } from '../store'
 import { TerminalManager } from '../terminals'
 import { Tmux } from '../tmux'
 import { endLeftoverTestServers, endTestServer } from './test-tmux'
+import { pathWith, runnable } from './any-system'
 
 beforeAll(endLeftoverTestServers)
 
@@ -80,10 +81,10 @@ beforeEach(() => {
   deskLog = []
   dir = mkdtempSync(join(tmpdir(), 'tagy-'))
   writeFileSync(join(dir, 'agy'), FAKE)
-  chmodSync(join(dir, 'agy'), 0o755)
+  runnable(join(dir, 'agy'))
   log = join(dir, 'log.jsonl')
   writeFileSync(log, '')
-  process.env.PATH = `${dir}:${env.PATH}`
+  process.env.PATH = pathWith(dir, env.PATH)
   process.env.HOME = dir
   process.env.FAKE_LOG = log
   db = openStore(join(dir, 'board.db'))

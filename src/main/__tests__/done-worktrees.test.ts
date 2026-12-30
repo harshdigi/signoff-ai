@@ -1,9 +1,9 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { execFileSync } from 'child_process'
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'fs'
-import { tmpdir } from 'os'
-import { join } from 'path'
+import { existsSync, mkdirSync, writeFileSync } from 'fs'
+
+import { join } from 'path/posix'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { openStore, type Store } from '../store'
 import { touchSession } from '../../shared/board'
@@ -12,6 +12,7 @@ import { FIRST_SWEEP_MS, startDoneWorktreeSweep, SWEEP_EVERY_MS, sweepDoneWorktr
 import { removeSessionWorktree, sessionWorktree } from '../session-folder'
 import { DEFAULTS } from '../settings'
 import { addWorktree, ignoredFilesKept, ignoredWords, removeWorktree, SAFE_IGNORED_FOLDERS } from '../workspace'
+import { folderFor } from './any-system'
 
 const g = (cwd: string, ...a: string[]): string => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...a], { cwd, encoding: 'utf8' }).trim()
 let tmp: string
@@ -20,7 +21,7 @@ let db: Store
 
 // A repo "app" with a bare remote; .claude/worktrees is ignored, as in the real repos.
 beforeEach(() => {
-  tmp = realpathSync(mkdtempSync(join(tmpdir(), 'dw-')))
+  tmp = folderFor('dw-')
   root = join(tmp, 'app')
   mkdirSync(root)
   g(tmp, 'init', '-q', '--bare', 'remote.git')

@@ -1,10 +1,11 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'fs'
-import { tmpdir } from 'os'
-import { join } from 'path'
+import { mkdirSync, writeFileSync } from 'fs'
+
+import { join } from 'path/posix'
 import { afterEach, describe, expect, it } from 'vitest'
 import { ignored, RepoWatch } from '../repo-watch'
+import { clear, folderFor } from './any-system'
 
 // SIGNOFF-39-PROCS/D4: git runs after a file change, not on a timer.
 const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
@@ -12,7 +13,7 @@ let dir = ''
 let w: RepoWatch | null = null
 afterEach(() => {
   w?.close()
-  rmSync(dir, { recursive: true, force: true })
+  clear(dir)
 })
 
 describe('repo watch', () => {
@@ -22,7 +23,7 @@ describe('repo watch', () => {
   })
 
   it('reports a burst of edits once, after they settle', async () => {
-    dir = realpathSync(mkdtempSync(join(tmpdir(), 'rw-')))
+    dir = folderFor('rw-')
     const seen: string[] = []
     w = new RepoWatch((root) => seen.push(root), 300)
     w.set([dir])
@@ -36,21 +37,21 @@ describe('repo watch', () => {
   })
 
   it('says which paths changed, so only what they touch is read again', async () => {
-    dir = realpathSync(mkdtempSync(join(tmpdir(), 'rw-')))
+    dir = folderFor('rw-')
     mkdirSync(join(dir, 'src'))
     const seen: (string[] | null)[] = []
-    w = new RepoWatch((_root, files) => seen.push(files && [...files].sort()), 300)
+    w = new RepoWatch((_root, files) => seen.push(files && files.filter((f) => f !== 'src').sort()), 300)
     w.set([dir])
     await wait(600)
     seen.length = 0
     writeFileSync(join(dir, 'src/a.ts'), '1')
     writeFileSync(join(dir, 'b.ts'), '2')
     await wait(900)
-    expect(seen).toEqual([['b.ts', 'src/a.ts']])
+    expect(seen).toEqual([['b.ts', 'src/a.ts']]) // Windows also names the folder a file changed in
   })
 
   it('stops watching roots no longer listed', async () => {
-    dir = realpathSync(mkdtempSync(join(tmpdir(), 'rw-')))
+    dir = folderFor('rw-')
     const seen: string[] = []
     w = new RepoWatch((root) => seen.push(root), 50)
     w.set([dir])

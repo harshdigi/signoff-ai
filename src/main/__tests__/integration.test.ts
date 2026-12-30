@@ -1,6 +1,6 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'fs'
 import { execFileSync } from 'child_process'
 import { tmpdir } from 'os'
 import { join } from 'path'
@@ -8,6 +8,7 @@ import * as pty from 'node-pty'
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { disableIntegration, enableIntegration, integrationPlan, repairIntegration, shellBlock } from '../integration'
 import { OwnHost } from '../own-host'
+import { HOST, hostFolder, runnable } from './any-system'
 
 // A settings.json shaped like a real one: other settings, a docs hook, and the prototype board's hooks.
 const SETTINGS = {
@@ -105,7 +106,7 @@ describe('terminal integration', () => {
     const bin = join(home, 'bin')
     mkdirSync(bin)
     writeFileSync(join(bin, 'claude'), '#!/bin/sh\necho "plain claude $*"\n')
-    chmodSync(join(bin, 'claude'), 0o755)
+    runnable(join(bin, 'claude'))
     const out = execFileSync('zsh', ['-c', `source ${rc}; claude --version`], { env: { PATH: `${bin}:/usr/bin:/bin:/opt/homebrew/bin` } }).toString()
     expect(out).toBe('plain claude --version\n')
   })
@@ -143,9 +144,9 @@ describe('terminal integration', () => {
     const bin = join(home, 'bin')
     mkdirSync(bin)
     writeFileSync(join(bin, 'claude'), '#!/bin/sh\necho "claude [$*] in $PWD size $(stty size) shared:${DECISION_IDE_TMUX:+yes}"\n[ "$1" = stay ] && exec cat\nexit 0\n')
-    chmodSync(join(bin, 'claude'), 0o755)
-    const program = join(__dirname, '../../../resources/host/signoff-host')
-    const dir = mkdtempSync('/tmp/sh-')
+    runnable(join(bin, 'claude'))
+    const program = HOST
+    const dir = hostFolder()
     const host = new OwnHost(program, dir)
     onTestFinished(() => host.stopServer())
     const rc = join(home, 'rc.sh')

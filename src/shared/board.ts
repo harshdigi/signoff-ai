@@ -4,6 +4,7 @@ import { randomBytes } from 'crypto'
 import type { Store } from '../main/store'
 import type { Check, Hit } from './sensitive'
 import type { Impact } from './graph'
+import { slashed } from './system-paths'
 
 // Board operations shared by the app (main process) and the decide CLI.
 // Ported from the prototype's store.py + decide; same rules, same IDs, same messages.
@@ -45,7 +46,7 @@ export function touchSession(db: Store, id: string, fields: SessionFields): void
   const sets = Object.entries(fields).filter(([, v]) => v !== undefined)
   if (fields.state) need(SESSION_STATES.includes(fields.state), `bad state ${fields.state}`)
   const cols = sets.map(([k]) => `${k} = @${k}`).concat('updated_at = @updated_at').join(', ')
-  const vals = Object.fromEntries(sets.map(([k, v]) => [k, typeof v === 'boolean' ? (v ? 1 : 0) : v]))
+  const vals = Object.fromEntries(sets.map(([k, v]) => [k, typeof v === 'boolean' ? (v ? 1 : 0) : k === 'cwd' && typeof v === 'string' ? slashed(v) : v]))
   db.prepare(`UPDATE sessions SET ${cols} WHERE id = @id`).run({ ...vals, updated_at: t, id })
 }
 

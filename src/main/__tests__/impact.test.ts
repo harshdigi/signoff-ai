@@ -1,12 +1,13 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { execFileSync } from 'child_process'
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'fs'
-import { tmpdir } from 'os'
-import { join } from 'path'
+import { mkdirSync, writeFileSync } from 'fs'
+
+import { join } from 'path/posix'
 import { describe, expect, it } from 'vitest'
 import { defName, enclosing, impact, kindOf, railsConstant, readHunks } from '../impact'
 import { review } from '../workspace'
+import { folderFor } from './any-system'
 
 describe('impact helpers', () => {
   it('finds definition names in Ruby and TypeScript lines', () => {
@@ -30,7 +31,7 @@ describe('impact helpers', () => {
 
 describe('impact', () => {
   it('finds callers, entry points, specs and flags for a real change', async () => {
-    const root = realpathSync(mkdtempSync(join(tmpdir(), 'impact-')))
+    const root = folderFor('impact-')
     const w = (p: string, s: string): void => {
       mkdirSync(join(root, p, '..'), { recursive: true })
       writeFileSync(join(root, p), s)
@@ -64,7 +65,7 @@ describe('impact', () => {
   })
 
   it('marks flow doc anchors on the changed lines and flags the documented flow', async () => {
-    const root = realpathSync(mkdtempSync(join(tmpdir(), 'impact-docs-')))
+    const root = folderFor('impact-docs-')
     const g = (...a: string[]): string => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...a], { cwd: root, encoding: 'utf8' })
     mkdirSync(join(root, 'lib'))
     writeFileSync(join(root, 'lib/fee.rb'), 'def fee\n  1\nend\n')

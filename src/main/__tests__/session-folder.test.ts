@@ -1,9 +1,9 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { execFileSync } from 'child_process'
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'fs'
-import { tmpdir } from 'os'
-import { join } from 'path'
+import { existsSync, mkdirSync, writeFileSync } from 'fs'
+
+import { join } from 'path/posix'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { openStore, type Store } from '../store'
 import { setParent, touchSession } from '../../shared/board'
@@ -11,13 +11,14 @@ import { folderFields, isFallbackFolder, needFolder } from '../../shared/session
 import { moveSession, removeSessionWorktree, restoreSessionFolder, sessionWorktree, unsavedWords } from '../session-folder'
 import { readBoard } from '../board-state'
 import { removedHere, sessionsHere } from '../../renderer/src/ide/session-list'
+import { folderFor } from './any-system'
 
 const home = process.env.HOME
 let tmp: string
 let db: Store
 const g = (cwd: string, ...a: string[]): string => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...a], { cwd, encoding: 'utf8' }).trim()
 const repo = (): string => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'sf-repo-')))
+  const root = folderFor('sf-repo-')
   g(root, 'init', '-q', '-b', 'main')
   g(root, 'commit', '-q', '--allow-empty', '-m', 'init')
   return root
@@ -26,7 +27,7 @@ const row = (id: string): { cwd: string | null; branch: string | null; ticket: s
   db.prepare('SELECT cwd, branch, ticket FROM sessions WHERE id = ?').get(id) as { cwd: string | null; branch: string | null; ticket: string | null }
 
 beforeEach(() => {
-  tmp = realpathSync(mkdtempSync(join(tmpdir(), 'sf-')))
+  tmp = folderFor('sf-')
   db = openStore(join(tmp, 'b.db'))
 })
 afterEach(() => { process.env.HOME = home })

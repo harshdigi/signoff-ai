@@ -1,6 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { dirname } from 'path'
+import { fromShell, isFullPath } from '../shared/system-paths'
 
 // Folders a shell command writes into, for Files changed (SIGNOFF-50). A folder counts only when a write lands in it:
 // - a git command that changes the repo (apply, commit, am, cherry-pick, add, mv, rm, restore, stash pop), in the
@@ -8,12 +9,12 @@ import { dirname } from 'path'
 // - `git worktree add <path>`: the new worktree only, not the repo it was made from;
 // - `patch`: the current folder;
 // - rm, cp and mv targets, sed -i and tee files, and > or >> redirects: the folder of the path written.
-// Writes to /dev/null, temp folders (/tmp, /private/tmp, /var/folders) and paths built from variables or globs
+// Writes to /dev/null, temp folders (/tmp, /private/tmp, /var/folders, Windows' AppData/Local/Temp) and paths built from variables or globs
 // do not count, nor does anything inside a heredoc body (inline scripts).
 // Before this, any write-looking text anywhere in the command (`>/dev/null`, `rm` of a scratch file, `=>` in a heredoc)
 // counted every folder the command cd'd into, so a session that only read a repo showed that repo's whole branch.
 
-const TEMP = /^(\/dev\/|\/tmp\/|\/private\/tmp\/|\/private\/var\/folders\/|\/var\/folders\/)/
+const TEMP = /^(\/dev\/|\/tmp\/|\/private\/tmp\/|\/private\/var\/folders\/|\/var\/folders\/|[a-z]:\/users\/[^/]+\/appdata\/local\/temp\/)/i
 const GIT_WRITES = new Set(['apply', 'commit', 'am', 'cherry-pick', 'add', 'mv', 'rm', 'restore'])
 
 // Drop heredoc bodies: from a line with <<WORD (or <<'WORD', <<"WORD", <<-WORD) up to the line that is just WORD.
@@ -40,10 +41,11 @@ function words(segment: string): string[] {
 const unknowable = (p: string): boolean => /[$*?`]/.test(p)
 
 // An absolute (or ~) path made concrete, or null when it cannot be known here.
-function absolute(p: string, cwd: string | null, home: string): string | null {
+function absolute(given: string, cwd: string | null, home: string): string | null {
+  const p = fromShell(given)
   if (!p || unknowable(p)) return null
   if (p.startsWith('~/')) return home + p.slice(1)
-  if (p.startsWith('/')) return p
+  if (isFullPath(p)) return p
   return cwd ? `${cwd}/${p}` : null
 }
 

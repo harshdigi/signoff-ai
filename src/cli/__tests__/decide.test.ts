@@ -11,6 +11,8 @@ import { answer, postDecision, queueMessage, submitReview } from '../../shared/b
 import { saveSettings } from '../../main/settings'
 import { REQUIREMENT_ITEM, RESULT_ITEM, setAutonomy } from '../../shared/autonomy'
 import { GOD_MODE_BRIEF, setGodMode } from '../../shared/project-map'
+import { pathWith, runnable } from '../../main/__tests__/any-system'
+import { slashed } from '../../shared/system-paths'
 
 // Runs the bundled CLI (npm run build:cli first; `npm test` does it) against a throwaway store.
 const CLI = join(__dirname, '../../../out/cli/decide.cjs')
@@ -186,7 +188,7 @@ describe('decide CLI', () => {
       env: { PATH: process.env.PATH!, DECISION_IDE_DB: join(dir, 'board.db'), CLAUDE_CODE_SESSION_ID: 'test-runner' }
     })
     const out = JSON.parse(r.stdout)
-    expect([realpathSync(out.cwd), out.ticket]).toEqual([realpathSync(dir), 'ABC-9'])
+    expect([realpathSync(out.cwd), out.ticket]).toEqual([slashed(realpathSync(dir)), 'ABC-9'])
   })
 
   it('register --cwd moves the session to that folder and reads its branch there; a missing folder is refused', () => {
@@ -222,9 +224,9 @@ describe('decide CLI', () => {
   })
 
   it('session-start from $HOME or a folder outside git keeps the recorded folder and transcript, gone or not', () => {
-    const home = realpathSync(mkdtempSync(join(tmpdir(), 'home-')))
-    const plain = realpathSync(mkdtempSync(join(tmpdir(), 'plain-')))
-    const wt = join(realpathSync(dir), 'wt')
+    const home = slashed(realpathSync(mkdtempSync(join(tmpdir(), 'home-'))))
+    const plain = slashed(realpathSync(mkdtempSync(join(tmpdir(), 'plain-'))))
+    const wt = join(slashed(realpathSync(dir)), 'wt')
     mkdirSync(wt)
     decide([...S, 'register', '--cwd', wt])
     const db = openStore(join(dir, 'board.db'))
@@ -239,7 +241,7 @@ describe('decide CLI', () => {
   })
 
   it('session-start in a git folder for a session with no folder yet registers it there, as before', () => {
-    const repo = realpathSync(mkdtempSync(join(tmpdir(), 'repo-')))
+    const repo = slashed(realpathSync(mkdtempSync(join(tmpdir(), 'repo-'))))
     execFileSync('git', ['init', '-q', '-b', 'KA-3-fix'], { cwd: repo })
     decide(['hook', 'session-start'], {}, JSON.stringify({ session_id: 'fresh', cwd: repo, transcript_path: '/t/fresh.jsonl' }))
     const db = openStore(join(dir, 'board.db'))
@@ -358,7 +360,7 @@ describe('decide CLI', () => {
 
   it('"stop asking" holds for every worktree of that project, and only for it (SIGNOFF-72)', () => {
     const git = (cwd: string, ...a: string[]): void => void execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd })
-    const [shop, blog, tree] = ['shop', 'blog', 'shop-tree'].map((n) => join(realpathSync(dir), n))
+    const [shop, blog, tree] = ['shop', 'blog', 'shop-tree'].map((n) => slashed(join(realpathSync(dir), n)))
     for (const r of [shop, blog]) { mkdirSync(r); git(r, 'init', '-q'); git(r, 'commit', '-q', '--allow-empty', '-m', 'x') }
     git(shop, 'worktree', 'add', '-q', tree)
     decide([...S, 'register'])
@@ -375,7 +377,7 @@ describe('decide CLI', () => {
   })
 
   it('propose: with a code graph, lists what else the change affects; a broken graph is said, not fatal (SIGNOFF-46-GRAPH)', () => {
-    const repo = realpathSync(dir)
+    const repo = slashed(realpathSync(dir))
     execFileSync('git', ['init', '-q'], { cwd: repo })
     mkdirSync(join(repo, 'graphify-out'))
     writeFileSync(join(repo, 'graphify-out', 'graph.json'), JSON.stringify({
@@ -384,8 +386,9 @@ describe('decide CLI', () => {
     }))
     const bin = join(repo, 'bin')
     mkdirSync(bin)
-    writeFileSync(join(bin, 'graphify'), '#!/bin/sh\necho "$@" >> "$GRAPHIFY_LOG"\n[ -n "$GRAPHIFY_FAIL" ] && { echo "graph broke" >&2; exit 1; }\nexit 0\n', { mode: 0o755 })
-    const env = { PATH: `${bin}:${process.env.PATH}`, GRAPHIFY_LOG: join(repo, 'g.log') }
+    writeFileSync(join(bin, 'graphify'), '#!/bin/sh\necho "$@" >> "$GRAPHIFY_LOG"\n[ -n "$GRAPHIFY_FAIL" ] && { echo "graph broke" >&2; exit 1; }\nexit 0\n')
+    runnable(join(bin, 'graphify'))
+    const env = { PATH: pathWith(bin, process.env.PATH), GRAPHIFY_LOG: join(repo, 'g.log') }
     decide([...S, 'register', '--cwd', repo], env)
     writeFileSync(join(repo, 'm.diff'), '# db/migrate/x.rb  (new)\n+add_column :x, :y\n')
     expect(decide([...S, 'propose', '--ticket', 'ABC-1', '--title', 'Mig', '--patch', 'm.diff'], env).out)
@@ -401,7 +404,7 @@ describe('decide CLI', () => {
   })
 
   it('propose: lists related paths not changed, the other callers of what the diff calls (SIGNOFF-51)', () => {
-    const repo = realpathSync(dir)
+    const repo = slashed(realpathSync(dir))
     execFileSync('git', ['init', '-q'], { cwd: repo })
     mkdirSync(join(repo, 'graphify-out'))
     writeFileSync(join(repo, 'graphify-out', 'graph.json'), JSON.stringify({
@@ -410,8 +413,9 @@ describe('decide CLI', () => {
     }))
     const bin = join(repo, 'bin')
     mkdirSync(bin)
-    writeFileSync(join(bin, 'graphify'), '#!/bin/sh\nexit 0\n', { mode: 0o755 })
-    const env = { PATH: `${bin}:${process.env.PATH}` }
+    writeFileSync(join(bin, 'graphify'), '#!/bin/sh\nexit 0\n')
+    runnable(join(bin, 'graphify'))
+    const env = { PATH: pathWith(bin, process.env.PATH) }
     decide([...S, 'register', '--cwd', repo], env)
     writeFileSync(join(repo, 'p.diff'), '# app/pay.rb\n@@ -1 +1 @@\n-a\n+b\n')
     expect(decide([...S, 'propose', '--ticket', 'ABC-1', '--title', 'Pay', '--patch', 'p.diff'], env).out)
@@ -421,7 +425,7 @@ describe('decide CLI', () => {
   })
 
   it('map: add checks the name near the line, then link, prop, trace and show build on the repo map (SIGNOFF-51)', () => {
-    const repo = realpathSync(dir)
+    const repo = slashed(realpathSync(dir))
     execFileSync('git', ['init', '-q'], { cwd: repo })
     mkdirSync(join(repo, 'app'))
     writeFileSync(join(repo, 'app', 'otp.rb'), 'class OtpService\n  EXPIRES_IN = 5\n  def verify(code)\n  end\nend\n')
@@ -445,7 +449,7 @@ describe('decide CLI', () => {
   })
 
   it('map: a session in a folder that holds several repos uses --repo, and says so when it is missing (SIGNOFF-51)', () => {
-    const parent = realpathSync(dir)
+    const parent = slashed(realpathSync(dir))
     const repo = join(parent, 'svc')
     mkdirSync(join(repo, 'app'), { recursive: true })
     execFileSync('git', ['init', '-q'], { cwd: repo })
@@ -458,7 +462,7 @@ describe('decide CLI', () => {
   })
 
   it('map add --suggested --reason records a candidate; show lists suggestions apart (SIGNOFF-51)', () => {
-    const repo = realpathSync(dir)
+    const repo = slashed(realpathSync(dir))
     execFileSync('git', ['init', '-q'], { cwd: repo })
     mkdirSync(join(repo, 'app'))
     writeFileSync(join(repo, 'app', 'otp.rb'), 'class OtpService\nend\n')
@@ -495,12 +499,13 @@ describe('decide CLI', () => {
     execFileSync('git', ['init', '-q'], { cwd: dir })
     const bin = join(dir, 'bin')
     mkdirSync(bin)
-    writeFileSync(join(bin, 'graphify'), '#!/bin/sh\necho "ran: $@"\n', { mode: 0o755 })
-    const env = { PATH: `${bin}:${process.env.PATH}` }
+    writeFileSync(join(bin, 'graphify'), '#!/bin/sh\necho "ran: $@"\n')
+    runnable(join(bin, 'graphify'))
+    const env = { PATH: pathWith(bin, process.env.PATH) }
     expect(decide(['graph', 'query', 'refund'], env).err).toBe('signoff: no code graph for this repo yet (the user builds it in Settings → Code graph)')
     mkdirSync(join(dir, 'graphify-out'))
     writeFileSync(join(dir, 'graphify-out', 'graph.json'), '{"nodes":[],"edges":[]}')
-    const top = realpathSync(dir)
+    const top = slashed(realpathSync(dir))
     // The update before it runs quietly; only the answer is printed.
     expect(decide(['graph', 'affected', 'Refund'], env).out).toBe(`ran: affected Refund --graph ${top}/graphify-out/graph.json`)
   })
@@ -617,7 +622,7 @@ describe('decide CLI', () => {
     expect(decide([...S, 'subtask', 'add', '--ticket', 'ABC-9', '--title', 'Session status'])).toMatchObject({ code: 0, out: 'ABC-9 #1 [planned] Session status' })
     const db = openStore(join(dir, 'board.db'))
     expect(db.prepare("SELECT context, if_wrong FROM decisions WHERE id = 'ABC-9/D1'").get()).toEqual({ context: JSON.stringify(['Status is new', 'Partners lack ids']), if_wrong: 'Easy to add later' })
-    expect(db.prepare("SELECT key, folder FROM tickets WHERE key = 'ABC-9'").get()).toEqual({ key: 'ABC-9', folder: realpathSync(dir) })
+    expect(db.prepare("SELECT key, folder FROM tickets WHERE key = 'ABC-9'").get()).toEqual({ key: 'ABC-9', folder: slashed(realpathSync(dir)) })
     db.close()
   })
 

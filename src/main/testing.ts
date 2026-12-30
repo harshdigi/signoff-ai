@@ -3,7 +3,7 @@
 import { isInside, relativePath } from '../shared/system-paths'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'fs'
 import { tmpdir } from 'os'
-import { basename, dirname, join } from 'path'
+import { basename, dirname, join, posix } from 'path'
 import { runGit } from './git-run'
 import { inUserShell, type TerminalManager } from './terminals'
 
@@ -62,7 +62,7 @@ export function relatedSpecs(fw: Framework, changed: string[], all: string[]): s
       if (ctrl) candidates.push(`spec/requests/${ctrl[1]}_spec.rb`, `spec/requests/${ctrl[1]}_controller_spec.rb`)
     } else if (fw === 'pytest' && f.endsWith('.py')) {
       const name = basename(f, '.py')
-      candidates.push(join(dirname(f), `test_${name}.py`), `tests/test_${name}.py`, join('tests', dirname(f), `test_${name}.py`))
+      candidates.push(posix.join(dirname(f), `test_${name}.py`), `tests/test_${name}.py`, posix.join('tests', dirname(f), `test_${name}.py`))
     } else if (fw === 'go' && f.endsWith('.go')) {
       candidates.push(f.replace(/\.go$/, '_test.go'))
     } else if ((fw === 'vitest' || fw === 'jest') && /\.[cm]?[jt]sx?$/.test(f)) {
@@ -70,7 +70,7 @@ export function relatedSpecs(fw: Framework, changed: string[], all: string[]): s
       const name = basename(f, ext)
       const dir = dirname(f)
       for (const kind of ['test', 'spec']) for (const e of [ext, '.ts', '.tsx', '.js'])
-        candidates.push(join(dir, `${name}.${kind}${e}`), join(dir, '__tests__', `${name}.${kind}${e}`))
+        candidates.push(posix.join(dir, `${name}.${kind}${e}`), posix.join(dir, '__tests__', `${name}.${kind}${e}`))
     }
     for (const c of candidates) if (have.has(c)) out.add(c)
   }
@@ -78,17 +78,23 @@ export function relatedSpecs(fw: Framework, changed: string[], all: string[]): s
 }
 
 // target: one spec (file, or file:line for one example) or several files. out: where the machine-readable report goes.
+// Windows: PowerShell runs it. A ' inside quotes is written twice, and npx is named npx.cmd: plain npx is a script there,
+// which Windows refuses to run unless you allowed scripts.
 // npx --no: never download a missing tool (it would stop and prompt); fail with a clear message instead.
-export function command(fw: Framework, target: string | string[], out: string): string {
-  const q = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`
+export function command(fw: Framework, target: string | string[], out: string, windows = process.platform === 'win32'): string {
+  const q = (s: string): string => `'${s.replace(/'/g, windows ? `''` : `'\\''`)}'`
+  const npx = windows ? 'npx.cmd' : 'npx'
   const targets = Array.isArray(target) ? target : [target]
   const files = targets.map((t) => q(t.replace(/:\d+$/, ''))).join(' ')
   if (fw === 'rspec') return `bundle exec rspec ${targets.map(q).join(' ')} --format progress --format json --out ${q(out)}`
-  if (fw === 'vitest') return `npx --no vitest run ${files} --reporter=default --reporter=json --outputFile=${q(out)}`
+  if (fw === 'vitest') return `${npx} --no vitest run ${files} --reporter=default --reporter=json --outputFile=${q(out)}`
   if (fw === 'pytest') return `python -m pytest ${files} --junitxml=${q(out)}`
   if (fw === 'go') return `go test -json ${[...new Set(targets.map((t) => './' + dirname(t.replace(/:\d+$/, ''))))].map(q).join(' ')} | tee ${q(out)}`
-  return `npx --no jest ${files} --json --outputFile=${q(out)}`
+  return `${npx} --no jest ${files} --json --outputFile=${q(out)}`
 }
+
+// PowerShell's tee (go's report) writes UTF-16, which starts with these two bytes.
+export const reportText = (bytes: Buffer): string => (bytes[0] === 0xff && bytes[1] === 0xfe ? bytes.subarray(2).toString('utf16le') : bytes.toString('utf8'))
 
 type RspecJson = { examples?: { full_description: string; status: string; file_path: string; line_number: number; exception?: { class: string; message: string } }[]; summary_line?: string }
 type JestJson = { testResults?: { name: string; assertionResults?: { fullName: string; status: string; failureMessages?: string[]; location?: { line: number } }[] }[]; numPassedTests?: number; numFailedTests?: number; numPendingTests?: number }
@@ -216,7 +222,7 @@ export class TestRunner {
     const out = this.reports.get(r.id)!
     r.finished_at = Date.now()
     try {
-      const rep = parseReport(r.framework, r.root, readFileSync(out, 'utf8'))
+      const rep = parseReport(r.framework, r.root, reportText(readFileSync(out)))
       r.examples = rep.examples
       r.summary = rep.summary
       r.status = rep.examples.some((e) => e.status === 'failed') ? 'failed' : rep.examples.length ? 'passed' : 'error'

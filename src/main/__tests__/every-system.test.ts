@@ -23,10 +23,10 @@ const folder = (): string => {
   mkdirSync(dir)
   return slashed(realpathSync(dir))
 }
-const until = async (cond: () => boolean, what: string, ms = 15_000): Promise<void> => {
+const until = async (cond: () => boolean, what: string, ms = 15_000, seen = (): string => ''): Promise<void> => {
   const end = Date.now() + ms
   while (!cond()) {
-    if (Date.now() > end) throw new Error(`still not after ${ms} ms: ${what}`)
+    if (Date.now() > end) throw new Error(`still not after ${ms} ms: ${what}\n${seen()}`)
     await new Promise((r) => setTimeout(r, 20))
   }
 }
@@ -89,7 +89,7 @@ describe('a session on Signoff\'s own host', () => {
     h.key('s', 'Enter')
     await until(() => shows(h, 'got <ünd so weiter>'), 'the line came back')
     h.view('s').resize(120, 30)
-    await until(() => shows(h, 'now 120x30'), 'the program saw the size')
+    await until(() => shows(h, 'now 120x30'), 'the program saw the size', 15_000, () => screen(h))
   }, 30_000)
 
   it('keeps running when the app closes, and is there again with its screen', async () => {
