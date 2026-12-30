@@ -61,6 +61,11 @@ const api = {
     send: (f: Feedback): Promise<void> => ipcRenderer.invoke('feedback:send', f),
     onOpen: (cb: () => void) => subscribe<null>('feedback:open', cb)
   },
+  // For the maker's failure reports (main/failure-watch.ts): cleaned there, before anything is kept.
+  failures: {
+    window: (message: string, stack: string): void => ipcRenderer.send('failure:window', message, stack),
+    setup: (step: string, code: number): void => ipcRenderer.send('failure:setup', step, code)
+  },
   // "Stop asking me for this" (shared/standing.ts): offered after you approved one kind ten times in a row in a project.
   standing: {
     onOffer: (cb: (o: StandingOffer) => void) => subscribe<StandingOffer>('standing:offer', cb),

@@ -1,5 +1,6 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { FAILURE_KINDS, type FailureReport } from '../../../shared/failures'
 import { useState } from 'react'
 import { useAccess } from './use-access'
 import { accessCard, COUNTS_OFF, hiddenForNow, NEVER_SENT, noticeLine, SENT, STILL_YOURS, type AccessOn, type AccessView } from '../../../shared/access-view'
@@ -77,7 +78,22 @@ function AccessDialog({ view, close }: { view: AccessOn; close: () => void }): R
 }
 
 // Settings → General → Account.
-export function AccountSettings({ sendCounts, setSendCounts }: { sendCounts: boolean; setSendCounts: (on: boolean) => void }): React.JSX.Element {
+function FailureList({ title, reports }: { title: string; reports: FailureReport[] }): React.JSX.Element | null {
+  if (!reports.length) return null
+  return (
+    <details>
+      <summary className="meta">{title} ({reports.length})</summary>
+      {reports.map((r, i) => (
+        <div key={i} className="meta">
+          <div>{FAILURE_KINDS[r.kind]} · {r.count === 1 ? 'once' : `${r.count} times`} · {r.last} · version {r.version} · {r.system}</div>
+          <pre>{r.error}{r.where && `\n${r.where}`}</pre>
+        </div>
+      ))}
+    </details>
+  )
+}
+
+export function AccountSettings({ sendFailures, setSendFailures, sendCounts, setSendCounts }: { sendFailures: boolean; setSendFailures: (on: boolean) => void; sendCounts: boolean; setSendCounts: (on: boolean) => void }): React.JSX.Element {
   const view = useAccess()
   if (!view) return <div className="meta">Loading…</div>
   if (!view.on) return <div className="meta">This copy was built without the account service. It has no sign-in and sends nothing.</div>
@@ -95,6 +111,9 @@ export function AccountSettings({ sendCounts, setSendCounts }: { sendCounts: boo
       <div className="meta">What the app sends: {SENT} {NEVER_SENT}</div>
       <label className="inline"><input type="checkbox" checked={sendCounts} onChange={(e) => setSendCounts(e.target.checked)} /> Send the daily totals</label>
       {sendCounts && view.counts.map((d) => <div key={d.day} className="meta">{d.day}: sessions started {d.sessions} · cards answered {d.cards} · reviews signed off {d.reviews}</div>)}
+      <label className="inline"><input type="checkbox" checked={sendFailures} onChange={(e) => setSendFailures(e.target.checked)} /> Tell the maker when something breaks</label>
+      {sendFailures && <FailureList title="Waiting to be sent" reports={view.failures.waiting} />}
+      <FailureList title="Sent, exactly like this" reports={view.failures.sent.map((s) => s.report)} />
     </>
   )
 }

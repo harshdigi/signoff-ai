@@ -49,7 +49,8 @@ const MAX_IMAGE_BYTES = 5 * 1024 * 1024
 export type ChatStatus = { session: string; running: boolean; busy: boolean; sending: boolean; terminal: string | null; menu: TerminalMenu | null }
 export type Handoff = { from: string; to: string; reason: 'auto' | 'manual' }
 // approvals, cli: for Antigravity sessions (agy.ts): their permission prompts, and the start-up brief from the CLI hook.
-type Deps = { mayStart: () => void; settings: () => Settings; files: (cwd: string) => string[] | Promise<string[]>; attachments: string; host: SessionHost; copies: TranscriptCopies; approvals: ApprovalDesk; cli: RunCli }
+type Deps = { mayStart: () => void; failed?: (what: string) => void; // failed: for the maker's failure reports (failures.ts)
+  settings: () => Settings; files: (cwd: string) => string[] | Promise<string[]>; attachments: string; host: SessionHost; copies: TranscriptCopies; approvals: ApprovalDesk; cli: RunCli }
 
 // Claude Code asks once per folder whether to trust it, and its default answer is "No, exit": typing a message there
 // would answer it and end the session. E.g. "Quick safety check: Is this a project you created or one you trust?".
@@ -822,6 +823,7 @@ export class ChatManager {
     const crash = c.owned ? endedActivity(a) : null
     if (crash) {
       recordActivity(this.db, session, crash, Date.now())
+      this.deps.failed?.('Claude Code ended unexpectedly')
       this.note(session, { type: 'notice', text: 'Claude Code ended unexpectedly. Resume it from the sidebar; the conversation is saved.' })
     } else if (a?.status !== 'crashed') this.markIdle(session)
     this.emitStatus(session)
@@ -845,6 +847,7 @@ export class ChatManager {
   // and Open terminal (undelivered: the note's actions), and the chat is no longer shown as busy with it.
   private notDelivered(session: string, c: Chat, text: string): void {
     c.undelivered = text
+    this.deps.failed?.('Claude Code did not take a message in')
     this.note(session, { type: 'error', undelivered: true, text: 'Your message was typed into the terminal, but Claude Code did not take it in. Press Enter to send it, open the terminal, or send it again.' })
     if (this.chats.get(session) !== c || c.queue.length || c.typing || c.turnRunning) return
     c.busy = false

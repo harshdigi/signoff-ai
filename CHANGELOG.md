@@ -46,6 +46,10 @@ the rest of the work since 1.0.8 is described in the pull request and will be wr
   computer) 10 times in a row in a project, the app offers to stop asking for it there. Settings → Working with Claude →
   Stopped asking lists them, with "Ask me again". Deploys, merges, deletes, messages, money and secrets always ask.
 
+- **The maker hears about crashes.** When the app crashes, a window freezes or a chat cannot start, a short report goes out:
+  the error, where in the app it happened, your system and how often. Never your code, prompts, paths or names. Settings →
+  General → Account shows each one word for word, and turns them off.
+
 ### Better
 - Every go-ahead says what kind it is, so Full auto recognises "commit and push" and builds, and asks less.
 - Claude can mark a change sensitive only by naming the file and the risk. Your own rules are unchanged.

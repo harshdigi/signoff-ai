@@ -6,7 +6,7 @@ import { userShell } from './user-shell'
 import { app, BrowserWindow, dialog, ipcMain, Notification, safeStorage } from 'electron'
 
 import { writeSync } from 'fs'
-import { homedir } from 'os'
+import { homedir, hostname, userInfo } from 'os'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { openStore, storeVersion, type Store } from './store'
@@ -77,7 +77,9 @@ import { registerJobsIpc } from './ipc-jobs'
 import { registerGateIpc } from './ipc-gate'
 import { addToHelp, addWalkthroughToHelp, registerTourIpc } from './ipc-tour'
 import { dailyCounts, usageSoFar } from './daily-counts'
-import { openAccessDesk, registerAccessIpc } from './ipc-access'
+import { hasAccountService, openAccessDesk, registerAccessIpc } from './ipc-access'
+import { Failures, givenNames, SEND_AFTER_MS } from './failures'
+import { registerFailureIpc, watchFailures } from './failure-watch'
 import { addLayoutToView } from './layout-menu'
 import { clearTour } from './tour'
 import { TranscriptCopies } from './transcript-copies'
@@ -238,6 +240,22 @@ app.whenReady().then(() => {
   ipcMain.handle('window:isFullScreen', () => mainWindow?.isFullScreen() ?? false) // after guardIpc: only the app's page may ask
   denyPermissions()
   lockDataDir(app.getPath('userData'))
+  // From here on, what breaks is kept for the maker (failures.ts): cleaned, only in a build with sign-in, unless turned off.
+  const opened = (): Store | undefined => store as Store | undefined // not open yet: nothing is known of you but your user name
+  let sendSoon: NodeJS.Timeout | null = null
+  const failures = new Failures({
+    dir: app.getPath('userData'), version: app.getVersion(), system: `${process.platform} ${process.getSystemVersion()} ${process.arch}`,
+    enabled: () => { const db = opened(); return hasAccountService() && (!db || getSettings(db).sendFailures) },
+    names: () => { const db = opened(); return [userInfo().username, hostname(), ...(db ? givenNames(db) : [])] },
+    recorded: () => { sendSoon ??= setTimeout(() => { sendSoon = null; void sendFailures() }, SEND_AFTER_MS) }
+  })
+  let sendFailures = async (): Promise<void> => {} // until sign-in is set up below; the reports wait
+  if (hasAccountService()) {
+    failures.started()
+    app.on('quit', () => failures.closed())
+    watchFailures(app, process, failures)
+    registerFailureIpc(ipcMain, failures)
+  }
   const dbPath = join(app.getPath('userData'), 'board.db')
   const files = appFiles()
   // Developer tools (developer-mode.ts): add-ons, their language servers, Customize Signoff and your own build.
@@ -345,14 +363,17 @@ app.whenReady().then(() => {
   const firstKeep = settleCopyRetention(store, copies.size() > 0)
   if (firstKeep !== null) console.log(`conversation copies are kept ${copyDaysLabel(firstKeep).toLowerCase()} (Settings → Saved conversations changes it)`)
   // Sign-in, locks and update notices (SIGNOFF-68); a build without the account service allows everything.
-  const access = openAccessDesk(userData, keychain, () => (getSettings(store).sendDailyCounts ? dailyCounts(store) : []), () => usageSoFar(store), () => {
+  const access = openAccessDesk(userData, keychain, () => (getSettings(store).sendDailyCounts ? dailyCounts(store) : []), () => usageSoFar(store), failures, () => {
     sendTo(mainWindow, 'access:changed', null)
     updateNotifier.check()
   })
   registerAccessIpc(access)
+  sendFailures = access.sendFailures
+  app.on('before-quit', onStoreChange(store, () => failures.forgetIfOff())) // turned off in Settings: what waits is deleted
   const chat = new ChatManager(store, (cwd) => ({ ...claude(cwd), decide: join(files.resources, 'decision-protocol/bin/decide') }), {
     settings: () => getSettings(store),
     mayStart: access.need,
+    failed: (what) => failures.record('chat-start', what),
     files: async (cwd) => (await changes(cwd)).files.map((f) => f.path),
     attachments: join(app.getPath('userData'), 'attachments'),
     host: hosts,
@@ -643,7 +664,7 @@ app.whenReady().then(() => {
   }
   app.on('before-quit', () => lsp.killAll())
   app.on('before-quit', () => clearInterval(watchTimer))
-  const stopIde = registerIdeIpc(store, chat, terminals, new TestRunner(terminals), pipeline, new Teams(store, chat), copies, () => mainWindow, { signer, desk: approvals }, (report) => { reportFor = report })
+  const stopIde = registerIdeIpc(store, chat, terminals, new TestRunner(terminals), pipeline, new Teams(store, chat), copies, () => mainWindow, { signer, desk: approvals }, (report) => { reportFor = report }, failures)
   // Factory jobs (SIGNOFF-62): looked at when the store changes. Looking never starts a session (job-watch.ts).
   app.on('before-quit', registerJobsIpc(store, { who: (decision) => signer.who(store, 'decision', decision), sealed: gateSeal.sealed, runs: (s) => chat.runsAnywhere(s), log: (line) => console.log(line) }))
   app.on('before-quit', () => {

@@ -1,5 +1,6 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import type { FailuresView } from './failures'
 import type { AccessNotice, AccessState } from './access'
 import type { Usage } from './feedback'
 
@@ -12,6 +13,7 @@ export type AccessView =
     canPay: boolean; canContribute: boolean; requested: boolean // requested: you asked for an invite in this run
     counts: DayCounts[]             // the daily totals the next check sends; empty: turned off
     usage: Usage                    // how much you have used the app: when to ask for feedback; never sent
+    failures: FailuresView          // what broke: waiting to be sent, and sent (shared/failures.ts)
     checkedAt: number | null; problem: string | null
     signingIn: boolean; signInProblem: string | null // signingIn: waiting for you in the browser
   }
@@ -20,8 +22,8 @@ export type AccessPage = 'pay' | 'contribute' | 'update' | 'sign-in'
 
 // A day's totals, as sent. day: "2027-01-31", local.
 export type DayCounts = { day: string; sessions: number; cards: number; reviews: number }
-export const SENT = 'Your email address, the app version, when the app last checked in, and three totals a day: sessions started, cards answered, reviews signed off.'
-export const COUNTS_OFF = 'You can turn the daily totals off in Settings.'
+export const SENT = 'Your email address, the app version, when the app last checked in, and three totals a day: sessions started, cards answered, reviews signed off. When something breaks: the error, where in the app it happened, your system and how often.'
+export const COUNTS_OFF = 'You can turn the daily totals and the failure reports off in Settings.'
 export const NEVER_SENT = 'Never your code, prompts, files, repo names or tickets.'
 // The same promise under every stop.
 export const STILL_YOURS = 'Running sessions finish. You can still read everything, answer open cards and copy your work.'
