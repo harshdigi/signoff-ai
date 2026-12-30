@@ -22,7 +22,7 @@ import { TestRunner } from './testing'
 import { Pipeline } from './pipeline'
 import { Teams } from './teams'
 import { OwnHost } from './own-host'
-import { SessionHosts } from './session-hosts'
+import { sessionHostKind, SessionHosts } from './session-hosts'
 import { Tmux } from './tmux'
 import { ensureUtf8Locale, loadShellPath, withShellPath } from './shell-env'
 import { holdIpcUntilShellPath } from './ipc-shell-path'
@@ -37,10 +37,11 @@ import { registerBackgroundIpc, rememberFunesEntry } from './ipc-background'
 import { pullRequestOf, startDoneWorktreeSweep } from './done-worktrees'
 import { appWorktrees } from './app-worktrees'
 import { defineCheck } from './checks'
+import { processList } from '../shared/process-list'
 import { parsePs, parseTop, withFootprint, type Row } from './processes'
 import { BLOATED_KB, BLOATED_MINUTES } from './idle'
 import { STUCK_AFTER_MS } from './watchdog'
-import { askToShareFunes, FUNES_QUESTION, FunesHub, funesEntry, hubPaths, SHARE_FUNES, writeShim } from './funes-hub'
+import { askToShareFunes, FUNES_QUESTION, FunesHub, funesEntry, hubPaths, SHARE_FUNES, writeShim, CAN_SHARE_FUNES } from './funes-hub'
 import { viewing } from './visibility'
 import { execFile, spawn } from 'child_process'
 import { promisify } from 'util'
@@ -353,7 +354,7 @@ app.whenReady().then(() => {
   registerTerminalIpc(terminals, () => mainWindow, claude, () => getWorkspace(store).current)
   // chat is made just below; a wake only happens later, from the window.
   const tmux = new Tmux(join(files.resources, 'tmux.conf'))
-  const hosts = new SessionHosts(tmux, new OwnHost(hostProgram(files.resources), hostFolder()), () => getSettings(store).sessionHost)
+  const hosts = new SessionHosts(tmux, new OwnHost(hostProgram(files.resources), hostFolder()), () => sessionHostKind(getSettings(store).sessionHost))
   const stopBoardWatch = registerBoardIpc(store, () => mainWindow, (s) => chat.wake(s), signer)
   app.on('before-quit', stopBoardWatch)
   // Signoff's own copy of each conversation: Claude Code deletes chats untouched for a while (transcript-copies.ts).
@@ -421,11 +422,11 @@ app.whenReady().then(() => {
   const funesPaths = hubPaths(app.getPath('userData'))
   const funesCommand = (): string[] => getSettings(store).funesOriginal ?? ['funes', 'mcp']
   const funesHub = new FunesHub(funesPaths.socket, funesCommand, process.env)
-  funesHub.start()
+  if (CAN_SHARE_FUNES) funesHub.start()
   // Sharing changes your funes entry in ~/.claude.json, so nothing is switched on start any more: funes set up and
   // not shared yet is asked about once, after the window shows (askFunesOnce below). Already shared stays shared.
-  writeShim(funesPaths.shim, funesPaths.socket, funesCommand())
-  const askFunesOnce = (): Promise<unknown> => askToShareFunes({
+  if (CAN_SHARE_FUNES) writeShim(funesPaths.shim, funesPaths.socket, funesCommand())
+  const askFunesOnce = async (): Promise<unknown> => CAN_SHARE_FUNES && askToShareFunes({
     entry: funesEntry(homedir()), shim: funesPaths.shim, shareFunes: getSettings(store).shareFunes,
     ask: async () => {
       const options = { type: 'question' as const, message: FUNES_QUESTION.message, detail: FUNES_QUESTION.detail, buttons: [FUNES_QUESTION.share, FUNES_QUESTION.keep], defaultId: 1, cancelId: 1 }
@@ -505,9 +506,11 @@ app.whenReady().then(() => {
   // Footprints (top, about half a second of CPU) only when a session has been quiet for 5 min, the bloated window (D7).
   // top failing: rss is used, so a bloated tool waits for the normal window; logged.
   const execAsync = promisify(execFile)
+  const listing = processList()
   const idleRows = async (): Promise<Row[]> => {
-    const { stdout } = await execAsync('ps', ['-A', '-o', 'pid=,ppid=,pcpu=,rss=,etime=,command='], { maxBuffer: 16 * 1024 * 1024 })
+    const { stdout } = await execAsync(listing.command, listing.args, { windowsHide: true, maxBuffer: 16 * 1024 * 1024 })
     const rows = parsePs(stdout)
+    if (process.platform !== 'darwin') return rows // only macOS's top reports the footprint
     if (!chat.anyQuietFor(BLOATED_MINUTES * 60_000, Date.now())) return rows
     try {
       return withFootprint(rows, parseTop((await execAsync('top', ['-l', '1', '-stats', 'pid,mem'], { maxBuffer: 16 * 1024 * 1024 })).stdout))

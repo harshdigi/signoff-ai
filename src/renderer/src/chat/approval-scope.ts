@@ -6,8 +6,9 @@
 // Shown on the card so it is clear a Claude session asks to go there. Nothing is refused because of it.
 export function outsidePath(input: Record<string, unknown>, folder: string | null): string | null {
   if (!folder) return null
-  const p = [input.file_path, input.notebook_path, input.path].find((v): v is string => typeof v === 'string' && v.startsWith('/'))
+  const p = [input.file_path, input.notebook_path, input.path].find((v): v is string => typeof v === 'string' && /^(\/|[a-z]:[\\/])/i.test(v))
   if (!p) return null
-  const root = folder.replace(/\/+$/, '')
-  return p === root || p.startsWith(root + '/') ? null : p
+  // A Windows path (C:\work): both slashes and any capitals name the same place.
+  const plain = (x: string): string => (/^[a-z]:/i.test(x) ? x.replace(/\\/g, '/').toLowerCase() : x).replace(/\/+$/, '')
+  return plain(p) === plain(folder) || plain(p).startsWith(plain(folder) + '/') ? null : p
 }

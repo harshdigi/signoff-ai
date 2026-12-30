@@ -1,5 +1,6 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { isInside } from '../shared/system-paths'
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'fs'
 import { homedir } from 'os'
 import { dirname, join, resolve } from 'path'
@@ -96,7 +97,7 @@ function findSkillDirs(cwd: string, home: string, trusted: (dir: string) => bool
   const found: string[] = []
   // Parents above what Claude Code loads by itself (above the repo root, or above the start folder outside git), up to home.
   const top = repoRoot(start) ?? start
-  for (let p = dirname(top); p !== dirname(p) && p.startsWith(resolve(home) + '/'); p = dirname(p)) if (hasClaude(p)) found.push(p)
+  for (let p = dirname(top); p !== dirname(p) && isInside(resolve(home), p); p = dirname(p)) if (hasClaude(p)) found.push(p)
   children(start, 1, found)
   const untrusted = found.filter((d) => !trusted(d))
   for (const d of untrusted) found.splice(found.indexOf(d), 1)

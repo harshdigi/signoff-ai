@@ -1,6 +1,6 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { keys, onMac } from './platform'
+import { keys, onMac, onWindows } from './platform'
 import { AccountSettings } from './Access'
 import { StandingSettings } from './StandingOffer'
 import type { Standing } from '../../../shared/standing'
@@ -134,7 +134,7 @@ export default function Settings({ close, changed, start, catalog, addons, custo
   const saver = useSaver(setS, changed)
   const dev = useDeveloperMode()
   const developer = dev.on
-  const show = { developer, mac: onMac() }
+  const show = { developer, mac: onMac(), windows: onWindows() }
   const sections = sectionsFor(show)
   const [picked, setSection] = useState<SectionId>(start?.section ?? (start?.page === 'extensions' ? 'advanced' : 'general'))
   const section = sections.some((x) => x.id === picked) ? picked : 'general'

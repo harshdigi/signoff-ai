@@ -20,6 +20,9 @@ type Conn = { socket: Socket; buf: string }
 
 export const SHIM_NAME = 'funes-mcp'
 export const SOCKET_NAME = 'funes.sock'
+// The shim is a shell script around nc, and Windows has neither: there every session runs its own funes.
+export const CAN_SHARE_FUNES = process.platform !== 'win32'
+export const NO_SHARING = 'Sharing one funes between sessions does not work on Windows yet; each session runs its own.'
 const STOPPED = { code: -32000, message: 'funes stopped; ask again' }
 const START_MS = 30_000 // funes not initialised by then: stopped, and the waiting sessions get an error
 
@@ -121,6 +124,7 @@ export class FunesHub {
   }
 
   stop(): void {
+    if (!this.server) return
     for (const c of this.conns) c.socket.destroy()
     this.server?.close()
     this.server = null

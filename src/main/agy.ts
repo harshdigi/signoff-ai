@@ -1,5 +1,6 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { programName } from '../shared/system-paths'
 import { randomUUID } from 'crypto'
 import { existsSync, readFileSync } from 'fs'
 import { homedir } from 'os'
@@ -178,7 +179,7 @@ export class AgyEngine {
     if (!s) throw new b.BoardError(`no session ${session}`)
     needFolder(s.cwd)
     const launch = this.hooks.launch(s.cwd)
-    const env: NodeJS.ProcessEnv = { ...process.env, ...launch.env, PATH: `${dirname(launch.decide)}:${process.env.PATH ?? ''}` }
+    const env: NodeJS.ProcessEnv = { ...process.env, ...launch.env, PATH: `${dirname(launch.decide)}${delimiter}${process.env.PATH ?? ''}` }
     for (const k of SESSION_VARS) delete env[k]
     // signoff finds its session from this variable, as in a Claude session.
     env.CLAUDE_CODE_SESSION_ID = session
@@ -323,7 +324,7 @@ export const isAgy = (db: Store, session: string): boolean =>
 // The agy binary: on PATH, or in ~/.local/bin where its installer puts it. null when not installed.
 export function agyBin(env: NodeJS.ProcessEnv = process.env): string | null {
   for (const d of [...(env.PATH ?? '').split(delimiter), join(homedir(), '.local', 'bin')]) {
-    if (d && existsSync(join(d, 'agy'))) return join(d, 'agy')
+    if (d && existsSync(join(d, programName('agy')))) return join(d, programName('agy'))
   }
   return null
 }

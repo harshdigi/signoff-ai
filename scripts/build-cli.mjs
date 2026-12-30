@@ -3,13 +3,14 @@
 // Bundles the decide CLI into out/cli/decide.cjs and the status hook into out/cli/hook-activity.cjs (run with node).
 // better-sqlite3 stays external (native module).
 // Then two small native programs. macOS: one binary for Apple Silicon and Intel, macOS 13 or newer, like
-// the app. Elsewhere: the machine's own cc.
+// the app. Linux: the machine's own cc. Windows: gcc (build-windows-native.mjs).
 // - signoff-cli: the signoff command, a client of the running app.
 // - signoff-host: keeps one Claude session running (src/main/own-host.ts).
 import { build } from 'esbuild'
 import { execFileSync } from 'child_process'
 import { mkdirSync, readFileSync } from 'fs'
-import { relative } from 'path'
+import { relative, resolve } from 'path'
+import { buildWindowsNative } from './build-windows-native.mjs'
 
 const sqlRaw = {
   name: 'sql-raw',
@@ -17,8 +18,8 @@ const sqlRaw = {
     // The bundle names each module in a comment; a path relative to the project keeps the builder's home folder
     // (/Users/<name>/...) out of the shipped app. The real path rides along in pluginData.
     b.onResolve({ filter: /\.sql\?raw$/ }, (a) => {
-      const abs = new URL(a.path.replace('?raw', ''), 'file://' + a.resolveDir + '/').pathname
-      return { path: relative(process.cwd(), abs), namespace: 'sql', pluginData: abs }
+      const abs = resolve(a.resolveDir, a.path.replace('?raw', ''))
+      return { path: relative(process.cwd(), abs).replaceAll('\\', '/'), namespace: 'sql', pluginData: abs }
     })
     b.onLoad({ filter: /.*/, namespace: 'sql' }, (a) => ({ contents: readFileSync(a.pluginData, 'utf8'), loader: 'text' }))
   }
@@ -29,9 +30,8 @@ await build({ ...common, entryPoints: ['src/cli/decide.ts'], outfile: 'out/cli/d
 // The status hooks run on every tool call: their own small bundle starts in a fraction of decide's time.
 await build({ ...common, entryPoints: ['src/cli/hook-activity-bin.ts'], outfile: 'out/cli/hook-activity.cjs' })
 
-// Windows: not built. The launchers there are shell scripts, so the command never ran on Windows.
 const mac = process.platform === 'darwin'
-if (process.platform === 'win32') console.log('build-cli: Windows, signoff-cli and signoff-host not built')
+if (process.platform === 'win32') buildWindowsNative({ cli: 'resources/decision-protocol/bin', host: 'resources/host' })
 else {
   mkdirSync('resources/host', { recursive: true })
   for (const [out, source, ...libs] of [['resources/decision-protocol/bin/signoff-cli', 'native/cli/signoff-cli.c'], ['resources/host/signoff-host', 'native/host/signoff-host.c', ...(mac ? [] : ['-lutil'])]]) {

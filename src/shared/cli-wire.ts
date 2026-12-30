@@ -4,10 +4,12 @@ import type { Delivery } from './delivery'
 import type { GateFact, GateRun } from './gate'
 import type { ProofKind, Who } from './proof'
 
-// How the signoff command talks to the running app (SIGNOFF-61, finding H7): a unix socket in the app's data folder.
+// How the signoff command talks to the running app (SIGNOFF-61, finding H7): a socket in the app's data folder
+//   (local-socket.ts).
 // - The command no longer runs the app's binary as Node. A small client (native/cli/signoff-cli.c) sends what was
 //   typed; the app does the work and sends back what to print.
-// - Request: one JSON line, then whatever came on the command's stdin, until the client closes its half.
+// - Request: one JSON line, then whatever came on the command's stdin, until the client closes its half (or as much as
+//   stdinBytes says).
 // - Reply: frames. One byte for the kind, four bytes for the length (big-endian), then that many bytes.
 //   out and err: text for stdout and stderr. json: a reply to the app's own questions. exit: the exit code, last.
 //   alive: empty, sent every second while the app works. A client ignores it; writing it is how the app notices
@@ -23,7 +25,8 @@ export const CLIENT_ENV = ['CLAUDE_CODE_SESSION_ID', 'CLAUDECODE', 'CLAUDE_PID',
 export type PermissionAsk = { session: string; tool: string; input: Record<string, unknown>; toolUseId?: string }
 export type Request =
   // A signoff command as typed: its words, the folder it ran in, CLIENT_ENV, and the client's process id.
-  | { op: 'run'; argv: string[]; cwd: string; env: Record<string, string>; pid: number }
+  // stdinBytes: how much input follows. Sent on Windows, where a pipe cannot be closed in one direction.
+  | { op: 'run'; argv: string[]; cwd: string; env: Record<string, string>; pid: number; stdinBytes?: number }
   // Whose answer a decision, permission prompt or review carries (shared/proof.ts); null: nobody's.
   | { op: 'who'; kind: ProofKind; ref: string }
   // A permission prompt: waits for your answer in the app. waitMs null: no limit.

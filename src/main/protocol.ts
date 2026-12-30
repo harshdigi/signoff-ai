@@ -1,7 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { readFileSync, renameSync, writeFileSync } from 'fs'
-import { join } from 'path'
+import { delimiter, join } from 'path'
 import { shellQuote } from './core-installer'
 import type { Settings } from './settings'
 
@@ -18,8 +18,10 @@ export type ClaudeLaunch = { args: string[]; env: Record<string, string> }
 
 // The value of --settings for a session: inline JSON. The command is the plugin's own signoff launcher, by its full
 // path (the status line runs outside the plugin, so there is no CLAUDE_PLUGIN_ROOT to name it by).
+// Windows: by name (protocolLaunch puts its folder on PATH), because Claude Code runs it in Git Bash or, without Git, in
+// PowerShell, and the two quote a path differently.
 export const sessionSettings = (resources: string): string =>
-  JSON.stringify({ statusLine: { type: 'command', command: `${shellQuote(join(resources, 'decision-protocol', 'bin', 'signoff'))} hook statusline` } })
+  JSON.stringify({ statusLine: { type: 'command', command: process.platform === 'win32' ? 'signoff hook statusline' : `${shellQuote(join(resources, 'decision-protocol', 'bin', 'signoff'))} hook statusline` } })
 
 // addDirs: nearby folders whose skills should load at start (skilldirs.ts), each passed as --add-dir.
 // The rules a session gets: the protocol, the user's profile, the ticket rule and their preferences.
@@ -45,7 +47,8 @@ export function protocolLaunch(p: { resources: string; db: string; settings: Set
     // DECISION_IDE_APP: marks sessions the app started, so the global terminal hooks (--terminal) stay out of them.
     // DECISION_IDE_DB: where the app's data folder is; the signoff command finds the app's socket beside it.
     // No Node and no CLI path any more (SIGNOFF-61): a session cannot run the app's binary as Node.
-    env: { DECISION_IDE_DB: p.db, DECISION_IDE_APP: '1' }
+    // Windows: signoff on PATH for the status line, and for Claude's PowerShell tool.
+    env: { DECISION_IDE_DB: p.db, DECISION_IDE_APP: '1', ...(process.platform === 'win32' ? { PATH: `${join(p.resources, 'decision-protocol', 'bin')}${delimiter}${process.env.PATH ?? ''}` } : {}) }
   }
 }
 

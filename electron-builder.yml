@@ -14,7 +14,7 @@ files:
   - '!{tsconfig.json,tsconfig.node.json,tsconfig.web.json}'
   - '!*.tsbuildinfo'
   - '!scripts/**'
-  - '!out/linux-native/**'
+  - '!out/{linux-native,windows-native}/**'
   # better-sqlite3: only the prebuilt binaries for this platform are needed at run time, not its C sources.
   - '!node_modules/better-sqlite3/{deps,src,build}/**'
   - '!node_modules/better-sqlite3/prebuilds/!(${platform}-*).node'
@@ -28,13 +28,16 @@ asarUnpack:
   - out/cli/**
   - node_modules/better-sqlite3/**
   - node_modules/node-pty/**
+# Windows: npm run build:win, on Windows or on any system with mingw-w64. Not signed: Windows asks before the first start.
 win:
-  executableName: decision-ide
+  executableName: signoff-ai
+  target:
+    - nsis
 nsis:
   artifactName: ${name}-${version}-setup.${ext}
   shortcutName: ${productName}
   uninstallDisplayName: ${productName}
-  createDesktopShortcut: always
+  createDesktopShortcut: true
 # Electron's built-in switches, set at package time (see SECURITY.md):
 # - runAsNode is off (SIGNOFF-61): the app's binary cannot be run as plain Node (ELECTRON_RUN_AS_NODE). The signoff
 #   command, every Claude Code hook, Terminal integration and the Shortcuts command go through signoff-cli, a small

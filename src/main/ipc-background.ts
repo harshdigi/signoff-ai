@@ -5,9 +5,10 @@ import { ipcMain } from 'electron'
 import { promisify } from 'util'
 import { listChecks } from './checks'
 import type { DoneKept } from './done-worktrees'
-import { funesEntry, SHARE_FUNES, shimFallback, UNSHARE_FUNES, writeShim, type FunesHub } from './funes-hub'
+import { funesEntry, SHARE_FUNES, shimFallback, UNSHARE_FUNES, writeShim, type FunesHub, CAN_SHARE_FUNES, NO_SHARING } from './funes-hub'
 import { homedir } from 'os'
 import { getSettings, saveSettings } from './settings'
+import { processList } from '../shared/process-list'
 import { classify, parsePs, parseTop, sameStop, withFootprint, type Proc, type Stop } from './processes'
 import type { Store } from './store'
 import type { TerminalManager } from './terminals'
@@ -47,7 +48,8 @@ export function registerBackgroundIpc(db: Store, tmuxSocket: string, host: Sessi
   const session = db.prepare('SELECT title, archived FROM sessions WHERE id = ?')
   // kb: footprint by pid, or null to count rss (Stop only needs to know what is a leftover).
   const list = async (kb: Map<number, number> | null): Promise<Proc[]> => {
-    const { stdout } = await run('ps', ['-A', '-o', 'pid=,ppid=,pcpu=,rss=,etime=,command='], { maxBuffer: 16 * 1024 * 1024 })
+    const listing = processList()
+    const { stdout } = await run(listing.command, listing.args, { windowsHide: true, maxBuffer: 16 * 1024 * 1024 })
     const rows = parsePs(stdout)
     return classify(kb ? withFootprint(rows, kb) : rows, {
       appPid: process.pid,
@@ -80,6 +82,7 @@ export function registerBackgroundIpc(db: Store, tmuxSocket: string, host: Sessi
     return { entry, shared: entry?.[0] === funes.shim, sessions: funes.hub.sessions(), running: funes.hub.pid() !== null }
   })
   ipcMain.handle('funes:share', () => {
+    if (!CAN_SHARE_FUNES) throw new Error(NO_SHARING)
     const entry = funesEntry(homedir())
     if (!entry) throw new Error('funes is not set up in Claude Code (no funes entry in your user config)')
     if (entry[0] === funes.shim) throw new Error('funes is already shared')
@@ -87,6 +90,7 @@ export function registerBackgroundIpc(db: Store, tmuxSocket: string, host: Sessi
     return { ...terms.spawn({ command: '/bin/sh', args: ['-c', SHARE_FUNES, 'sh', funes.shim] }), title: 'Share one funes' }
   })
   ipcMain.handle('funes:unshare', () => {
+    if (!CAN_SHARE_FUNES) throw new Error(NO_SHARING)
     // The saved entry, else the one the shim still runs (it is written from the same entry when sharing starts).
     const original = getSettings(db).funesOriginal ?? shimFallback(funes.shim)
     if (!original) throw new Error('the app does not know your funes entry from before; re-add it with claude mcp add')

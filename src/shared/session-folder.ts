@@ -5,6 +5,7 @@ import { existsSync, realpathSync } from 'fs'
 import { homedir } from 'os'
 import { resolve } from 'path'
 import { BoardError } from './board'
+import { slashed } from './system-paths'
 
 // The folder a session works in, shared by `signoff register`, its SessionStart hook and the app.
 // - git here is run and waited for (5 s at most): only the signoff CLI calls it, a short process of its own.
@@ -23,7 +24,7 @@ const git = (dir: string, args: string[]): string => {
 }
 
 // A folder's real path (symlinks followed); one that is gone is only made absolute.
-export const realFolder = (dir: string): string => (existsSync(dir) ? realpathSync(dir) : resolve(dir))
+export const realFolder = (dir: string): string => slashed(existsSync(dir) ? realpathSync(dir) : resolve(dir))
 
 // What a session records about its folder: the folder, its branch, and the issue key from the branch
 // (an explicit ticket wins). Fields left undefined are not changed.
