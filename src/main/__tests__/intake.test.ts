@@ -60,7 +60,7 @@ const calls = (): string[][] => (existsSync(join(bin, 'log')) ? readFileSync(joi
 const issue = (number: number, title: string, body: string | null = 'Text'): Record<string, unknown> =>
   ({ number, title, body, labels: [{ name: 'signoff' }], url: `https://github.com/${REPO}/issues/${number}`, updatedAt: '2026-12-28T09:00:00Z' })
 const GH_SCRIPT = (at: string): string => `#!/bin/sh
-{ printf '%s\\037' "$(pwd)"; for a in "$@"; do printf '%s\\037' "$a"; done; printf '\\036'; } >> "${at}/log"
+{ printf '%s\\037' "$(${WINDOWS ? 'pwd -W' : 'pwd'})"; for a in "$@"; do printf '%s\\037' "$a"; done; printf '\\036'; } >> "${at}/log"
 m=$(cat "${at}/mode")
 case "$1 $2" in
   "issue list")
@@ -181,7 +181,7 @@ describe('listing', () => {
 
   it('gh is not installed', async () => {
     saveRepoIntake(db, REPO, { label: 'signoff' })
-    unlinkSync(join(bin, 'gh'))
+    for (const f of WINDOWS ? ['gh', 'gh.exe'] : ['gh']) unlinkSync(join(bin, f))
     // Some systems have a real gh next to git, so only git and sh stay reachable.
     if (!WINDOWS) for (const name of ['git', 'sh']) symlinkSync(execFileSync('/bin/sh', ['-c', `command -v ${name}`]).toString().trim(), join(bin, name))
     process.env.PATH = WINDOWS ? pathWith(bin, SYSTEM_PATH) : bin
