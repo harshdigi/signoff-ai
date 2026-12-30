@@ -130,7 +130,7 @@ describe('autonomy', () => {
       expect(MODES.factory.label).toBe('Factory: sign the requirement, key decisions and result')
       expect(modeOf([...HANDED].reverse())).toBe('factory')
       expect(modeOf(HANDED, true)).toBe('custom')
-      expect(ITEMS.filter((i) => !HANDED.includes(i))).toEqual(['plan.approach', 'ship.push', 'ship.pr', 'ship.comments', 'after.monitor', 'after.firefight'])
+      expect(ITEMS.filter((i) => !HANDED.includes(i))).toEqual(['plan.approach', 'ship.push', 'ship.pr', 'ship.comments', 'ship.build', 'after.monitor', 'after.firefight'])
       expect(autonomyBrief(normalize({ mode: 'factory' }))).toBe(`Autonomy: Factory: sign the requirement, key decisions and result. You may settle these yourself (name them with --item): ${HANDED.join(', ')}. Everything else waits for the user. This applies only while your Claude Code mode is Auto.`)
     })
     it('every handed item settles without a plan, in Auto mode only', () => {
@@ -141,7 +141,7 @@ describe('autonomy', () => {
     })
     it('the approach, pushing, the pull request and what comes after still wait', () => {
       factory()
-      for (const item of ['plan.approach', 'ship.push', 'ship.pr', 'ship.comments', 'after.monitor', 'after.firefight']) {
+      for (const item of ['plan.approach', 'ship.push', 'ship.pr', 'ship.comments', 'ship.build', 'after.monitor', 'after.firefight']) {
         expect([item, delegate(db, 's', item, ASK, signed)]).toEqual([item, { reason: `${item} is not handed to Claude in this session` }])
       }
     })

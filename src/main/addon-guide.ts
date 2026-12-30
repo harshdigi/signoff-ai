@@ -213,7 +213,7 @@ Every change there waits for the user. In this order:
    approved, commit, build again.
 5. Built: post the restart as a consent action and stop. The user restarts from Add-ons ("Restart to use your build");
    you do not restart the app:
-   \`signoff post --ticket ${CUSTOMIZE_TICKET} --id D<n> --level ask --action consent --question "Restart into your build of the app?" --context "Click Restart to use your build in Add-ons. If it does not start, the previous app comes back by itself."\`
+   \`signoff post --ticket ${CUSTOMIZE_TICKET} --id D<n> --level ask --action consent --item none --question "Restart into your build of the app?" --context "Click Restart to use your build in Add-ons. If it does not start, the previous app comes back by itself."\`
 
 "needs Customize" means a new release came out and your commits on \`mine\` did not apply to it. The app keeps
 running the old build. \`signoff core status\` names the release commit. Resolving is a change too: post what

@@ -122,7 +122,7 @@ export function teamBrief(db: Store, id: string): string[] {
       ...w.team.map((r) => `- ${r.role}${r.count === null ? ' (you propose how many)' : ` x${r.count}`}${readsOnly(r) ? ' (reads only)' : ''}: ${r.does}`),
       'You lead. Once the task is clear, propose the split: signoff split --ticket <KEY> --id D<n> --piece "Title :: what to do" (one --piece per piece of work).',
       `The user approves it and the app starts one session per piece. Do not start sessions yourself. Their reports reach you as board messages.`,
-      'Roles that edit code work in their own worktrees and branches, cut from yours; reads-only roles work in your folder. When the reviewer passes a piece (a pass means no finding is open and the gate is green on its commit, or the message says no gate is set), merge its branch into yours: merging makes a commit, so ask first (signoff post --action consent). After the merge, remove its worktree: git worktree remove <folder>.'
+      'Roles that edit code work in their own worktrees and branches, cut from yours; reads-only roles work in your folder. When the reviewer passes a piece (a pass means no finding is open and the gate is green on its commit, or the message says no gate is set), merge its branch into yours: merging makes a commit, so ask first (signoff post --action consent --item lock.merge). After the merge, remove its worktree: git worktree remove <folder>.'
     ]
   }
   return []

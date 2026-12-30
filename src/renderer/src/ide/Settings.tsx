@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { keys, onMac } from './platform'
 import { AccountSettings } from './Access'
+import { StandingSettings } from './StandingOffer'
+import type { Standing } from '../../../shared/standing'
 import { FeedbackSettings } from './Feedback'
 import { useAccess } from './use-access'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -31,7 +33,7 @@ import { NOT_YOUR_BILL } from '../../../shared/session-usage'
 // - Typing is saved once the keys stop. Closing (Done, Esc, a click outside) saves what is still waiting first,
 //   and stays open when that fails, so an edit is never dropped.
 // - Most values apply to sessions started afterwards (the system prompt is set at start); those rows say so.
-type S = { sendDailyCounts: boolean; profile: 'developer' | 'product'; preferences: string; autoHandoff: boolean; handoffAt: number; branching: 'main' | 'stacked'; branchTemplate: string; flowDocs: string; nearbySkills: boolean; pins: Pin[]; onOpen: string | null; askTicket: boolean; defaultMode: Mode; tidyDecisions: boolean; confirmBeforeSignOff: boolean; speechLocale: string; speechAutoSend: boolean; autonomy: Autonomy; discuss: boolean; idleSuspendMinutes: number; betaGodMode: boolean; keepSessionsOnQuit: boolean; sessionHost: 'tmux' | 'own'; layout: Layout; showNeedNotices: boolean; keepTranscriptCopies: boolean; transcriptCopyDays: number | null; removeDoneWorktrees: boolean; coreSource: string; coreBaseRef: string; defaultEngine: 'claude' | 'antigravity'; sensitiveRules: SRules; fileIcons: 'seti' | 'none'; fileTypes: FileTypes; recordClaudeUsage: boolean }
+type S = { standing: Standing[]; sendDailyCounts: boolean; profile: 'developer' | 'product'; preferences: string; autoHandoff: boolean; handoffAt: number; branching: 'main' | 'stacked'; branchTemplate: string; flowDocs: string; nearbySkills: boolean; pins: Pin[]; onOpen: string | null; askTicket: boolean; defaultMode: Mode; tidyDecisions: boolean; confirmBeforeSignOff: boolean; speechLocale: string; speechAutoSend: boolean; autonomy: Autonomy; discuss: boolean; idleSuspendMinutes: number; betaGodMode: boolean; keepSessionsOnQuit: boolean; sessionHost: 'tmux' | 'own'; layout: Layout; showNeedNotices: boolean; keepTranscriptCopies: boolean; transcriptCopyDays: number | null; removeDoneWorktrees: boolean; coreSource: string; coreBaseRef: string; defaultEngine: 'claude' | 'antigravity'; sensitiveRules: SRules; fileIcons: 'seti' | 'none'; fileTypes: FileTypes; recordClaudeUsage: boolean }
 type Patch = Partial<S>
 
 // Where Settings opens: a section, the Extensions & health page inside Advanced, or the Languages page inside General.
@@ -204,6 +206,7 @@ export default function Settings({ close, changed, start, catalog, addons, custo
       </>
     ),
 
+    standing: () => <StandingSettings standing={s.standing} save={(standing) => saver.put('standing', { standing })} />,
     profile: () => (
       <>
         {([['developer', 'I read code', 'Claude asks about design choices too, and you review diffs.'],

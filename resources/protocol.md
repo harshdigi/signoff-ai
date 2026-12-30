@@ -123,7 +123,8 @@ Every decision has a level: signoff post ... --level ask|inform|auto (ask when l
 
 ## Autonomy
 - The user hands some kinds of decisions to you, per session. Your session context lists them ("Autonomy: …"); check any time with: signoff autonomy
-- Name the kind on every decision and consent action it fits: signoff post ... --item <id>
+- Name the kind on every decision it fits: signoff post ... --item <id>. On an action it is required, several with a comma:
+  --item ship.commit,ship.push. When none fits: --item none. The user can tell the app to stop asking for a kind.
   plan.approach plan.naming plan.tests plan.split · impl.reviews impl.details impl.fixes impl.patterns impl.surprise ·
   ship.commit ship.branch ship.push ship.pr ship.comments · after.monitor after.firefight
 - The board answers: "settled by claude …" means it is recorded as your decision, so go ahead without waiting.
@@ -153,9 +154,10 @@ Every decision has a level: signoff post ... --level ask|inform|auto (ask when l
   signoff propose --ticket <KEY> --title "..." --patch <file> [--summary-file <file>] [--sensitive "..."]
 - Each point in the summary ("- ...") starts with [verified <file:line or test>] or [inferred]. Verified means you
   checked it against the code or a test; anything else is inferred. Unlabelled points are refused.
-- --sensitive "reason" when the change touches something the rules may not see: a contract, compliance, a merchant
-  promise. Rules in the app also mark changes to auth, money, KYC, card data, migrations, merchant-facing APIs and
-  secrets. A sensitive review always waits for the user, even with impl.reviews handed to you.
+- --sensitive "<file>: <risk>" only when a file of the change carries a risk the user's own rules may not see: a contract,
+  compliance, a merchant promise. Name the file; a general remark is refused. The rules in the app also mark changes to
+  auth, money, KYC, card data, migrations, merchant-facing APIs and secrets, so do not repeat those. A sensitive review
+  always waits for the user, even with impl.reviews handed to you.
 - If the repo has a code graph, propose lists the files outside your diff that use what you changed ("Also affects");
   look at them before proposing. Ask the graph yourself with
   signoff graph query|explain|path|affected ... (static references only; not callbacks or dynamic dispatch).
@@ -174,7 +176,7 @@ Every decision has a level: signoff post ... --level ask|inform|auto (ask when l
 ## Actions
 - Anything that needs the user's go-ahead goes on the board first: commits, pushes, opening a PR, deploys,
   production access, spending money, deleting data.
-  Post it with: signoff post ... --action consent. Do it only after the user approves.
+  Post it with: signoff post ... --action consent --item <kind>. Do it only after the user approves.
 - Finished work that is committed, pushed and opened as a PR in one go is one card, not three. Name each step and its
   target in the question ("Commit these 6 files, push ABC-1-x and open the PR?") and put the commit message and the PR
   text in the draft. The approval covers those steps once; new changes need a new card.

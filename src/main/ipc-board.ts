@@ -3,7 +3,9 @@
 import { BrowserWindow, ipcMain } from 'electron'
 import * as b from '../shared/board'
 import { autonomyBrief, DECIDE_BRIEF, DISCUSS_BRIEF, getAutonomy, getDiscuss, LOCKED, MODES, PHASES, setAutonomy, setDiscuss } from '../shared/autonomy'
-import { getSettings } from './settings'
+import { getSettings, saveSettings } from './settings'
+import { standingOffer, type Standing } from '../shared/standing'
+import { mainCheckout } from './workspace'
 import { getGodMode, GOD_MODE_BRIEF, GOD_MODE_OFF, setGodMode } from '../shared/project-map'
 import { BoardSync, changeStamp, decisionThread, readBoard } from './board-state'
 import type { Store } from './store'
@@ -45,11 +47,19 @@ export function registerBoardIpc(db: Store, window: () => BrowserWindow | null, 
     (db.prepare('SELECT diff FROM review_changes WHERE review_id = ? AND change_id = ?').get(review, change) as { diff: string } | undefined)?.diff ?? '')
   // A review disagreement put to you, and a repo's gate card: your signed answer is applied at once, in the same
   // transaction, and the sessions it concerns are told (signed-answers.ts). For any other card nothing more happens.
-  ipcMain.handle('board:answer', (_e, id: string, text: string) => db.transaction(() => {
+  // After an approval: maybe offer to stop asking for that kind here (shared/standing.ts). Never holds up the answer.
+  const projectOf = (cwd: string): Promise<string | null> => mainCheckout(cwd).catch(() => null) // not a git repo, or gone
+  const offerToStopAsking = (id: string): void => void standingOffer(db, id, { standing: getSettings(db).standing, fallback: getSettings(db).autonomy, signed: (d) => signer.who(db, 'decision', d) === 'user', projectOf })
+    .then((offer) => { if (offer) sendTo(window(), 'standing:offer', offer) }, (err: unknown) => console.error('could not work out whether to offer to stop asking:', err))
+  ipcMain.handle('standing:set', (_e, c: Pick<Standing, 'project' | 'item' | 'on'>) => {
+    const kept = getSettings(db).standing.filter((s) => s.project !== c.project || s.item !== c.item)
+    saveSettings(db, { standing: [...kept, { project: c.project, item: c.item, on: c.on, since: b.now() }] })
+  })
+  ipcMain.handle('board:answer', (_e, id: string, text: string) => (db.transaction(() => {
     const session = b.answerFromBoard(db, id, text)
     signer.sign(db, 'decision', id, 'window')
     return [...new Set([session, ...applySignedAnswer(db, signer, id)])]
-  })().forEach(tryWake))
+  })().forEach(tryWake), offerToStopAsking(id)))
   // Delivery: send waiting messages now (starting the session if needed), or put a stuck one back in the queue.
   ipcMain.handle('board:deliver', (_e, session: string) => wake(session))
   ipcMain.handle('board:resend', (_e, message: string) => wake(b.resendMessage(db, message)))
