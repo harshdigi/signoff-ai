@@ -9,7 +9,7 @@ import { GIT_LIMIT, runGit } from '../git-run'
 import { groupCalls } from '../group-calls'
 import { SharedReads } from '../shared-reads'
 import { review, worktreeChanges } from '../workspace'
-import { clear, folderFor, runnable, gitProgram } from './any-system'
+import { clear, folderFor, gitProgram, pathWith, runnable } from './any-system'
 
 // SIGNOFF-55: 79 worktrees started 80 to 190 git processes at once.
 const WORKTREES = 80
@@ -45,7 +45,7 @@ beforeAll(() => {
   // The short sleep lets them overlap where git is very quick (Linux).
   writeFileSync(join(dir, 'bin/git'), `#!/bin/sh\necho start >> '${log}'\n'${git}' "$@"\nrc=$?\nsleep 0.02\necho end >> '${log}'\nexit $rc\n`)
   runnable(join(dir, 'bin/git'))
-  process.env.PATH = `${join(dir, 'bin')}:${realPath}`
+  process.env.PATH = pathWith(join(dir, 'bin'), realPath)
 }, 120_000)
 beforeEach(() => writeFileSync(log, ''))
 afterAll(() => {

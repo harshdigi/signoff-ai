@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { allowedRoots, findFiles, forgetAllowedRoots, grep, newSearch, readCode } from '../code-search'
 import { lineOf, runGit, runGitLines } from '../git-run'
-import { clear, folderFor, runnable, gitProgram } from './any-system'
+import { clear, folderFor, gitProgram, pathWith, runnable } from './any-system'
 
 // SIGNOFF-60: one search in a folder of 33 repos started 66 git processes at once.
 const REPOS = 30
@@ -47,7 +47,7 @@ beforeAll(() => {
   }
   writeFileSync(join(dir, 'bin/git'), `#!/bin/sh\necho start >> '${log}'\n'${git}' "$@"\nrc=$?\necho end >> '${log}'\nexit $rc\n`)
   runnable(join(dir, 'bin/git'))
-  process.env.PATH = `${join(dir, 'bin')}:${realPath}`
+  process.env.PATH = pathWith(join(dir, 'bin'), realPath)
 }, 120_000)
 beforeEach(() => writeFileSync(log, ''))
 afterAll(() => {

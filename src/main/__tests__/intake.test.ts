@@ -1,6 +1,6 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { join, realpathSync, slashed } from '../../shared/path'
+import { dirname, join, realpathSync, slashed } from '../../shared/path'
 import { execFileSync } from 'child_process'
 import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync, symlinkSync } from 'fs'
 
@@ -17,7 +17,7 @@ import { Pipeline, type ChatPort } from '../pipeline'
 import { DEFAULTS } from '../settings'
 import { openStore, type Store } from '../store'
 import { setOnScreen } from '../visibility'
-import { folderFor, runnable } from './any-system'
+import { folderFor, gitProgram, pathWith, runnable, sh, WINDOWS } from './any-system'
 
 // SIGNOFF-62 step 4: issues labelled for Signoff are listed with gh, and one starts as a ticket only on a click.
 // gh here is a stand-in script on PATH: it writes down how it was called and answers as its `mode` file says.
@@ -32,6 +32,8 @@ let made: { cwd: string; o: Record<string, unknown> }[]
 let sent: { session: string; text: string }[]
 let pipeline: Pipeline
 const realPath = process.env.PATH
+// Where git and sh are, and no gh of yours before the stand-in.
+const SYSTEM_PATH = WINDOWS ? pathWith(dirname(gitProgram()), dirname(sh())) : '/usr/bin:/bin'
 const REPO = 'shop/shop_service'
 const gh: GhIn = (cwd, args) => ghIn(cwd, args, 3000)
 const port: ChatPort = {
@@ -83,7 +85,7 @@ beforeEach(() => {
   mode('ok')
   issues([])
   // Only the stand-in gh, and the system's git: the real gh of this Mac is never run.
-  process.env.PATH = `${bin}:/usr/bin:/bin`
+  process.env.PATH = pathWith(bin, SYSTEM_PATH)
   repo = newRepo(join(dir, 'shop_service'), `git@github.com:${REPO}.git`)
   db = openStore(join(dir, 'board.db'))
   list = new IntakeList(db, { gh, repos: intakeRepos })
@@ -181,8 +183,8 @@ describe('listing', () => {
     saveRepoIntake(db, REPO, { label: 'signoff' })
     unlinkSync(join(bin, 'gh'))
     // Some systems have a real gh next to git, so only git and sh stay reachable.
-    for (const name of ['git', 'sh']) symlinkSync(execFileSync('/bin/sh', ['-c', `command -v ${name}`]).toString().trim(), join(bin, name))
-    process.env.PATH = bin
+    if (!WINDOWS) for (const name of ['git', 'sh']) symlinkSync(execFileSync('/bin/sh', ['-c', `command -v ${name}`]).toString().trim(), join(bin, name))
+    process.env.PATH = WINDOWS ? pathWith(bin, SYSTEM_PATH) : bin
     expect(await list.refresh(repo)).toMatchObject([{ state: 'gh missing', problem: GH_MISSING, issues: [] }])
   })
 

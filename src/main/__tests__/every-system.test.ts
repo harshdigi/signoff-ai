@@ -50,7 +50,7 @@ console.log('size ' + process.stdout.columns + 'x' + process.stdout.rows)
 if (process.argv[2] === 'keys') { process.stdin.setRawMode(true); process.stdin.resume(); process.stdout.on('resize', () => console.log('told ' + process.stdout.columns + 'x' + process.stdout.rows)) }
 else require('readline').createInterface({ input: process.stdin }).on('line', (l) => {
   console.log('got <' + l + '>')
-  if (l === 'size') console.log('is ' + process.stdout.getWindowSize().join('x'))
+  if (l === 'size') spawn(process.execPath, ['-e', "console.log('is ' + process.stdout.getWindowSize().join('x'))"], { stdio: ['ignore', 'inherit', 'inherit'] }) // a program of its own: on Windows Node keeps the size it started with until it reads single keys
   if (l === 'child') console.log('child ' + spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' }).pid + ' started')
   if (l === 'bye') process.exit(7)
 })

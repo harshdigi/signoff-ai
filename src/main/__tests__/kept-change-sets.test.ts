@@ -7,7 +7,7 @@ import { readFileSync, writeFileSync } from 'fs'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { adminName, KeptChangeSets, worktreesTouched } from '../kept-change-sets'
 import { review } from '../workspace'
-import { clear, folderFor, runnable, gitProgram } from './any-system'
+import { clear, folderFor, gitProgram, pathWith, runnable } from './any-system'
 
 // SIGNOFF-60: any change in the folder read every worktree again, about 7 git processes each
 // (80 worktrees: 479 processes for a review; 7 when only the changed one is read).
@@ -30,7 +30,7 @@ beforeAll(() => {
   for (let i = 1; i < WORKTREES; i++) g(root, 'worktree', 'add', '-q', '-b', `t-${i}`, worktree(i), 'main')
   writeFileSync(join(dir, 'bin/git'), `#!/bin/sh\necho start >> '${log}'\nexec '${git}' "$@"\n`)
   runnable(join(dir, 'bin/git'))
-  process.env.PATH = `${join(dir, 'bin')}:${realPath}`
+  process.env.PATH = pathWith(join(dir, 'bin'), realPath)
 }, 60_000)
 beforeEach(() => writeFileSync(log, ''))
 afterAll(() => {
