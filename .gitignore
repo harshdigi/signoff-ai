@@ -37,3 +37,4 @@ release-access.json
 
 # What the Firebase tool remembers about its last deploy
 firebase/.firebase/
+firebase/site/docs/

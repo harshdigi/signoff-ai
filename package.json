@@ -28,6 +28,8 @@
     "build:linux": "npm run build && npm run build:linux-native && electron-builder --linux --x64 && electron-builder --linux --arm64 && node scripts/check-package.mjs dist/linux-unpacked dist/linux-arm64-unpacked",
     "build:linux-native": "node scripts/build-linux-native.mjs",
     "test": "npm run build:cli && vitest run",
+    "build:site": "node scripts/build-site.mjs",
+    "preview:site": "node scripts/build-site.mjs && node scripts/preview-site.mjs",
     "build:cli": "node scripts/build-cli.mjs",
     "build:speech": "node scripts/build-speech.mjs",
     "notices": "node scripts/third-party-notices.mjs",
