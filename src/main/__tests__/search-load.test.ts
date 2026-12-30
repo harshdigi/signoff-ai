@@ -60,7 +60,9 @@ describe('search in a folder of repos', () => {
     const [files, lines] = await Promise.all([findFiles(folder, 'invite'), grep(folder, { q: 'InviteLink' })])
     expect([files.hits.length, lines.hits.length]).toEqual([REPOS, REPOS])
     // One git per repo for each kind, plus each kind asking whether the folder itself is a repo.
-    expect(processes()).toEqual({ started: REPOS * 2 + 2, peak: 3 })
+    const { started, peak } = processes()
+    expect(started).toBe(REPOS * 2 + 2)
+    expect([2, 3]).toContain(peak) // a busy machine may never have three at the same moment
   }, 60_000)
 
   it('gives git grep two threads and no optional locks', async () => {

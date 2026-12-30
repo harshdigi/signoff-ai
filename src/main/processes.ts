@@ -27,7 +27,7 @@ export type Context = {
 // The listing of shared/process-list.ts.
 export function parsePs(out: string): Row[] {
   const rows: Row[] = []
-  for (const line of out.split('\n')) {
+  for (const line of out.split(/\r?\n/)) { // Windows ends lines with \r\n
     const m = /^\s*(\d+)\s+(\d+)\s+([\d.]+)\s+(\d+)\s+(\S+)\s+(.*)$/.exec(line)
     if (m) rows.push({ pid: +m[1], ppid: +m[2], cpu: +m[3], rss: +m[4], mem: +m[4], etime: m[5], command: m[6] })
   }

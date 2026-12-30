@@ -264,7 +264,7 @@ function claudePid(): string | null {
   let cur = process.env.SIGNOFF_CLIENT_PID || String(process.ppid)
   if (process.platform === 'win32') {
     const listing = processList()
-    const all = new Map(run(listing.command, listing.args).split('\n').map((l) => /^\s*(\d+)\s+(\d+)(?:\s+\S+){3}\s+(.*)$/.exec(l)).flatMap((m) => (m ? [[m[1], { parent: m[2], command: m[3] }]] : [])))
+    const all = new Map(run(listing.command, listing.args).split(/\r?\n/).map((l) => /^\s*(\d+)\s+(\d+)(?:\s+\S+){3}\s+(.*)$/.exec(l)).flatMap((m) => (m ? [[m[1], { parent: m[2], command: m[3] }]] : [])))
     for (let i = 0; i < 8; i++) {
       const at = all.get(cur)
       if (!at) return null

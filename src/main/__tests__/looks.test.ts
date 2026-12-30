@@ -228,7 +228,7 @@ describe('saving and sharing', () => {
     drop('broken' + LOOK_FILE_END, '{}')
     expect(() => s.text('user:broken')).toThrow('broken cannot be shared')
   })
-  it('a file it cannot open is listed with the reason', () => {
+  it.skipIf(process.getuid?.() === 0)('a file it cannot open is listed with the reason (root can open every file)', () => {
     drop('locked' + LOOK_FILE_END, file())
     chmodSync(join(dir, 'locked' + LOOK_FILE_END), 0o000)
     expect(store().get('user:locked').problems[0]).toMatch(/^This file cannot be read: EACCES/)

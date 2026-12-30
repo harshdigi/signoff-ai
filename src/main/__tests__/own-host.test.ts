@@ -189,14 +189,14 @@ describe('OwnHost', () => {
     await new Promise((r) => stuck.once('data', r))
     stuck.pause()
     h.key('f', 'Enter')
-    await until(() => shows(h, 'f', 'done'), 4500)
+    await until(() => shows(h, 'f', 'done'), 20_000) // held up, it would never come
     let left = false
     stuck.on('close', () => { left = true })
     stuck.on('error', () => { left = true })
     stuck.resume()
     await until(() => left)
     expect(h.has('f')).toBe(true)
-  })
+  }, 30_000)
 
   it('stops a session at once for its name, waits for a program that is still saving, and starts it again', async () => {
     const h = newHost()

@@ -174,7 +174,7 @@ export async function addWorktree(root: string, branch: string, base: string): P
   const path = worktreePlace(await mainCheckout(root), branch)
   if (existsSync(path)) {
     const list = (await tryGit(root, ['worktree', 'list', '--porcelain'])) ?? ''
-    const mine = list.split('\n\n').some((w) => w.split('\n').includes(`worktree ${realpathSync(path)}`) && w.split('\n').includes(`branch refs/heads/${branch}`))
+    const mine = list.split('\n\n').some((w) => w.split('\n').includes(`worktree ${slashed(realpathSync(path))}`) && w.split('\n').includes(`branch refs/heads/${branch}`))
     if (mine) return path
     throw new Error(`${path} already exists`)
   }
@@ -304,7 +304,7 @@ export async function review(folder: string, mode: DiffMode, sessionBase: (root:
 // Worktrees kept inside the repo (Claude Code uses .claude/worktrees/) are not changes of the main folder.
 function withoutNested(g: ChangeSet, trees: { path: string }[]): ChangeSet {
   const inOther = (path: string): boolean =>
-    trees.some((t) => t.path.startsWith(g.root + '/') && (join(g.root, path) + '/').startsWith(t.path + '/'))
+    trees.some((t) => isInside(g.root, t.path) && isInside(t.path, `${g.root}/${path}/`))
   return { ...g, files: g.files.filter((f) => !inOther(f.path)) }
 }
 
@@ -328,8 +328,8 @@ export async function reposOf(files: string[]): Promise<{ byRoot: Map<string, Se
     while (!existsSync(dir) && dir !== dirname(dir)) dir = dirname(dir)
     const root = await tryGit(dir, ['rev-parse', '--show-toplevel'])
     if (!root) { outside.push(f); continue }
-    // git reports real paths (/private/var...), Claude Code may not (/var...).
-    const rel = relativePath(root, join(realpathSync(dir), f.slice(dir.length)))
+    // git reports real paths (/private/var..., C:/Users/longname), Claude Code may not (/var..., C:\Users\LONGNA~1).
+    const rel = relativePath(root, join(realpathSync.native(dir), f.slice(dir.length)))
     if (!byRoot.has(root)) byRoot.set(root, new Set())
     byRoot.get(root)!.add(rel)
   }

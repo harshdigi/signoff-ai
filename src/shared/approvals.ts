@@ -1,7 +1,8 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { randomBytes } from 'crypto'
-import { resolve, sep } from 'path'
+import { resolve } from 'path'
+import { isInside } from './system-paths'
 import { BoardError, now } from './board'
 import { isOutward } from './outward'
 import type { Store } from '../main/store'
@@ -34,7 +35,7 @@ function placeOf(input: Record<string, unknown>, cwd: string | null): Place {
   if (named === undefined) return { inside: true } // no path given: the tool works in the session's folder
   const folder = resolve(cwd || NO_FOLDER)
   const at = resolve(folder, named)
-  return at === folder || at.startsWith(folder.endsWith(sep) ? folder : folder + sep) ? { inside: true } : { inside: false, at }
+  return at === folder || isInside(folder, at) ? { inside: true } : { inside: false, at }
 }
 const hostOf = (url: unknown): string | null => {
   try {

@@ -61,6 +61,9 @@ describe('a socket found by a file', () => {
 })
 
 describe('the process list', () => {
+  it('reads lines as Windows ends them', () => {
+    expect(parsePs('12 4 0.5 2048 0-00:01:02 "C:\\x\\claude.exe" --resume\r\n13 12 0.0 10 0-00:00:01 cmd\r\n').map((r) => [r.pid, r.ppid, r.command])).toEqual([[12, 4, '"C:\\x\\claude.exe" --resume'], [13, 12, 'cmd']])
+  })
   it('lists this very process, on the system the test runs on', () => {
     const { command, args } = processList()
     const me = parsePs(execFileSync(command, args, { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 })).find((r) => r.pid === process.pid)

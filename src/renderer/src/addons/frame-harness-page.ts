@@ -97,7 +97,7 @@ async function run(): Promise<void> {
       section: { position: cs.position, zIndex: cs.zIndex, height: Math.round(b.height), scrolls: box.scrollHeight > box.clientHeight, insideCard: b.left >= c.left && b.right <= c.right, from: from.textContent, fill: cs.backgroundColor, text: cs.color },
       covered: parts.filter(([, el]) => overlaps(el.getBoundingClientRect())).map(([sel]) => sel),
       // The part itself is what is under a point in its middle: nothing lies over it.
-      onTop: Object.fromEntries(parts.map(([sel, el]) => { const r = el.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return [sel, !!hit && (hit === el || el.contains(hit))] }))
+      onTop: Object.fromEntries(parts.map(([sel, el]) => { el.scrollIntoView({ block: 'center' }); const r = el.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return [sel, !!hit && (hit === el || el.contains(hit))] }))
     }
   }
 

@@ -47,7 +47,9 @@ console.log('cwd ' + process.cwd())
 console.log('env ' + process.env.GIVEN + ' ' + (process.env.CLAUDECODE || 'none'))
 console.log('args ' + JSON.stringify(process.argv.slice(2)))
 console.log('size ' + process.stdout.columns + 'x' + process.stdout.rows)
-process.stdout.on('resize', () => console.log('now ' + process.stdout.columns + 'x' + process.stdout.rows))
+// Asked, not told: on Windows Node hears of a new size only while it reads single keys, as Claude Code does.
+let size = process.stdout.getWindowSize().join('x')
+setInterval(() => { const now = process.stdout.getWindowSize().join('x'); if (now !== size) console.log('now ' + (size = now)) }, 50)
 require('readline').createInterface({ input: process.stdin }).on('line', (l) => {
   console.log('got <' + l + '>')
   if (l === 'child') console.log('child ' + spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' }).pid + ' started')
