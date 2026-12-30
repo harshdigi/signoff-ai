@@ -206,7 +206,13 @@ export function passPiece(db: Store, reviewer: string, of: string, summary: stri
 // - use: an existing setup (the user still approves the split that follows, so this needs no approval itself);
 // - propose: a new setup, as a decision the user approves on the board; approving saves it and makes this session its lead.
 
-export const setupLines = (db: Store): string[] => listWorkflows(db).map((w) => `${w.id}  ${w.name}: ${teamLine(w)}${w.builtIn ? ' (built in)' : ''}`)
+// Each setup with what it is good for and not for, in its own words: Claude judges from these whether to suggest one
+// (resources/protocol.md, "Suggest a team setup"). No rule in the code decides it (SIGNOFF-77).
+export const setupLines = (db: Store): string[] => listWorkflows(db).flatMap((w) => [
+  `${w.id}  ${w.name}: ${teamLine(w)}${w.stages?.length ? ', runs as a factory job' : ''}${w.builtIn ? ' (built in)' : ''}`,
+  ...(w.goodFor.length ? [`    good for: ${w.goodFor.join('; ')}`] : []),
+  ...(w.notFor.length ? [`    not for: ${w.notFor.join('; ')}`] : [])
+])
 
 export function leadWith(db: Store, id: string, workflow: string): string[] {
   session(db, id)

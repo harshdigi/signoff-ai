@@ -64,6 +64,11 @@ describe('protocolLaunch', () => {
     expect(`## Factory jobs ${section}`.trim().split(/\s+/).length).toBeLessThanOrEqual(80)
   })
 
+  it('leaves it to Claude to judge when a team setup fits, offered once, never started unasked (SIGNOFF-77)', () => {
+    const section = read('protocol.md').split('## Suggest a team setup\n')[1].split('\n## ')[0]
+    for (const said of ['judge yourself', 'There is no size rule', 'signoff team list', 'without --item', 'do not offer again for this ticket', 'Never start a setup the user did not choose']) expect(section).toContain(said)
+  })
+
   it('tells sessions that signoff cost exists, and that an issue\'s ticket begins with its requirement', () => {
     const section = read('protocol.md').split('## Time, cost and issues\n')[1].split('\n## ')[0]
     expect(section).toContain('signoff cost [--ticket <KEY>]')

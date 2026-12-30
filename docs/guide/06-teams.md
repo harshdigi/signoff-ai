@@ -6,7 +6,7 @@ For a bigger ticket, several sessions can work together. One leads. The others b
 
 ## How it goes
 
-1. Pick a setup when you start a session, or ask Claude to suggest one.
+1. Pick a setup when you start a session, or ask for one in the chat. When Claude thinks your work needs one, it offers it once and says why. You can always carry on with one session.
 2. The lead proposes how to split the work. Nothing starts before you approve the split.
 3. The builders work at the same time. You see each one in the list, under the lead.
 4. A reviewer reads every finished piece and sends back what is wrong.
