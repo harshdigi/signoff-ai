@@ -67,7 +67,7 @@ describe('signoff team use: a setup with stages starts a job', () => {
     expect(jobRow()).toEqual([])
     expect(signoff(['job'])).toEqual({ code: 1, out: '', err: 'signoff: no job for ABC-12. A job starts when a session leads a team setup with stages: signoff team use --workflow <id> (signoff team list shows them)' })
     expect(signoff(['team', 'use', '--workflow', 'solo']).out).toBe('This session works solo now.')
-    expect(signoff(['team', 'list']).out.split('\n').map((l) => l.split('  ')[0])).toEqual(['solo', 'implement-review', 'parallel', 'feature', 'bug-fix', 'review-comments', 'refactor', 'investigation'])
+    expect(signoff(['team', 'list']).out.split('\n').filter((l) => !l.startsWith(' ')).map((l) => l.split('  ')[0])).toEqual(['solo', 'implement-review', 'parallel', 'feature', 'bug-fix', 'review-comments', 'refactor', 'investigation'])
   })
 
   it('no ticket yet: no job, and the session is told to set one', () => {

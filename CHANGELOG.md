@@ -12,6 +12,8 @@ A calmer first start. People who already use the app keep their settings.
   and asks once which flows to write. Claude can only read the open project while it writes them.
 - **Every permission is explained first.** Setup and Settings → General → Permissions list what macOS can ask, why, and what you
   lose without it. Notifications and the microphone are asked for only after you press Allow.
+- **Claude suggests a team when the work calls for it.** It judges each piece of work itself and offers a setup such as Feature or
+  Bug fix once, with the reason and the cost. Nothing starts unless you say yes, and small work is never interrupted.
 - **Claude Code's first questions** have their own step in Setup, so the first chat starts without them.
 
 ### Better

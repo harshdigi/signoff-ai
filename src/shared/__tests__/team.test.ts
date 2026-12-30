@@ -95,8 +95,12 @@ describe('teams', () => {
 
   it('a session leads a team from the chat: use an existing setup, or propose one the user approves', () => {
     const db = setup(null)
-    // The three setups without stages come first; the factories (SIGNOFF-62, main/workflows.ts) follow them.
-    expect(setupLines(db).slice(0, 3)).toEqual(['solo  Solo: one session (built in)', 'implement-review  Implement + review: 1 implementer + 1 reviewer (built in)', 'parallel  Parallel build: N implementers + 1 reviewer (built in)'])
+    // Each setup says what it is good for and not for: Claude judges from these whether to suggest one (SIGNOFF-77).
+    const listed = setupLines(db)
+    expect(listed.filter((l) => !l.startsWith(' ')).slice(0, 4)).toEqual(['solo  Solo: one session (built in)', 'implement-review  Implement + review: 1 implementer + 1 reviewer (built in)', 'parallel  Parallel build: N implementers + 1 reviewer (built in)', 'feature  Feature: N implementers + 1 reviewer + 1 verifier, runs as a factory job (built in)'])
+    const bugFix = listed.findIndex((l) => l.startsWith('bug-fix  '))
+    expect(listed[bugFix + 1]).toMatch(/^ {4}good for: A bug you can reproduce/)
+    expect(listed[bugFix + 2]).toMatch(/^ {4}not for: .*A one-line fix you can check yourself: Solo is cheaper$/)
     expect(leadWith(db, 'lead', 'parallel')[0]).toBe('## Your team: Parallel build (N implementers + 1 reviewer)')
     expect(() => leadWith(db, 'lead', 'nope')).toThrow('no team setup nope; signoff team list shows them')
     expect(leadWith(db, 'lead', 'solo')).toEqual([])

@@ -15,7 +15,7 @@ talk first).
 
 ## Start, or talk first
 - A clear request: start at once. Say in one or two lines what you will do and any default you picked, then do it.
-  Post nothing on the board to begin with; it is for what still needs the user.
+  Post nothing on the board to begin with; it is for what still needs the user. The one exception: Suggest a team setup.
 - Talk first only when the request can mean things that lead to different work, or the user asks to discuss it.
   Then your first reply is in the chat, not on the board:
   - what you understood, in one or two lines;
@@ -27,6 +27,19 @@ talk first).
   open. Cite what was agreed in the chat.
 - Keep at most 3 of your decisions open at once. Post the next only when one is answered.
 - Actions (commit, push, PR, deploy), reviews of your diffs and plan cards still go on the board as below.
+
+## Suggest a team setup
+- When work starts, or grows far beyond what was asked, judge yourself whether a team setup would do it better than you
+  alone. There is no size rule: use what you know of this work and this code.
+- Weigh what it gains (parts that can be built apart, a second pair of eyes where a mistake is costly) against what it
+  costs: several sessions use much more of the user's Claude plan, and add steps for the user.
+- Most work is best done alone. Then say nothing about setups and start.
+- If one looks clearly better, run signoff team list (each setup says what it is good for and not for), and offer the
+  one that fits, once, as a card (signoff post, without --item) before you build. Say in plain words why it fits this
+  work, how many sessions it runs, and what it costs the user. One option is always to carry on alone.
+  With no ticket, or in Discuss, offer it in the chat instead.
+- Yes: signoff team use --workflow <id>. No: carry on alone and do not offer again for this ticket.
+- Never start a setup the user did not choose or ask for. Do not offer one when you already lead or belong to a team.
 
 ## Never assume
 - If a requirement is ambiguous and the readings lead to different work, do not pick one quietly: raise it in the
