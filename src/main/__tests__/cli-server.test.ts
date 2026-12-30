@@ -2,7 +2,10 @@
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { homedir, join, slashed } from '../../shared/path'
 import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'fs'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { connect } from 'net'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished } from 'vitest'
+import { ALIVE_MS } from '../../shared/cli-wire'
+import { socketAddress } from '../../shared/local-socket'
 import { pendingApprovals } from '../../shared/approvals'
 import { answer, postDecision, queueMessage, touchSession } from '../../shared/board'
 import { cliEnv, CliServer, runCliToEnd, type CliServerDeps } from '../cli-server'
@@ -126,6 +129,24 @@ describe('the signoff client and the app\'s socket', () => {
     db.prepare("UPDATE decisions SET answer = 'go, and delete main' WHERE id = 'ABC-1/D1'").run()
     expect([(await wait()).code, card()]).toEqual([2, { status: 'open', answer: null, answered_by: null }])
   })
+
+  it('a large answer read slowly comes whole, and nothing is sent after its end', async () => {
+    const logged: string[] = []
+    const at = join(dir, 'slow.sock')
+    const lines = ['x'.repeat(5 * 1024 * 1024)]
+    const server = new CliServer(at, { addons: () => lines, log: (l) => logged.push(l) } as unknown as CliServerDeps)
+    await server.start()
+    const reader = connect(socketAddress(at))
+    onTestFinished(() => { reader.destroy(); server.stop() })
+    await new Promise((r) => reader.once('connect', r))
+    reader.write(JSON.stringify({ op: 'addons' }) + '\n')
+    // Longer than the server's own "still here" beat: one falls while the answer is still going out.
+    await new Promise((r) => setTimeout(r, ALIVE_MS + 500))
+    let bytes = 0
+    reader.on('data', (d: Buffer) => { bytes += d.length })
+    await new Promise((r) => reader.once('end', r))
+    expect([bytes > lines[0].length, logged]).toEqual([true, []])
+  }, 20_000)
 
   it('mcp is not served through the app', async () => {
     expect(await signoff(['mcp'])).toMatchObject({ code: 2, err: 'signoff: mcp runs only as its own Node program; permission prompts come through the PermissionRequest hook' })

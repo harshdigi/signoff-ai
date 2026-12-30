@@ -64,6 +64,7 @@ const sessionStart = () => {
 // FAKE_LOAD_MS: a resumed conversation loads this long; keys typed meanwhile are lost, then SessionStart runs.
 let loading = resume && Number(process.env.FAKE_LOAD_MS || 0) > 0
 process.stdin.setRawMode(true)
+fs.writeFileSync(process.env.FAKE_LOG + '.up-' + sid, '')
 // Like Claude Code: ask for bracketed paste, so a pasted message with line breaks arrives as one.
 process.stdout.write('\\x1b[?2004h')
 if (trusting) process.stdout.write('\\x1b[1mQuick\\x1b[1Csafety\\x1b[1Ccheck:\\x1b[0m Is this a project you created? \\u276fNo, exit  Yes, I trust this folder\\r\\n')
@@ -177,8 +178,16 @@ const until = async (cond: () => boolean, ms = 8000): Promise<void> => {
 const logged = (): unknown[] => readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l))
 const argv = (): string[][] => logged().filter((x) => Array.isArray(x)) as string[][]
 // Stands in for the plugin's SessionStart hook, which records the transcript path once Claude Code is past trust.
+// Only once the fake claude reads keys: a Windows console prints before the program in it has started, and what is typed
+// then is lost.
 const hookRuns = (id: string): void => {
-  db.prepare('UPDATE sessions SET transcript = ? WHERE id = ?').run(join(dir, '.claude/projects/p', id + '.jsonl'), id)
+  const [store, up] = [db, `${log}.up-${id}`]
+  const record = (): void => {
+    if (!store.open) return
+    if (!existsSync(up)) return void setTimeout(record, 10)
+    store.prepare('UPDATE sessions SET transcript = ? WHERE id = ?').run(join(dir, '.claude/projects/p', id + '.jsonl'), id)
+  }
+  record()
 }
 const said = (id: string): string[] => chat.history(id).flatMap((e) =>
   e.type === 'prompt' ? [`> ${e.text}`] : e.type === 'assistant' ? [((e.message as { content: { text: string }[] }).content[0].text)] : [])
@@ -814,6 +823,7 @@ describe('round B: watchdog, checked delivery, mode from hooks, keeping sessions
   it('the mode the hooks report is kept on the session; a mode outside the four is not', async () => {
     const id = chat.create(ANY_FOLDER)
     await ready(id)
+    await new Promise((r) => setTimeout(r, 1200)) // the screen settles after the reply, and its footer names a mode too
     runActivityHook(db, 'PostToolUse', JSON.stringify({ session_id: id, permission_mode: 'plan' }), Date.now())
     const mode = (): string => (db.prepare('SELECT mode FROM sessions WHERE id = ?').get(id) as { mode: string }).mode
     await until(() => mode() === 'plan')

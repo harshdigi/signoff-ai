@@ -104,15 +104,16 @@ const ended = (s: Readable | null): Promise<void> => new Promise((res) => {
 
 // Answers go out one after the other, in pieces of at most this much: Windows does not take several MB in one write to
 // a pipe, and Node joins writes that wait into one. A frame is never cut by another one: they all pass through here.
+// Nothing follows the last one: a slow reader is still taking it in when the next "still here" beat falls due.
 const PIECE_BYTES = 256 * 1024
 const sending = new WeakMap<Socket, Promise<void>>()
 const after = (socket: Socket, next: () => void | Promise<void>): void => void sending.set(socket, (sending.get(socket) ?? Promise.resolve()).then(next))
 function send(socket: Socket, whole: Buffer): void {
   for (let at = 0; at < whole.length; at += PIECE_BYTES) {
-    after(socket, () => new Promise<void>((sent) => (socket.destroyed ? sent() : void socket.write(whole.subarray(at, at + PIECE_BYTES), () => sent()))))
+    after(socket, () => new Promise<void>((sent) => (!socket.writable ? sent() : void socket.write(whole.subarray(at, at + PIECE_BYTES), () => sent()))))
   }
 }
-const finish = (socket: Socket, last: Buffer): void => after(socket, () => { if (!socket.destroyed) socket.end(last) })
+const finish = (socket: Socket, last: Buffer): void => after(socket, () => { if (socket.writable) socket.end(last) })
 
 export class CliServer {
   private server: Server | null = null
