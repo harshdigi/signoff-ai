@@ -101,6 +101,8 @@ async function run(): Promise<void> {
     }
   }
 
+  window.scrollTo(0, 0) // the checks above scroll on a small screen
+
   // Its side view: the frame is laid over the view's area, and anything the app floats is above it.
   const side = document.getElementById('side') as HTMLElement
   const view = registry.list('sideViews').find((v) => v.addon === 'good')

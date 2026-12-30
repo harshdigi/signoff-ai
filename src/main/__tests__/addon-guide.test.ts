@@ -1,18 +1,19 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'fs'
 import { dirname, join } from 'path'
 import ts from 'typescript'
 import { afterEach, describe, expect, it } from 'vitest'
 import { addonApiDts, GUIDE_FILE, TYPES_FILE, writeAddonGuide } from '../addon-guide'
 import { ADDON_PERMISSIONS } from '../../shared/addon-api'
 import { tempAddonsDir } from './addon-fixtures'
+import { clear } from './any-system'
 
 // SIGNOFF-59 step 3: the guide the Customize Signoff session reads, written into the add-ons folder on every start.
 const SRC = join(__dirname, '../..')
 const dirs: string[] = []
 afterEach(() => {
-  for (const d of dirs.splice(0)) rmSync(dirname(d), { recursive: true, force: true })
+  for (const d of dirs.splice(0)) clear(dirname(d))
 })
 const folder = (): string => {
   const d = tempAddonsDir()

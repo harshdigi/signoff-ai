@@ -14,6 +14,10 @@ export const slashed = (path: string, win = windows): string => (win ? path.repl
 // The path from a folder to a file in it, with "/".
 export const relativePath = (from: string, to: string): string => slashed(relative(from, to))
 
+// A path as a shell command names it. On Windows Claude's commands run in Git Bash, where C:\work is also /c/work.
+export const fromShell = (path: string, win = windows): string => (win ? slashed(path, win).replace(/^\/([a-z])(?=\/|$)/i, (_, drive: string) => `${drive.toUpperCase()}:`) : path)
+export const isFullPath = (path: string, win = windows): boolean => path.startsWith('/') || (win && /^[a-z]:[\\/]/i.test(path))
+
 // Whether a path is inside a folder (not the folder itself). Windows does not tell capitals apart.
 export function isInside(folder: string, path: string, win = windows): boolean {
   const plain = (p: string): string => (win ? slashed(p, win).toLowerCase() : p)

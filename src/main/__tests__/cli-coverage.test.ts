@@ -1,15 +1,17 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { execFileSync, spawn } from 'child_process'
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'fs'
-import { tmpdir } from 'os'
-import { join } from 'path'
+import { mkdirSync, readFileSync, writeFileSync } from 'fs'
+
+import { join } from 'path/posix'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { pendingApprovals } from '../../shared/approvals'
 import { answer, queueMessage } from '../../shared/board'
 import { saveSettings } from '../settings'
 import { openStore, type Store } from '../store'
 import { CLIENT, liveCommands, runAsync, startTestApp, type TestApp } from './test-app'
+import { folderFor } from './any-system'
+import { slashed } from '../../shared/system-paths'
 
 // SIGNOFF-61 (finding H7), after the switch: every command the old CLI took must still work when it goes through
 // the app's socket (the real signoff client, the real server; commands run with plain node where the app uses its
@@ -29,7 +31,7 @@ const until = async (ok: () => boolean, ms = 8000): Promise<void> => {
 const git = (...args: string[]): string => execFileSync('git', args, { cwd: repo, encoding: 'utf8' })
 
 beforeAll(async () => {
-  dir = realpathSync(mkdtempSync(join(tmpdir(), 'cli-cov-')))
+  dir = folderFor('cli-cov-')
   repo = join(dir, 'shop_service')
   mkdirSync(join(repo, 'app'), { recursive: true })
   writeFileSync(join(repo, 'app', 'order.rb'), 'class Order\n  def total\n    1\n  end\nend\n')
@@ -212,7 +214,7 @@ describe('every command of the old CLI, through the app\'s socket', () => {
     const named = [...usage.matchAll(/^ {2}([a-z][a-z-]*)\b/gm)].map((m) => m[1])
     expect(named.sort()).toEqual(Object.keys(COMMANDS).sort())
     // The same list as the switch in the CLI's source: a command added there without usage text is caught too.
-    const source = readFileSync(join(__dirname, '../../cli/decide.ts'), 'utf8')
+    const source = readFileSync(join(slashed(__dirname), '../../cli/decide.ts'), 'utf8')
     const inSwitch = [...source.matchAll(/^ {4}case '([a-z-]+)':/gm)].map((m) => m[1])
     const early = [...source.matchAll(/^ {2}if \(cmd === '([a-z-]+)'\)/gm)].map((m) => m[1])
     expect([...new Set([...inSwitch, ...early])].sort()).toEqual(Object.keys(COMMANDS).sort())
@@ -286,8 +288,8 @@ describe('large inputs and outputs over the socket', () => {
     expect((db.prepare("SELECT draft FROM decisions WHERE id = 'ABC-2/D1'").get() as { draft: string }).draft).toBe(draft.trim())
   }, 60_000)
 
-  // Linux takes at most 128 KB in one argument; longer text goes in a file (--text-file).
-  const LINES = process.platform === 'linux' ? 3500 : 7500
+  // Linux takes at most 128 KB in one argument, Windows 32,767 characters in a whole command line; longer text goes in a file (--text-file).
+  const LINES = { linux: 3500, win32: 1100 }[process.platform as string] ?? 7500
   it('a very long --text argument and a 5 MB hook input reach the app whole', async () => {
     const text = `Points:\n${'- a long point with ünïcode\n'.repeat(LINES)}`.trim()
     expect(text.length).toBeGreaterThan(LINES * 26)

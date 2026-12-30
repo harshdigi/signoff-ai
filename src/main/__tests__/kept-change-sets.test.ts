@@ -1,17 +1,18 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { execFileSync } from 'child_process'
-import { chmodSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'fs'
-import { tmpdir } from 'os'
-import { join } from 'path'
+import { readFileSync, writeFileSync } from 'fs'
+
+import { join } from 'path/posix'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { adminName, KeptChangeSets, worktreesTouched } from '../kept-change-sets'
 import { review } from '../workspace'
+import { clear, folderFor, runnable, sh } from './any-system'
 
 // SIGNOFF-60: any change in the folder read every worktree again, about 7 git processes each
 // (80 worktrees: 479 processes for a review; 7 when only the changed one is read).
 const WORKTREES = 6
-const dir = realpathSync(mkdtempSync(join(tmpdir(), 'kept-sets-')))
+const dir = folderFor('kept-sets-')
 const root = join(dir, 'repo')
 const log = join(dir, 'git.log')
 const realPath = process.env.PATH
@@ -19,7 +20,7 @@ const worktree = (i: number): string => join(root, '.claude/worktrees', `t-${i}`
 const started = (): number => readFileSync(log, 'utf8').split('\n').filter((l) => l === 'start').length
 
 beforeAll(() => {
-  const git = execFileSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim()
+  const git = execFileSync(sh(), ['-c', 'command -v git'], { encoding: 'utf8' }).trim()
   const g = (cwd: string, ...a: string[]): string => execFileSync(git, ['-c', 'user.email=t@t', '-c', 'user.name=t', ...a], { cwd, encoding: 'utf8' })
   execFileSync('mkdir', ['-p', root, join(dir, 'bin')])
   g(root, 'init', '-q', '-b', 'main')
@@ -28,13 +29,13 @@ beforeAll(() => {
   g(root, 'commit', '-qm', 'init')
   for (let i = 1; i < WORKTREES; i++) g(root, 'worktree', 'add', '-q', '-b', `t-${i}`, worktree(i), 'main')
   writeFileSync(join(dir, 'bin/git'), `#!/bin/sh\necho start >> '${log}'\nexec '${git}' "$@"\n`)
-  chmodSync(join(dir, 'bin/git'), 0o755)
+  runnable(join(dir, 'bin/git'))
   process.env.PATH = `${join(dir, 'bin')}:${realPath}`
 }, 60_000)
 beforeEach(() => writeFileSync(log, ''))
 afterAll(() => {
   process.env.PATH = realPath
-  rmSync(dir, { recursive: true, force: true })
+  clear(dir)
 })
 
 describe('folder review after a change', () => {

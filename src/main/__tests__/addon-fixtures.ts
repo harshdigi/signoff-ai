@@ -1,16 +1,17 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'fs'
-import { tmpdir } from 'os'
-import { join } from 'path'
+import { mkdirSync, writeFileSync } from 'fs'
+
+import { join } from 'path/posix'
 import type { AddonManifest } from '../../shared/addon-api'
 import { addonFolders, folderHash, readManifest } from '../addon-manifest'
 import { createHmac, randomBytes, timingSafeEqual } from 'crypto'
 import { approvalFor, isApproval, sealedFields, type ApprovalData, type ApprovalSeal, type ApprovalStore } from '../addon-approvals'
 import { isDataOnly } from '../../shared/addon-kind'
+import { folderFor } from './any-system'
 
 // Add-ons written into a temp add-ons folder for the host and runtime tests.
-export const tempAddonsDir = (): string => join(realpathSync(mkdtempSync(join(tmpdir(), 'addons-'))), 'addons')
+export const tempAddonsDir = (): string => join(folderFor('addons-'), 'addons')
 
 export function writeAddon(dir: string, id: string, code: string, manifest: Partial<AddonManifest> = {}): void {
   mkdirSync(join(dir, id), { recursive: true })

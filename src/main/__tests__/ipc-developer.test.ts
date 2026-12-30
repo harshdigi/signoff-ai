@@ -1,13 +1,15 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'fs'
-import { tmpdir } from 'os'
-import { join } from 'path'
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs'
+
+import { join } from 'path/posix'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AddonUpkeep } from '../addon-upkeep'
 import type { CoreManager } from '../core-manager'
 import { testSeal, writeAddon } from './addon-fixtures'
 import { APP_SERVERS } from '../../shared/language-servers'
+import { clear, folderFor } from './any-system'
+import { programName, slashed } from '../../shared/system-paths'
 
 // SIGNOFF-60: the window's add-on, core, language-server and developer calls, as the main process answers them.
 // Electron is faked: handlers are kept by channel, the add-on scheme by its one handler, the dialog answers `answer`.
@@ -80,7 +82,7 @@ async function register(hadAddons: boolean): Promise<void> {
 }
 
 beforeEach(() => {
-  data = realpathSync(mkdtempSync(join(tmpdir(), 'ipc-dev-')))
+  data = folderFor('ipc-dev-')
   handlers.clear()
   scheme = null
   answer = 1
@@ -92,7 +94,7 @@ beforeEach(() => {
   checkbox = false
   vi.clearAllMocks()
 })
-afterEach(() => rmSync(data, { recursive: true, force: true }))
+afterEach(() => clear(data))
 
 describe('developer tools off: what the window is told', () => {
   it('every add-on, core and language-server call is refused before it does anything', async () => {
@@ -130,7 +132,7 @@ describe('developer tools off: what the window is told', () => {
     const { hash } = ((await call('addons:list')) as { addons: { hash: string }[] }).addons[0]
     expect([scheme!({ url: `signoff-addon://hello/${hash}/main.js` }).status, scheme!({ url: 'signoff-addon://hello/abc123/main.js' }).status]).toEqual([200, 409])
     // The frame's script is the app's own bootstrap, bundled as text.
-    expect(await scheme!({ url: `signoff-addon://hello/${hash}/__signoff_bootstrap__.js` }).text()).toBe(readFileSync(join(__dirname, '..', 'addon-frame', 'bootstrap.js'), 'utf8'))
+    expect(await scheme!({ url: `signoff-addon://hello/${hash}/__signoff_bootstrap__.js` }).text()).toBe(readFileSync(join(slashed(__dirname), '..', 'addon-frame', 'bootstrap.js'), 'utf8'))
     expect(await call('addons:customize')).toBe('customize-1')
     expect([created, core.ensureCopy.mock.calls.length]).toEqual([[join(data, 'addons')], 1])
     expect(await call('core:state')).toEqual({ exists: false })
@@ -153,7 +155,7 @@ describe('developer tools off: the app\'s own language help', () => {
   const ruby = async (fresh = false): Promise<State['languages'][number]> => ((await call('languages:state', fresh)) as State).languages.find((l) => l.id === 'ruby')!
   const install = (): string => {
     mkdirSync(join(data, 'bin'), { recursive: true })
-    const file = join(data, 'bin', 'ruby-lsp')
+    const file = join(data, 'bin', programName('ruby-lsp')) // found and read, never started
     writeFileSync(file, '#!/bin/sh\nexit 0\n')
     chmodSync(file, 0o755)
     return file
@@ -181,7 +183,7 @@ describe('developer tools off: the app\'s own language help', () => {
   it('the page has no call that allows a program: only one that opens the dialog', async () => {
     await register(false)
     expect([...handlers.keys()].filter((c) => c.startsWith('languages:')).sort()).toEqual(['languages:open', 'languages:pick', 'languages:setNever', 'languages:state', 'languages:turnOn'])
-    const preload = readFileSync(join(__dirname, '..', '..', 'preload', 'index.ts'), 'utf8')
+    const preload = readFileSync(join(slashed(__dirname), '..', '..', 'preload', 'index.ts'), 'utf8')
     expect(/languages:(allow|approve)/.test(preload)).toBe(false)
   })
 })
@@ -195,9 +197,9 @@ describe('allowing an add-on, and what its frame may ask', () => {
     await register(true)
     expect([...handlers.keys()].filter((c) => /approve/i.test(c))).toEqual([])
     expect(handlers.has('addons:setSetting')).toBe(false)
-    const preload = readFileSync(join(__dirname, '..', '..', 'preload', 'index.ts'), 'utf8')
+    const preload = readFileSync(join(slashed(__dirname), '..', '..', 'preload', 'index.ts'), 'utf8')
     expect([/addons:approve/.test(preload), /\bapprove:/.test(preload.slice(preload.indexOf('  addons: {'), preload.indexOf('  developer: {')))]).toEqual([false, false])
-    const page = ['AddonsView.tsx', 'use-addons.ts', 'window-addons.ts'].map((f) => readFileSync(join(__dirname, '..', '..', 'renderer', 'src', 'addons', f), 'utf8')).join('\n')
+    const page = ['AddonsView.tsx', 'use-addons.ts', 'window-addons.ts'].map((f) => readFileSync(join(slashed(__dirname), '..', '..', 'renderer', 'src', 'addons', f), 'utf8')).join('\n')
     expect(/addons\.approve/.test(page)).toBe(false)
   })
 
@@ -209,7 +211,7 @@ describe('allowing an add-on, and what its frame may ask', () => {
     await call('addons:loaded', 'hello', 'x')
     expect(asked).toEqual([])
     // The window code that runs at start has no call that opens the dialog: only the Review button's handler does.
-    const src = (f: string): string => readFileSync(join(__dirname, '..', '..', 'renderer', 'src', f), 'utf8')
+    const src = (f: string): string => readFileSync(join(slashed(__dirname), '..', '..', 'renderer', 'src', f), 'utf8')
     for (const f of ['addons/use-addons.ts', 'addons/window-addons.ts', 'addons/runtime.ts', 'App.tsx']) expect(/addons\.review\(/.test(src(f)), f).toBe(false)
     expect(src('addons/AddonsView.tsx').match(/addons\.review\(/g)).toHaveLength(1)
     const { waitingLine } = await import('../../renderer/src/addons/waiting')

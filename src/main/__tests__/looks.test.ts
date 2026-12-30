@@ -1,8 +1,8 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'fs'
-import { tmpdir } from 'os'
-import { join } from 'path'
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'fs'
+
+import { join } from 'path/posix'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { currentLook, SAFE_MODE_LOOK } from '../ipc-looks'
 import { BUILTIN_LOOKS, lookPath, LookStore, MAX_LOOK_FILES, readLookFile } from '../looks'
@@ -12,11 +12,13 @@ import { THEMES } from '../../shared/css-tokens'
 import { DEFAULT_LOOK_ID, LOOK_ATTRS, LOOK_FILE_END, LOOK_MAX_BYTES, LOOK_VARS, lookText, parseLook, PLAIN_APPLIED, type AppliedLook } from '../../shared/look'
 import { gateLook, houseOf, measureLook, tightestPair } from '../../shared/look-gate'
 import { applyLook, clearLook, type LookTargets } from '../../renderer/src/looks/look-apply'
+import { clear, folderFor, WINDOWS } from './any-system'
+import { slashed } from '../../shared/system-paths'
 
 // SIGNOFF-61: looks on this computer. The shipped ones, the looks folder (path guard, no links), saving and
 // sharing, which look shows, and how the window puts one on and takes it off.
 // The house from the stylesheets on disk: the text look-house.ts bundles (vitest reads a stylesheet import as '').
-const ASSETS = join(__dirname, '../../renderer/src/assets')
+const ASSETS = join(slashed(__dirname), '../../renderer/src/assets')
 const HOUSE_CSS = ['main.css', 'ide.css', 'looks.css', 'visuals.css']
 const house = houseOf(HOUSE_CSS.map((f) => ({ file: f, css: readFileSync(join(ASSETS, f), 'utf8') })))
 const theHouse = (): typeof house => house
@@ -35,10 +37,10 @@ const drop = (name: string, text: string): void => {
 }
 
 beforeEach(() => {
-  data = realpathSync(mkdtempSync(join(tmpdir(), 'looks-')))
+  data = folderFor('looks-')
   dir = join(data, 'looks')
 })
-afterEach(() => rmSync(data, { recursive: true, force: true }))
+afterEach(() => clear(data))
 
 describe('the house', () => {
   it('is the tokens of main.css per theme, and the text-on-fill rules of the four stylesheets the app bundles', () => {
@@ -46,7 +48,7 @@ describe('the house', () => {
     expect(house.tokens.light['--page']).toBe('#FFFFFF')
     expect(new Set(house.fills.map((f) => f.file))).toEqual(new Set(HOUSE_CSS))
     // look-house.ts names the same four files, and refuses to hand out a house with nothing in it.
-    const source = readFileSync(join(__dirname, '../look-house.ts'), 'utf8')
+    const source = readFileSync(join(slashed(__dirname), '../look-house.ts'), 'utf8')
     for (const f of HOUSE_CSS) expect(source).toContain(`../renderer/src/assets/${f}?raw`)
     expect(source).toContain('were not bundled as text')
   })
@@ -179,8 +181,8 @@ describe('saving and sharing', () => {
     expect(saved).not.toBe(raw)
     expect(saved).toBe(lookText((parseLook(raw) as { look: Parameters<typeof lookText>[0] }).look))
     expect(JSON.parse(saved).tokens.dark.page).toBe('#101410')
-    expect(statSync(path).mode & 0o777).toBe(0o600)
-    expect(statSync(dir).mode & 0o777).toBe(0o700)
+    if (!WINDOWS) expect(statSync(path).mode & 0o777).toBe(0o600) // Windows keeps rights another way
+    if (!WINDOWS) expect(statSync(dir).mode & 0o777).toBe(0o700) // Windows keeps rights another way
     expect(readdirSync(dir)).toEqual(['dusk' + LOOK_FILE_END]) // no temporary file left
   })
   it('two looks with one name get two files; a name with no letters still gets one', () => {

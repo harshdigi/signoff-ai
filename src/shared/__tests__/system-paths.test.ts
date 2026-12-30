@@ -7,7 +7,7 @@ import { join } from 'path'
 import { describe, expect, it } from 'vitest'
 import { listenAt, socketAddress } from '../local-socket'
 import { processList, programOf } from '../process-list'
-import { appDataFolder, dataFolderName, isInside, namePathPlainly, programName, slashed } from '../system-paths'
+import { appDataFolder, dataFolderName, fromShell, isFullPath, isInside, namePathPlainly, programName, slashed } from '../system-paths'
 import { parsePs } from '../../main/processes'
 import { execFileSync } from 'child_process'
 
@@ -63,6 +63,15 @@ describe('a socket found by a file', () => {
     writeFileSync(file, '\\\\.\\pipe\\other')
     expect(() => socketAddress(file, true)).toThrow('does not name a Signoff AI pipe')
     expect(readFileSync(file, 'utf8')).toBe('\\\\.\\pipe\\other')
+  })
+})
+
+describe('paths in shell commands', () => {
+  it('Git Bash names a drive /c; elsewhere /c is a folder', () => {
+    expect(['/c/work/api', 'C:\\work', '/c', '/code/x', 'src/a'].map((p) => fromShell(p, true))).toEqual(['C:/work/api', 'C:/work', 'C:', '/code/x', 'src/a'])
+    expect(fromShell('/c/work', false)).toBe('/c/work')
+    expect(['C:/work', 'c:\\work', '/x', 'src', 'C:'].map((p) => isFullPath(p, true))).toEqual([true, true, true, false, false])
+    expect(isFullPath('C:/work', false)).toBe(false)
   })
 })
 

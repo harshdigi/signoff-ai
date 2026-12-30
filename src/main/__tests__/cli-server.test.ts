@@ -1,8 +1,8 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, statSync, writeFileSync } from 'fs'
-import { homedir, tmpdir } from 'os'
-import { join } from 'path'
+import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'fs'
+import { homedir } from 'os'
+import { join } from 'path/posix'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { pendingApprovals } from '../../shared/approvals'
 import { answer, postDecision, queueMessage, touchSession } from '../../shared/board'
@@ -10,6 +10,7 @@ import { cliEnv, CliServer, runCliToEnd, type CliServerDeps } from '../cli-serve
 import { calledAsNode, OLD_LAUNCHER } from '../not-node'
 import { openStore, type Store } from '../store'
 import { CLIENT, runAsync, startTestApp, startWithNode, type TestApp } from './test-app'
+import { folderFor, WINDOWS } from './any-system'
 
 // SIGNOFF-61 (finding H7): the signoff command is a small native client (native/cli/signoff-cli.c, built by
 // npm run build:cli) of the running app's socket. Here the real client talks to the real server; commands run with
@@ -25,7 +26,7 @@ const until = async (ok: () => boolean): Promise<void> => {
   if (!ok()) throw new Error('timed out waiting')
 }
 beforeEach(async () => {
-  dir = realpathSync(mkdtempSync(join(tmpdir(), 'cli-srv-')))
+  dir = folderFor('cli-srv-')
   db = openStore(join(dir, 'board.db'))
   touchSession(db, 's1', {})
   app = await startTestApp(dir, db)
@@ -34,7 +35,7 @@ afterEach(() => app?.stop())
 
 describe('the signoff client and the app\'s socket', () => {
   it('the socket is for this user only, and a command runs in the app with the client\'s folder, words and exit code', async () => {
-    expect(statSync(app!.socket).mode & 0o777).toBe(0o600)
+    if (!WINDOWS) expect(statSync(app!.socket).mode & 0o777).toBe(0o600) // Windows keeps rights another way
     const where = join(dir, 'repo with space')
     mkdirSync(where)
     expect(await signoff(['--session', 's1', 'post', '--ticket', 'abc-1', '--id', 'd1', '--question', 'Line 1\n"quoted" \\ ünï'], { cwd: where })).toEqual({ code: 0, out: 'ABC-1/D1', err: '' })

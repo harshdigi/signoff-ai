@@ -1,8 +1,8 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'fs'
-import { tmpdir } from 'os'
-import { join } from 'path'
+import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'fs'
+
+import { join } from 'path/posix'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { addComment, addVisualComment, openComments, replyComment, sendComments } from '../../shared/comments'
 import { HOUSE_TINTED, STATUS_TINT } from '../../shared/look-gate'
@@ -17,10 +17,12 @@ import { visualId } from '../../shared/visual-kinds'
 import { inView, STATUS } from '../../renderer/src/visuals/card'
 import { openStore, type Store } from '../store'
 import { FRAMES_KEPT, LIVE_HOST, liveFrame, LiveFrames } from '../visual-live'
+import { clear, folderFor } from './any-system'
+import { slashed } from '../../shared/system-paths'
 
 // The three levels of visuals (SIGNOFF-61): what the app does to plain Markdown by itself (0), what makes a described
 // visual a small artifact (1: statuses, comments), and the sealed frame of a live one (2).
-const src = (file: string): string => readFileSync(join(__dirname, '../../renderer/src', file), 'utf8')
+const src = (file: string): string => readFileSync(join(slashed(__dirname), '../../renderer/src', file), 'utf8')
 
 describe('level 0: an ASCII box drawing is recognised, and nothing else is', () => {
   const BOXES = '+-------------+      +-----------+\n| Code + email| ---> |   match   |\n+-------------+      +-----------+\n                           |\n                           v\n                     +-----------+\n                     | send code |\n                     +-----------+'
@@ -117,10 +119,10 @@ describe('level 1: a comment on a part of a visual', () => {
   let dir: string
   let db: Store
   beforeAll(() => {
-    dir = realpathSync(mkdtempSync(join(tmpdir(), 'visual-comments-')))
+    dir = folderFor('visual-comments-')
     db = openStore(join(dir, 'board.db'))
   })
-  afterAll(() => rmSync(dir, { recursive: true, force: true }))
+  afterAll(() => clear(dir))
   const visual = visualId('flow', '{"nodes":[]}')
   it('is kept in the comments table with its anchor, and read back', () => {
     const c = addVisualComment(db, { session: 's1', visual, part: 'n:otp', label: 'Enter OTP', title: 'Gift card at checkout', text: ' Does a resend reset the tries? ' })
@@ -147,8 +149,8 @@ describe('level 1: a comment on a part of a visual', () => {
     expect(openComments(db, 's1').map((c) => c.id)).toEqual([code.id, whole.id])
   })
   it('the window sends it through one call, and the command lists it by its part', () => {
-    expect(readFileSync(join(__dirname, '../ipc-ide.ts'), 'utf8')).toMatch(/ipcMain\.handle\('comments:addVisual'[\s\S]{0,200}addVisualComment\(db, c\)[\s\S]{0,120}chat\.send\(c\.session, sendComments\(db, c\.session, \[made\.id\]\)\)/)
-    expect(readFileSync(join(__dirname, '../../cli/decide.ts'), 'utf8')).toContain("visualAnchor(c) ? `visual '${visualAnchor(c)!.title}' → '${visualAnchor(c)!.label}'`")
+    expect(readFileSync(join(slashed(__dirname), '../ipc-ide.ts'), 'utf8')).toMatch(/ipcMain\.handle\('comments:addVisual'[\s\S]{0,200}addVisualComment\(db, c\)[\s\S]{0,120}chat\.send\(c\.session, sendComments\(db, c\.session, \[made\.id\]\)\)/)
+    expect(readFileSync(join(slashed(__dirname), '../../cli/decide.ts'), 'utf8')).toContain("visualAnchor(c) ? `visual '${visualAnchor(c)!.title}' → '${visualAnchor(c)!.label}'`")
   })
 })
 
@@ -189,7 +191,7 @@ describe('level 2: the sealed frame of a live visual', () => {
     expect(live).toContain("e.type === 'open-ref'")
     // The window's own CSP is as the current source has it: frames from the add-on scheme only, no inline or
     // eval'd script, no file:, blob: or data: frame, no remote source of any kind. This work adds nothing to it.
-    const csp = /http-equiv="Content-Security-Policy"\s+content="([^"]+)"/.exec(readFileSync(join(__dirname, '../../renderer/index.html'), 'utf8'))![1]
+    const csp = /http-equiv="Content-Security-Policy"\s+content="([^"]+)"/.exec(readFileSync(join(slashed(__dirname), '../../renderer/index.html'), 'utf8'))![1]
     const of = (name: string): string => csp.split(';').map((d) => d.trim()).find((d) => d.startsWith(name + ' ')) ?? ''
     expect(of('default-src')).toBe("default-src 'self'")
     expect(of('frame-src')).toBe('frame-src signoff-addon:')
@@ -231,7 +233,7 @@ describe('level 2: the sealed frame of a live visual', () => {
   let top: string
   let repo: string
   beforeAll(() => {
-    top = realpathSync(mkdtempSync(join(tmpdir(), 'visual-live-')))
+    top = folderFor('visual-live-')
     repo = join(top, 'shop_service')
     mkdirSync(join(repo, 'tmp/visuals'), { recursive: true })
     writeFileSync(join(repo, 'tmp/visuals/otp.html'), '<b id="x">otp</b>')
@@ -240,7 +242,7 @@ describe('level 2: the sealed frame of a live visual', () => {
     writeFileSync(join(top, 'outside.html'), '<b>secret</b>')
     symlinkSync(join(top, 'outside.html'), join(repo, 'tmp/visuals/link.html'))
   })
-  afterAll(() => rmSync(top, { recursive: true, force: true }))
+  afterAll(() => clear(top))
   it('main reads the page under the folder guard and keeps a wrapped copy for the frame, under an address of its own', () => {
     const places = { folders: [repo], bases: [repo], scratch: null }
     const frames = new LiveFrames()
@@ -280,12 +282,12 @@ describe('level 2: the sealed frame of a live visual', () => {
     writeFileSync(join(addons, LIVE_HOST, 'frame.html'), '<b>planted</b>')
     for (const developerOn of [true, false]) expect(serveAddonFile(addons, `signoff-addon://${LIVE_HOST}/${'a'.repeat(32)}/frame.html`, { developerOn, bootstrap: '' }).status).toBe(404)
     // The scheme handler asks the live pages first, with no developer switch, manifest or approval in the way.
-    const handler = readFileSync(join(__dirname, '../ipc-addons.ts'), 'utf8')
+    const handler = readFileSync(join(slashed(__dirname), '../ipc-addons.ts'), 'utf8')
     expect(handler).toContain('protocol.handle(ADDON_SCHEME, (req) => liveFrames.serve(req.url) ?? serveAddonFile(host.dir, req.url, { developerOn: developer.on(), bootstrap }))')
     // What serves it imports nothing of the add-on host, its approvals, its broker or the developer switch.
-    const imports = (file: string): string[] => [...readFileSync(join(__dirname, file), 'utf8').matchAll(/^import .* from '([^']+)'$/gm)].map((m) => m[1])
+    const imports = (file: string): string[] => [...readFileSync(join(slashed(__dirname), file), 'utf8').matchAll(/^import .* from '([^']+)'$/gm)].map((m) => m[1])
     expect(imports('../visual-live.ts')).toEqual(['crypto', 'fs', '../shared/live-visual', './addon-scheme', './visual-images'])
-    expect(imports('../ipc-visuals.ts')).toEqual(['electron', 'path', '../shared/visual-blocks', './workspace', './visual-refs', './visual-images', './visual-live'])
+    expect(imports('../ipc-visuals.ts')).toEqual(['electron', '../shared/system-paths', '../shared/visual-blocks', './workspace', './visual-refs', './visual-images', './visual-live'])
   })
   it('old pages are let go: the newest are kept', () => {
     const frames = new LiveFrames()

@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { execFileSync } from 'child_process'
 import { randomBytes } from 'crypto'
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'fs'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
-import { join } from 'path'
+import { join } from 'path/posix'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { answer, pendingMessages, touchSession } from '../../shared/board'
 import { getJob, jobEvents, openJob, startJob } from '../../shared/jobs'
@@ -17,6 +17,8 @@ import { pieceChanges, RISK_GAP_MS, watchJobs, type JobWatch, type JobWatchDeps 
 import { Signer } from '../signer'
 import { openStore, type Store } from '../store'
 import { BUILT_IN } from '../workflows'
+import { folderFor } from './any-system'
+import { slashed } from '../../shared/system-paths'
 
 // SIGNOFF-62, step 3: the app's side of a job. It looks when the store changes, reads risk from the pieces' diffs
 // in a real git repo, and shows a job whose sessions are not running as paused. It never starts a session.
@@ -134,7 +136,7 @@ describe('the job a session\'s chip shows', () => {
     expect([...new Set(asked)].sort()).toEqual(['api', 'page'])
     expect(db.prepare('SELECT id, state, tmux, pid FROM sessions ORDER BY id').all()).toEqual(before)
     for (const file of ['../job-watch.ts', '../ipc-jobs.ts']) {
-      const source = readFileSync(join(__dirname, file), 'utf8')
+      const source = readFileSync(join(slashed(__dirname), file), 'utf8')
       expect([file, /\bwake\(|\.restart\(|\.start\(|chat\.create|spawn\(/.test(source), /from '\.\/chat'/.test(source)]).toEqual([file, false, false])
     }
     // You press Resume for one of them: the job is no longer paused.
@@ -192,7 +194,7 @@ describe('risk areas come from the pieces\' diffs in git', () => {
   const g = (cwd: string, ...a: string[]): string => execFileSync('git', ['-c', 'user.email=t@t.invalid', '-c', 'user.name=t', '-c', 'commit.gpgsign=false', ...a], { cwd, encoding: 'utf8' })
   // shop_service on branch ABC-12-gift-cards, and one piece in its own worktree cut from it.
   const repo = (): { root: string; piece: string } => {
-    const root = realpathSync(mkdtempSync(join(tmpdir(), 'job-risk-')))
+    const root = folderFor('job-risk-')
     g(root, 'init', '-q', '-b', 'ABC-12-gift-cards')
     mkdirSync(join(root, 'app'))
     writeFileSync(join(root, 'app', 'order.rb'), 'class Order\n  def total\n    1\n  end\nend\n')

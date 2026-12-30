@@ -13,7 +13,8 @@ import { NOW_BUILT_IN } from './first-party-addons'
 const CODE = /\.m?js$/
 const CHECK_TIMEOUT_MS = 20_000
 
-export type NodeRunner = { bin: string; env: NodeJS.ProcessEnv }
+// mayBeMissing: no such program means there is no Node, and the syntax check is skipped (node-runner.ts).
+export type NodeRunner = { bin: string; env: NodeJS.ProcessEnv; mayBeMissing?: boolean }
 
 // Problems with one add-on, one line each; [] when it is fine.
 // - the manifest, as the host reads it: entry exists, permissions known, api supported;
@@ -74,6 +75,7 @@ function codeFiles(folder: string): string[] {
 // (it falls back to CommonJS detection), so the code goes in on stdin as a module.
 function syntaxError(code: string, node: NodeRunner): string | null {
   const r = spawnSync(node.bin, ['--input-type=module', '--check'], { input: code, env: node.env, encoding: 'utf8', timeout: CHECK_TIMEOUT_MS })
+  if (node.mayBeMissing && (r.error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT') return null
   if (r.error) return ` could not run the syntax check: ${r.error.message}`
   if (r.status === 0) return null
   const line = /\[stdin\]:(\d+)/.exec(r.stderr)?.[1] ?? '?'

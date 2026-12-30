@@ -7,12 +7,13 @@ import {
   withFns, withNotes, BROADCAST, capLinks, chipsOf, commonFacts, compactSteps, featureFlows, featureLinks, flowLine, flowsByPart, levelZoom, linkLabel, openingFocus, productContext, productFocus, productScene,
   PRODUCT_CHIPS_H, productStep, purposeLine, siblingsOf, subtreeFlows, type FlowStep, type ProductFlow, type ProductModel, type ProductNode
 } from '../../renderer/src/ide/product-view'
+import { pathWith } from './any-system'
 
 // SIGNOFF-51: Map β's product view: zoom levels, opening focus and the scene.
 const at = (file: string, line = 1): { file: string; line: number } => ({ file, line })
 const step = (kind: FlowStep['kind'], label: string, file: string | null = null): FlowStep => ({ kind, label, at: file ? at(file) : null, basis: 'verified', note: null })
 const flow = (action: string, file: string, tables: string[], tools: string[] = []): ProductFlow => ({
-  id: `${file}:${action}`, action, via: null, files: [file, 'src/preload/index.ts', 'src/main/ipc-map.ts'],
+  id: pathWith(file, action), action, via: null, files: [file, 'src/preload/index.ts', 'src/main/ipc-map.ts'],
   steps: [step('call', `window.api.${action}`, file), step('channel', action.replace('.', ':'), 'src/preload/index.ts'), step('handler', 'openMap', 'src/main/ipc-map.ts'),
     ...tables.map((t) => step('data', t, 'src/main/ipc-map.ts')), ...tools.map((t) => step('tool', t, 'src/main/workspace.ts'))], fns: [], calls: 0
 })
@@ -136,7 +137,7 @@ describe('words', () => {
 
 // A session screen: Chat, Map β (Product map, Code map) and Files changed (Review, Tests); Settings outside.
 const ch = (action: string, owner: string, o: { tables?: string[]; tools?: string[]; handler?: string; fns?: ProductFlow['fns'] } = {}): ProductFlow => ({
-  id: `${owner}:${action}`, action, via: null, files: [F(owner), 'src/main/ipc-map.ts'],
+  id: pathWith(owner, action), action, via: null, files: [F(owner), 'src/main/ipc-map.ts'],
   steps: [step('call', `window.api.${action}`, F(owner)), step('channel', action.replace('.', ':'), 'src/preload/index.ts'), step('handler', o.handler ?? 'handle', 'src/main/ipc-map.ts'),
     ...(o.tables ?? []).map((t) => step('data', t, 'src/main/store.ts')), ...(o.tools ?? []).map((t) => step('tool', t, 'src/main/git.ts'))],
   fns: o.fns ?? [], calls: o.fns?.length ?? 0

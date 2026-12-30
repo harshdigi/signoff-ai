@@ -1,6 +1,6 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, existsSync } from 'fs'
+import { mkdtempSync, readFileSync, statSync, writeFileSync, existsSync } from 'fs'
 import { tmpdir } from 'os'
 import { dirname, join } from 'path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -11,6 +11,7 @@ import { runGit } from '../git-run'
 import { openStore } from '../store'
 import { optionHeld, relaunchArgs, safeModeFlag } from '../safe-mode'
 import { tempAddonsDir, testSeal, wait, writeAddon } from './addon-fixtures'
+import { clear, WINDOWS } from './any-system'
 
 // SIGNOFF-59 step 1: the add-on host lists, watches, snapshots, rolls back and undoes.
 let host: AddonHost | null = null
@@ -18,7 +19,7 @@ let dirs: string[] = []
 afterEach(() => {
   host?.close()
   host = null
-  for (const d of dirs) rmSync(dirname(d), { recursive: true, force: true })
+  for (const d of dirs) clear(dirname(d))
   dirs = []
 })
 const make = (o: { state?: AddonStateStore; safe?: boolean; onChanged?: () => void; settleMs?: number } = {}): { dir: string; h: AddonHost; state: AddonStateStore; approvals: ApprovalStore } => {
@@ -189,7 +190,7 @@ describe('add-on host', () => {
     await onDisk.setEnabled('hello', false)
     await onDisk.setSetting('hello', 'greeted', 2)
     expect(Object.keys(JSON.parse((db.prepare('SELECT value FROM settings WHERE key = ?').get('addons') as { value: string }).value)).sort()).toEqual(['activity', 'crashes', 'disabled', 'lastError', 'settings'])
-    expect(statSync(file).mode & 0o777).toBe(0o600)
+    if (!WINDOWS) expect(statSync(file).mode & 0o777).toBe(0o600) // Windows keeps rights another way
     const again = new AddonHost(dir, { state: settingsTableState(db), approvals: fileApprovals(file), seal, safeMode: async () => false, onChanged: () => {} })
     const a = (await again.list()).addons[0]
     expect([a.status, a.settings]).toEqual(['disabled', { greeted: 2 }])

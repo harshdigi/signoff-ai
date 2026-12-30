@@ -1,11 +1,12 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { execFileSync } from 'child_process'
-import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from 'fs'
-import { tmpdir } from 'os'
-import { join } from 'path'
+import { mkdirSync, symlinkSync, writeFileSync } from 'fs'
+
+import { join } from 'path/posix'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { childrenOf, findDefinitions, findReferences, importOf, listDir, railsFiles, resolveImport } from '../code-nav'
+import { folderFor } from './any-system'
 
 // A folder of two repos: a Rails app and a TypeScript app. Files are added to git (git grep reads tracked files).
 let folder: string
@@ -23,7 +24,7 @@ const repo = (name: string, files: Record<string, string>): string => {
 let api: string
 let web: string
 beforeAll(() => {
-  folder = realpathSync(mkdtempSync(join(tmpdir(), 'code-nav-')))
+  folder = folderFor('code-nav-')
   api = repo('api', {
     'app/models/payment.rb': 'class Payment < ApplicationRecord\n  STATUSES = %w[new paid]\n  scope :settled, -> { where(status: "paid") }\n  has_many :refunds\n  attr_reader :gateway\n  event :approve do\n  end\n  def self.lookup(id)\n  end\n  def valid?\n  end\nend\n',
     'app/services/payments/refund.rb': 'module Payments\n  class Refund\n    def call\n      Payment.lookup(1)\n    end\n  end\nend\n',

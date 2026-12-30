@@ -189,7 +189,7 @@ describe('signoff gate: a session proposes the gate, and only your approval save
 
 describe('signoff done', () => {
   it('red: refused, the failing command and its last lines go to the implementer, and nobody else hears of it', async () => {
-    await gate('lint', 'echo "app/gift_card.rb:1 missing frozen string literal"; exit 1')
+    await gate('lint', 'echo app/gift_card.rb:1 missing frozen string literal&& exit 1') // sh and Windows' cmd both read this
     await gate('test', 'true')
     const head = t.commit('app/gift_card.rb', 'class GiftCard\nend\n')
     const r = await as('imp', ['done', '--summary', 'gift cards added'])
@@ -197,7 +197,7 @@ describe('signoff done', () => {
     expect(r.out).toBe('')
     expect(r.err.split('\n')).toEqual([
       `signoff: the gate is red on commit ${head.slice(0, 10)}: the piece is not handed over, and nobody was told. Fix it, commit, then run signoff done again.`,
-      expect.stringMatching(/^lint failed \(echo "app\/gift_card\.rb:1 missing frozen string literal"; exit 1, \d+ s\)\. Its last lines:$/),
+      expect.stringMatching(/^lint failed \(echo app\/gift_card\.rb:1 missing frozen string literal&& exit 1, \d+ s\)\. Its last lines:$/),
       '  app/gift_card.rb:1 missing frozen string literal', '  Exit 1.'
     ])
     expect([told('lead'), told('rev'), told('imp')]).toEqual([[], [], []])

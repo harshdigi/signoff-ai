@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { writeCode } from '../code-search'
 import { runGit } from '../git-run'
 import { RepoWatch } from '../repo-watch'
+import { WINDOWS } from './any-system'
 
 // SIGNOFF-59 step 4: Save from the file view (IPC code:write).
 const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
@@ -33,7 +34,7 @@ describe('code:write', () => {
   it('writes the text atomically, keeps the mode, leaves no temp file, and git sees the edit', async () => {
     await writeCode(folder, repo, 'lib/a.rb', 'new\n')
     expect(readFileSync(join(repo, 'lib/a.rb'), 'utf8')).toBe('new\n')
-    expect(statSync(join(repo, 'lib/a.rb')).mode & 0o777).toBe(0o755)
+    if (!WINDOWS) expect(statSync(join(repo, 'lib/a.rb')).mode & 0o777).toBe(0o755) // Windows keeps rights another way
     expect(readdirSync(join(repo, 'lib'))).toEqual(['a.rb'])
     expect(await runGit(repo, ['status', '--porcelain'])).toBe(' M lib/a.rb\n')
   })

@@ -1,16 +1,17 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from 'fs'
-import { tmpdir } from 'os'
-import { join } from 'path'
+import { mkdirSync, symlinkSync, writeFileSync } from 'fs'
+
+import { join } from 'path/posix'
 import { describe, expect, it } from 'vitest'
 import { checkManifest, folderHash, manifestKey, readManifest } from '../addon-manifest'
 import { addonKindAllowed, CODE_ADDONS_NEED_DEVELOPER_TOOLS, isDataOnly } from '../../shared/addon-kind'
 import type { AddonManifest } from '../../shared/addon-api'
+import { folderFor } from './any-system'
 
 // SIGNOFF-59 step 1: addon.json is checked strictly; a bad one is not loaded and says why.
 const folder = (): string => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'manifest-')))
+  const root = folderFor('manifest-')
   const f = join(root, 'hello')
   mkdirSync(f)
   writeFileSync(join(f, 'main.js'), 'export function activate() {}')

@@ -6,6 +6,7 @@ import { join } from 'path'
 import { BoundedMap } from '../shared/bounded-map'
 import { writtenDirs } from './shell-writes'
 import { newTally, tallyLine, tallyReply, type CostTally } from '../shared/session-cost'
+import { slashed } from '../shared/system-paths'
 
 // Reads Claude Code's saved conversation (the session's transcript JSONL) for the chat panel.
 // - The format is Claude Code's own and not formally documented: everything that depends on it is in this file.
@@ -326,7 +327,7 @@ export const editedFiles = (path: string): string[] => [...factsOf(path).edited]
 // When the session began, from its transcript; null when no line carries a time.
 export const sessionSince = (path: string): string | null => factsOf(path).since
 export const shellDirs = (path: string, home = homedir()): string[] =>
-  [...factsOf(path).dirs].map((p) => (p.startsWith('~/') ? join(home, p.slice(2)) : p))
+  [...factsOf(path).dirs].map((p) => (p.startsWith('~/') ? slashed(join(home, p.slice(2))) : p))
 
 // What time and cost need from a transcript (shared/session-cost.ts), kept per file and read on like the facts above.
 // - Turn ends and replies are counted as the chat lines they are.

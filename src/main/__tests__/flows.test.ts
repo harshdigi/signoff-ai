@@ -68,7 +68,7 @@ describe('flow docs', () => {
     expect(findDocs(docs, ['billing'])).toEqual([{ doc: 'billing/CLAUDE.md', headings: ['Billing'] }])
     expect(findDocs(docs, [])).toEqual([])
     const brief = docsBrief(docs)
-    expect(brief[0]).toBe(`## Flow docs: ${docs.split('/').pop()} (${docs})`)
+    expect(brief[0]).toBe(`## Flow docs: ${docs.split(/[\\/]/).pop()} (${docs})`)
     expect(brief).toContain('- If no doc covers it, say so in one line and continue as you normally would.')
     expect(brief.slice(-3)).toEqual(['Docs (2):', '  billing/CLAUDE.md', '  orders/CLAUDE.md'])
     expect(docsBrief(tmp())).toEqual([])

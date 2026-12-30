@@ -71,7 +71,7 @@ describe('the gate, run by the app', () => {
 
   it('red: every command runs, the failing one is recorded with its last lines, and the piece is not handed over', async () => {
     const t = setUp()
-    gate(t, 'lint', 'echo "app/order.rb:3 trailing space"; echo "1 offence" >&2; exit 3')
+    gate(t, 'lint', 'echo app/order.rb:3 trailing space&& echo 1 offence>&2&& exit 3')
     gate(t, 'test', 'echo "12 examples, 0 failures"')
     const head = t.commit('app/gift_card.rb', 'class GiftCard\nend\n')
     const r = ran(await t.runner.handOver('imp'))
@@ -84,7 +84,7 @@ describe('the gate, run by the app', () => {
     // What the implementer reads.
     expect(redGateText(r.fact as Extract<GateFact, { state: 'red' }>, r.runs).split('\n')).toEqual([
       `the gate is red on commit ${head.slice(0, 10)}: the piece is not handed over, and nobody was told. Fix it, commit, then run signoff done again.`,
-      expect.stringMatching(/^lint failed \(echo "app\/order\.rb:3 trailing space"; echo "1 offence" >&2; exit 3, \d+ s\)\. Its last lines:$/),
+      expect.stringMatching(/^lint failed \(echo app\/order\.rb:3 trailing space&& echo 1 offence>&2&& exit 3, \d+ s\)\. Its last lines:$/),
       '  app/order.rb:3 trailing space', '  1 offence', '  Exit 3.'
     ])
     // The shared function refuses it too, and nobody hears of it.

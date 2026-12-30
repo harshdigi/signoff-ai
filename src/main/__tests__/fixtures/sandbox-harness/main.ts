@@ -1,5 +1,6 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { socketAddress } from '../../../../shared/local-socket'
 import { app, BrowserWindow, ipcMain, netLog, protocol, session } from 'electron'
 import { createSocket } from 'dgram'
 import { mkdirSync, readFileSync, writeFileSync } from 'fs'
@@ -180,8 +181,8 @@ app.whenReady().then(async () => {
   await cli.start()
   out.cli = await new Promise<string>((res) => {
     const frames = new FrameReader()
-    const s = connect(sock)
-    s.on('connect', () => s.end(JSON.stringify({ op: 'addons' }) + '\n'))
+    const s = connect(socketAddress(sock))
+    s.on('connect', () => s.write(JSON.stringify({ op: 'addons' }) + '\n')) // not ended: a Windows pipe closes both ways at once
     s.on('data', (d: Buffer) => { for (const f of frames.push(d)) if (f.kind === FRAME.json) res(f.payload.toString('utf8')) })
     s.on('error', (e) => res(`socket error: ${e.message}`))
     setTimeout(() => res('no answer in 5 s'), 5000)
