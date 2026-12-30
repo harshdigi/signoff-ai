@@ -174,3 +174,14 @@ blockquote p:last-child { margin: 0; }
   .honest { grid-template-columns: minmax(0, 1fr); } .menu { position: static; } .pages { columns: 2; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition: none !important; } }
+
+/* Install guide: one switch for three systems */
+[hidden] { display: none !important; }
+.systems { display: flex; gap: 6px; margin: 22px 0 6px; }
+.systems button { min-height: 44px; padding: 0 20px; border: 1px solid var(--line); border-radius: 999px; background: none; color: inherit; font: inherit; font-weight: 600; cursor: pointer; }
+.systems button[aria-pressed="true"] { background: var(--sun); color: var(--black); border-color: var(--sun); }
+.way { margin: 28px 0 14px; }
+.get { display: inline-block; background: var(--sun); color: var(--black); font-weight: 700; border-radius: 8px; padding: 10px 16px; margin: 4px 6px 4px 0; text-decoration: none; }
+.mock.blue { background: #0b5cad; color: #fff; border-color: #0b5cad; } .mock.blue small { color: #fff; } .mock.blue .btn { border-color: #fff; }
+.hero .get, .close .get { background: var(--black); color: #fff; }
+.open .get { margin-top: 14px; }

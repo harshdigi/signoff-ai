@@ -231,9 +231,12 @@ $('forme').onclick = async () => {
 }
 
 // ---- copy the command ----
+// The command is for a Mac; on Windows and Linux its place holds a download button.
+const elsewhere = /Windows/.test(navigator.userAgent) ? 'Windows' : /Linux|X11/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent) ? 'Linux' : null
+if (elsewhere) for (const c of document.querySelectorAll('.command')) c.replaceWith(el('a', { className: 'get', href: '/install/' }, `Download for ${elsewhere}`))
 for (const b of document.querySelectorAll('[data-copy]')) b.onclick = async () => {
   const code = b.previousElementSibling
   try { await navigator.clipboard.writeText(code.textContent); b.textContent = 'Copied' }
-  catch { getSelection().selectAllChildren(code); b.textContent = 'Press ⌘C' } // the browser refused: it is selected instead
+  catch { getSelection().selectAllChildren(code); b.textContent = 'Press ' + (/Mac/.test(navigator.userAgent) ? '⌘C' : 'Ctrl+C') } // the browser refused: it is selected instead
   setTimeout(() => { b.textContent = 'Copy' }, 2000)
 }

@@ -4,10 +4,14 @@
 
 This happens after a browser download, because the app is not registered with Apple yet. [Here is what to press](/install/#browser).
 
+## Windows says it protected your PC
+
+The app has no paid certificate yet. [Here is what to press](/install/#windows).
+
 ## A chat does not start
 
-1. Press ⇧⌘P and type **Check setup**. All items should be green.
-2. In Terminal, type `claude`. If that does not work either, sign in to Claude Code there first.
+1. Press ⇧⌘P (Ctrl+Shift+P on Windows and Linux) and type **Check setup**. All items should be green.
+2. In a terminal, type `claude`. If that does not work either, sign in to Claude Code there first.
 3. Quit Signoff AI and open it again. Your conversations are saved.
 
 ## "Claude Code not found"

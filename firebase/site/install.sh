@@ -26,8 +26,8 @@ is_running() { pgrep -f "$TARGET/Contents/MacOS/" >/dev/null 2>&1; }
 main() {
   case "$(uname -s)" in
     Darwin) ;;
-    Linux) stop "there is no Linux release yet. It is being tested; watch $REPO/releases" ;;
-    *) stop "it runs on macOS only for now. See $REPO" ;;
+    Linux) stop "this command is for the Mac. For Linux, see https://signoff-ai.web.app/install/#linux" ;;
+    *) stop "this command is for the Mac. For Windows, see https://signoff-ai.web.app/install/#windows" ;;
   esac
   [ "$(sw_vers -productVersion | cut -d. -f1)" -ge 13 ] || stop "it needs macOS 13 or newer; this is $(sw_vers -productVersion)."
 
