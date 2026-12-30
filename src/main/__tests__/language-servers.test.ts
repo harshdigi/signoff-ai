@@ -20,7 +20,7 @@ import { openStore, SCHEMA_VERSION, type Store } from '../store'
 import { UNDO_AFTER_V41 } from '../store/__tests__/undo'
 import { readSignature } from '../../shared/proof'
 import { APP_SERVERS, LANGUAGE_SERVERS, type LanguageHelp } from '../../shared/language-servers'
-import { clear, folderFor } from './any-system'
+import { clear, folderFor, pathWith } from './any-system'
 import { programName } from '../../shared/system-paths'
 
 // SIGNOFF-63: the app's own language help. Fake programs in a temp folder stand in for the servers; nothing real is
@@ -65,7 +65,7 @@ describe('finding the programs', () => {
   it('found on PATH with its absolute path and file hash; missing ones are missing; a version manager\'s shim counts', async () => {
     const gopls = program('bin', 'gopls')
     const shim = program('.rbenv/shims', 'ruby-lsp', '#!/usr/bin/env bash\nexec rbenv exec ruby-lsp "$@"\n')
-    const found = await new ProgramFinder().find(`${join(dir, 'bin')}:${join(dir, '.rbenv/shims')}:/nonexistent`, false)
+    const found = await new ProgramFinder().find(pathWith(join(dir, 'bin'), join(dir, '.rbenv/shims'), '/nonexistent'), false)
     expect(found.get('gopls')).toEqual({ path: gopls, sha256: sha256File(gopls) })
     expect(found.get('ruby-lsp')).toEqual({ path: shim, sha256: sha256File(shim) })
     expect([found.get('rust-analyzer'), found.get('solargraph')]).toEqual([null, null])
@@ -94,7 +94,7 @@ describe('finding the programs', () => {
     expect(await one(s, 'go', true)).toMatchObject({ status: 'available', server: { path: gopls } }) // Check again
     // PATH changed (the login shell's PATH arrived, or you changed it): looked up again by itself.
     const other = program('other', 'gopls', '#!/bin/sh\necho other\n')
-    path = `${join(dir, 'other')}:${path}`
+    path = pathWith(join(dir, 'other'), path)
     expect((await one(s, 'go')).server?.path).toBe(other)
     // The file itself is replaced: its hash is read again, because its size and time are not the ones kept.
     writeFileSync(other, '#!/bin/sh\necho a longer other\n')
@@ -150,7 +150,7 @@ describe('turning a language on', () => {
     expect([(await one(s, 'ruby')).status, kept()['ruby-lsp'].sha256]).toEqual(['on', sha256File(shim)])
     // Another program of that name earlier on PATH is not the one you allowed, even with the same bytes.
     const first = program('first', 'ruby-lsp', '#!/bin/sh\necho v2 of the server\n')
-    const moved = make(() => `${join(dir, 'first')}:${join(dir, 'shims')}`, signer)
+    const moved = make(() => pathWith(join(dir, 'first'), join(dir, 'shims')), signer)
     expect(await one(moved, 'ruby')).toMatchObject({ status: 'changed', server: { path: first } })
     await expect(moved.toStart('ruby-lsp')).rejects.toThrow('changed since you allowed it')
     // Another install's key (or a lost key): nothing in the file holds, so it waits as if never allowed.
