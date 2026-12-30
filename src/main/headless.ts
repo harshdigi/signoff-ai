@@ -1,10 +1,9 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { delimiter, homedir, join } from '../shared/path'
 import { programName } from '../shared/system-paths'
 import { execFile } from 'child_process'
 import { existsSync } from 'fs'
-import { homedir } from 'os'
-import { delimiter, join } from 'path'
 import { shellPathKnown } from './shell-env'
 
 // One-shot headless Claude runs (claude -p): Siri's `signoff ask`, the monitor's setup check and error checks.

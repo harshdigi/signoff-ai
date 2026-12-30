@@ -1,8 +1,8 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { basename, isAbsolute, join, realpathSync, relative, sep } from '../shared/path'
 import { createHash } from 'crypto'
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'fs'
-import { basename, isAbsolute, join, relative, sep } from 'path'
+import { existsSync, readdirSync, readFileSync, statSync } from 'fs'
 import { ADDON_PERMISSIONS, SUPPORTED_API_VERSIONS, type AddonManifest, type AddonPermission, type DataContributions, type LanguageFile, type LanguageServerSpec, type ThemeFile } from '../shared/addon-api'
 
 // addon.json, checked strictly: a bad one is not loaded and the Add-ons view shows why.

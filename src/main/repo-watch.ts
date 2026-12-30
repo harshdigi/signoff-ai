@@ -1,7 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { slashed } from '../shared/path'
 import { watch, type FSWatcher } from 'fs'
-import { slashed } from '../shared/system-paths'
 
 // Repos watched for file changes (SIGNOFF-39-PROCS/D4): macOS reports them (FSEvents), so git runs after an edit,
 // not on a timer.

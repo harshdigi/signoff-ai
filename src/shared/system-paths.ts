@@ -1,7 +1,6 @@
+import { homedir, join, relative, slashed } from './path'
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { homedir } from 'os'
-import { join, relative } from 'path'
 
 // Paths and program names, the same words on every system (SIGNOFF-75).
 // - Inside the app a path is written with "/", also on Windows (C:/work/api): git prints it so, and the window splits
@@ -9,10 +8,8 @@ import { join, relative } from 'path'
 //   slashed() once.
 const windows = process.platform === 'win32'
 
-export const slashed = (path: string, win = windows): string => (win ? path.replace(/\\/g, '/') : path)
-
 // The path from a folder to a file in it, with "/".
-export const relativePath = (from: string, to: string): string => slashed(relative(from, to))
+export const relativePath = relative
 
 // A path as a shell command names it. On Windows Claude's commands run in Git Bash, where C:\work is also /c/work.
 export const fromShell = (path: string, win = windows): string => (win ? slashed(path, win).replace(/^\/([a-z])(?=\/|$)/i, (_, drive: string) => `${drive.toUpperCase()}:`) : path)

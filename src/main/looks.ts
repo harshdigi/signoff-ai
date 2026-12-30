@@ -1,7 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { dirname, join, resolve } from '../shared/path'
 import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'fs'
-import { dirname, join } from 'path'
 import blossom from './looks/blossom.signoff-look.json?raw'
 import graphiteMono from './looks/graphite-mono.signoff-look.json?raw'
 import ledger from './looks/ledger.signoff-look.json?raw'
@@ -29,8 +29,8 @@ export const MAX_LOOK_FILES = 200
 // The file of one look in `dir`. Throws for a name that could point anywhere else.
 export function lookPath(dir: string, stem: string): string {
   if (!LOOK_STEM.test(stem)) throw new Error(`"${stem.slice(0, 80)}" is not a look's file name: lowercase letters, digits and dashes only`)
-  const path = join(dir, stem + LOOK_FILE_END)
-  if (dirname(path) !== dir) throw new Error(`the look ${stem} is not directly in the looks folder`)
+  const path = join(resolve(dir), stem + LOOK_FILE_END)
+  if (dirname(path) !== resolve(dir)) throw new Error(`the look ${stem} is not directly in the looks folder`)
   return path
 }
 

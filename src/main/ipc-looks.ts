@@ -1,8 +1,8 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { basename } from '../shared/path'
 import { dialog, ipcMain, type BrowserWindow } from 'electron'
 import { readFileSync, statSync, writeFileSync } from 'fs'
-import { basename } from 'path'
 import { DEFAULT_LOOK_ID, LOOK_FILE_END, LOOK_MAX_BYTES, PLAIN_APPLIED } from '../shared/look'
 import type { AddedLook, CurrentLook, ImportedLook, LookList, UsedLook } from '../shared/look-api'
 import type { House } from '../shared/look-gate'

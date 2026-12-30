@@ -1,9 +1,9 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { join, slashed } from '../../shared/path'
 import { spawn, type ChildProcessWithoutNullStreams } from 'child_process'
 import { mkdirSync, writeFileSync } from 'fs'
 
-import { join } from 'path/posix'
 import { pathToFileURL } from 'url'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { commandOnPath, LspHost, MAX_EXITS, serverFor, spotsOf, type ServerRef } from '../lsp-host'
@@ -14,7 +14,7 @@ import { sha256File, type AddonApproval } from '../addon-approvals'
 import type { AddonInfo, AddonsState } from '../../shared/addon-api'
 import type { LspEvent } from '../../shared/lsp'
 import { clear, folderFor, runnable, pathWith } from './any-system'
-import { programName, slashed } from '../../shared/system-paths'
+import { programName } from '../../shared/system-paths'
 
 // SIGNOFF-59 step 4: the language-server host, against a tiny fake server (fixtures/fake-lsp.mjs).
 const FAKE = join(slashed(__dirname), 'fixtures', 'fake-lsp.mjs')

@@ -1,12 +1,12 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { homedir } from '../shared/path'
 import { execFile } from 'child_process'
 import { ipcMain } from 'electron'
 import { promisify } from 'util'
 import { listChecks } from './checks'
 import type { DoneKept } from './done-worktrees'
 import { funesEntry, SHARE_FUNES, shimFallback, UNSHARE_FUNES, writeShim, type FunesHub, CAN_SHARE_FUNES, NO_SHARING } from './funes-hub'
-import { homedir } from 'os'
 import { getSettings, saveSettings } from './settings'
 import { processList } from '../shared/process-list'
 import { classify, parsePs, parseTop, sameStop, withFootprint, type Proc, type Stop } from './processes'

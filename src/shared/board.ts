@@ -1,10 +1,10 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { slashed } from './path'
 import { randomBytes } from 'crypto'
 import type { Store } from '../main/store'
 import type { Check, Hit } from './sensitive'
 import type { Impact } from './graph'
-import { slashed } from './system-paths'
 
 // Board operations shared by the app (main process) and the decide CLI.
 // Ported from the prototype's store.py + decide; same rules, same IDs, same messages.

@@ -1,7 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'fs'
-import { isAbsolute, join, sep } from 'path'
+import { isAbsolute, join, realpathSync, sep } from '../shared/path'
+import { existsSync, readdirSync, readFileSync, statSync } from 'fs'
 import { GATE_COMMANDS_MAX, kindOfCommand, kindOfName, namesOf, whyAlwaysPasses, type GateKind } from '../shared/gate-setup'
 import { NEAR } from '../shared/project-map'
 import { detectTasks, type Task } from './tasks'

@@ -1,7 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { join } from '../shared/path'
 import { connect } from 'net'
-import { join } from 'path'
 import { FRAME, FrameReader, SOCKET_NAME, type Request } from '../shared/cli-wire'
 import { socketAddress } from '../shared/local-socket'
 import { dataDir } from './db-path'

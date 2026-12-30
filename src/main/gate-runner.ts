@@ -1,8 +1,8 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { basename, dirname, resolve } from '../shared/path'
 import { spawn, type ChildProcess } from 'child_process'
 import { existsSync, statSync } from 'fs'
-import { basename, dirname, resolve } from 'path'
 import { now } from '../shared/board'
 import type { GateReply } from '../shared/cli-wire'
 import { GATE_OUTPUT_LINES, GATE_TIMEOUT_MS, gateFactOf, gateRunFields, gateRuns, recordGateRun, type GateCommand, type GateFact, type GateRun, type GateStatus } from '../shared/gate'
@@ -52,6 +52,10 @@ export function lastLines(output: string): string {
 
 type Place = { cwd: string; head: string; repo: string; commands: GateCommand[] }
 export type ReviewLoopRow = { session: string; title: string; role: string; state: string; gate: GateFact | null; gateProblem: string | null; findings: FindingsFact }
+
+// Windows' cmd has no code of its own for a command that is not there: it ends with 1 and says this. In another language
+// than English it is not recognised, and the command counts as failed instead, with cmd's words shown.
+const NOT_A_COMMAND = /is not recognized as an internal or external command/
 
 export class GateRunner {
   private running = new Map<string, Promise<GateReply>>()
@@ -177,7 +181,7 @@ export class GateRunner {
       child.once('close', (code, signal) => {
         if (late) return end('error', `Stopped: no result after ${this.limitWords()}, the limit for one gate command.`)
         if (signal) return end('error', `Stopped by ${signal}.`)
-        if (code === 126 || code === 127 || (windows && code === 9009)) // cmd's "not recognized"
+        if (code === 126 || code === 127 || (windows && (code === 9009 || (code === 1 && NOT_A_COMMAND.test(kept.toString('utf8'))))))
           return end('error', `The command could not be started (exit ${code}).`)
         end(code === 0 ? 'passed' : 'failed', code === 0 ? '' : `Exit ${code}.`)
       })

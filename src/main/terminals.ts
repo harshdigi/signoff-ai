@@ -1,8 +1,8 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { homedir } from '../shared/path'
 import { openShellArgs, shellCommandArgs, userShell } from './user-shell'
 import { randomUUID } from 'crypto'
-import { homedir } from 'os'
 import * as pty from 'node-pty'
 
 // Pseudo-terminals for the embedded terminal tabs. One per tab; output is kept so a reloaded window can replay it.

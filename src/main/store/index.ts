@@ -1,8 +1,8 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { basename, dirname, join } from '../../shared/path'
 import Database from 'better-sqlite3'
 import { existsSync, readdirSync, rmSync } from 'fs'
-import { basename, dirname, join } from 'path'
 import schema from './schema.sql?raw'
 import migrate2 from './migrate-2.sql?raw'
 import migrate3 from './migrate-3.sql?raw'

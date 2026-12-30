@@ -1,8 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { join, tmpdir } from '../../shared/path'
 import { mkdtempSync } from 'fs'
-import { tmpdir } from 'os'
-import { join } from 'path'
 import { expect, it } from 'vitest'
 import { touchSession } from '../../shared/board'
 import { writeSignature, type Origin, type ProofKind } from '../../shared/proof'

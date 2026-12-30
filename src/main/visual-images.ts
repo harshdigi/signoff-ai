@@ -1,8 +1,8 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from 'fs'
-import { extname, isAbsolute, join, relative, sep } from 'path'
-import { isInside, slashed } from '../shared/system-paths'
+import { extname, isAbsolute, join, realpathSync, relative, sep, slashed } from '../shared/path'
+import { existsSync, lstatSync, readFileSync, statSync } from 'fs'
+import { isInside } from '../shared/system-paths'
 
 // A local picture in a message (![chart](out/chart.png)), shown inline (SIGNOFF-61).
 // - Read here, in main, and handed to the window as a data: URL. The window's CSP stays as it is; remote images stay blocked.

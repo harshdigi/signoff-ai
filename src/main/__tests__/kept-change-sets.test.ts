@@ -1,13 +1,13 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { join } from '../../shared/path'
 import { execFileSync } from 'child_process'
 import { readFileSync, writeFileSync } from 'fs'
 
-import { join } from 'path/posix'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { adminName, KeptChangeSets, worktreesTouched } from '../kept-change-sets'
 import { review } from '../workspace'
-import { clear, folderFor, runnable, sh } from './any-system'
+import { clear, folderFor, runnable, gitProgram } from './any-system'
 
 // SIGNOFF-60: any change in the folder read every worktree again, about 7 git processes each
 // (80 worktrees: 479 processes for a review; 7 when only the changed one is read).
@@ -20,7 +20,7 @@ const worktree = (i: number): string => join(root, '.claude/worktrees', `t-${i}`
 const started = (): number => readFileSync(log, 'utf8').split('\n').filter((l) => l === 'start').length
 
 beforeAll(() => {
-  const git = execFileSync(sh(), ['-c', 'command -v git'], { encoding: 'utf8' }).trim()
+  const git = gitProgram()
   const g = (cwd: string, ...a: string[]): string => execFileSync(git, ['-c', 'user.email=t@t', '-c', 'user.name=t', ...a], { cwd, encoding: 'utf8' })
   execFileSync('mkdir', ['-p', root, join(dir, 'bin')])
   g(root, 'init', '-q', '-b', 'main')

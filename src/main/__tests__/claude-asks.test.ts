@@ -1,11 +1,11 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { join } from '../../shared/path'
 import { describe, expect, it } from 'vitest'
 import { ITEMS, LOCKED, MODES, modeOf, normalize, PHASES } from '../../shared/autonomy'
 import { PLAIN } from '../../shared/plain-words'
 import { resolve, type Catalog } from '../../renderer/src/chat/autonomy-choice'
 import { readFileSync } from 'fs'
-import { join } from 'path'
 import { MODES as PERMISSION_MODES, MODE_SAYS, modeStandsOut } from '../../renderer/src/chat/modes'
 import { alwaysAsks, ASK_CHOICES, ASK_DETAIL, askLabel, autoModeState, chipLabel, LOCKED_WORDS, needsAutoMode } from '../../renderer/src/chat/claude-asks'
 

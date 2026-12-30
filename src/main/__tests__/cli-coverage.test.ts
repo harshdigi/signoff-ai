@@ -1,9 +1,9 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { join, slashed } from '../../shared/path'
 import { execFileSync, spawn } from 'child_process'
 import { mkdirSync, readFileSync, writeFileSync } from 'fs'
 
-import { join } from 'path/posix'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { pendingApprovals } from '../../shared/approvals'
 import { answer, queueMessage } from '../../shared/board'
@@ -11,7 +11,6 @@ import { saveSettings } from '../settings'
 import { openStore, type Store } from '../store'
 import { CLIENT, liveCommands, runAsync, startTestApp, type TestApp } from './test-app'
 import { folderFor } from './any-system'
-import { slashed } from '../../shared/system-paths'
 
 // SIGNOFF-61 (finding H7), after the switch: every command the old CLI took must still work when it goes through
 // the app's socket (the real signoff client, the real server; commands run with plain node where the app uses its
@@ -302,7 +301,9 @@ describe('large inputs and outputs over the socket', () => {
     const p = pendingApprovals(db)[0]
     expect((JSON.parse(p.input) as { content: string }).content.length).toBe(5 * MB)
     app.desk.answer(p.id, { allow: true })
-    const back = JSON.parse((await asked).out) as { hookSpecificOutput: { decision: { updatedInput: { content: string } } } }
+    const printed = await asked
+    expect([printed.code, printed.err, app.log, printed.out.length > 5 * MB]).toEqual([0, '', [], true])
+    const back = JSON.parse(printed.out) as { hookSpecificOutput: { decision: { updatedInput: { content: string } } } }
     expect(back.hookSpecificOutput.decision.updatedInput.content.length).toBe(5 * MB)
     // The same size through a hook that runs as a child (its input goes by file).
     const started = await signoff(['hook', 'session-start'], { input: JSON.stringify({ session_id: 's5', cwd: repo, padding: content }) })

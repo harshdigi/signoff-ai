@@ -1,8 +1,8 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { dirname, join, slashed } from '../shared/path'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'fs'
-import { dirname, join } from 'path'
-import { isInside, slashed } from '../shared/system-paths'
+import { isInside } from '../shared/system-paths'
 import type { DeveloperState } from '../shared/developer-state'
 
 // Developer tools (SIGNOFF-60): add-ons, their language servers, Customize Signoff and your own build of the app.

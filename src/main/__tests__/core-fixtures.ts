@@ -1,9 +1,8 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { dirname, join, realpathSync, tmpdir } from '../../shared/path'
 import { execFileSync } from 'child_process'
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'fs'
-import { tmpdir } from 'os'
-import { dirname, join } from 'path'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'fs'
 import { runnable } from './any-system'
 
 // Temp git repos and fake commands for the private-copy tests (SIGNOFF-59 step 6). Nothing here touches a real app.

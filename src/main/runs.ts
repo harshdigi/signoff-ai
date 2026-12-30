@@ -1,10 +1,10 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { existsSync, realpathSync } from 'fs'
+import { realpathSync, slashed } from '../shared/path'
+import { existsSync } from 'fs'
 import { GATE_GROUP, type GateCommand } from '../shared/gate'
 import type { Store } from './store'
 import type { Custom, TaskGroup } from './tasks'
-import { slashed } from '../shared/system-paths'
 
 // Run commands Claude (or you) added for a repo, when the folder's own files do not say how to run something.
 // Stored in the app (settings key 'runs'), never written into the repo.

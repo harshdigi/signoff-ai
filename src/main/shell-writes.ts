@@ -1,6 +1,6 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { dirname } from 'path'
+import { dirname } from '../shared/path'
 import { fromShell, isFullPath } from '../shared/system-paths'
 
 // Folders a shell command writes into, for Files changed (SIGNOFF-50). A folder counts only when a write lands in it:

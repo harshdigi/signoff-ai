@@ -1,11 +1,9 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { homedir, realpathSync, resolve, slashed } from './path'
 import { execFileSync } from 'child_process'
-import { existsSync, realpathSync } from 'fs'
-import { homedir } from 'os'
-import { resolve } from 'path'
+import { existsSync } from 'fs'
 import { BoardError } from './board'
-import { slashed } from './system-paths'
 
 // The folder a session works in, shared by `signoff register`, its SessionStart hook and the app.
 // - git here is run and waited for (5 s at most): only the signoff CLI calls it, a short process of its own.

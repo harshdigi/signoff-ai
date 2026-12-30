@@ -1,17 +1,16 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { delimiter, join, realpathSync, slashed, tmpdir } from '../../shared/path'
 import { execFileSync } from 'child_process'
-import { chmodSync, copyFileSync, existsSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'fs'
-import { tmpdir } from 'os'
-import { delimiter, join } from 'path'
-import { programName, slashed } from '../../shared/system-paths'
+import { chmodSync, copyFileSync, existsSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'fs'
+import { programName } from '../../shared/system-paths'
 
 // What tests need to run on macOS, Linux and Windows alike (SIGNOFF-75).
 export const WINDOWS = process.platform === 'win32'
 export const HOST = join(__dirname, '../../../resources/host', programName('signoff-host'))
 
 // A new folder of the test's own, by its real path with "/", as the app and git write it.
-export const folderFor = (name: string): string => slashed(realpathSync.native(mkdtempSync(join(tmpdir(), name))))
+export const folderFor = (name: string): string => realpathSync.native(mkdtempSync(join(tmpdir(), name)))
 // For the own host's sockets: their whole path may be 103 characters, and macOS's temp folder is long by itself.
 export const hostFolder = (): string => (WINDOWS ? folderFor('sh-') : mkdtempSync('/tmp/sh-'))
 
@@ -28,10 +27,15 @@ export function runnable(script: string): void {
   writeFileSync(`${script}.run`, node ? process.execPath : sh())
   copyFileSync(starter(), `${script}.exe`)
 }
-let foundSh = ''
-export const sh = (): string => (foundSh ||= !WINDOWS ? '/bin/sh' : [
+// Looked up at once: some tests change PATH.
+const SH = !WINDOWS ? '/bin/sh' : [
   join(execFileSync('git', ['--exec-path'], { encoding: 'utf8' }).trim(), '../../../usr/bin/sh.exe'), 'C:/Program Files/Git/usr/bin/sh.exe'
-].find((p) => existsSync(p))!)
+].find((p) => existsSync(p))!
+export const sh = (): string => SH
+// The git on PATH, as a path sh and Node both take.
+export const gitProgram = (): string => slashed(execFileSync(WINDOWS ? 'where' : 'which', ['git'], { encoding: 'utf8' }).split(/\r?\n/)[0])
+// A folder that is there on every system, for sessions that need any folder.
+export const ANY_FOLDER = WINDOWS ? tmpdir() : '/tmp'
 
 function starter(): string {
   const at = join(tmpdir(), 'signoff-run-script.exe')

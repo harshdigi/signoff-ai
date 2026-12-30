@@ -1,10 +1,10 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { join, slashed } from '../../shared/path'
 import { spawn, type ChildProcessWithoutNullStreams } from 'child_process'
 import { randomBytes } from 'crypto'
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'fs'
 
-import { join } from 'path/posix'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   fileServerApprovals, LanguageServers, ProgramFinder, sealedProgram, serverApprovalsFile, serverQuestion, signerServerSeal,
@@ -21,7 +21,7 @@ import { UNDO_AFTER_V41 } from '../store/__tests__/undo'
 import { readSignature } from '../../shared/proof'
 import { APP_SERVERS, LANGUAGE_SERVERS, type LanguageHelp } from '../../shared/language-servers'
 import { clear, folderFor } from './any-system'
-import { programName, slashed } from '../../shared/system-paths'
+import { programName } from '../../shared/system-paths'
 
 // SIGNOFF-63: the app's own language help. Fake programs in a temp folder stand in for the servers; nothing real is
 // looked up or run (the finder never runs a program at all).

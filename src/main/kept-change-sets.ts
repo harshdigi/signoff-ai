@@ -1,7 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { basename, join } from '../shared/path'
 import { readFileSync, statSync } from 'fs'
-import { basename, join } from 'path'
 import type { ChangeSet, DiffMode } from './workspace'
 
 // Each worktree's change set, kept between folder reviews (SIGNOFF-60). Reading one takes about 7 git processes, and

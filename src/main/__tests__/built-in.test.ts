@@ -1,8 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { dirname, join, tmpdir } from '../../shared/path'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'fs'
-import { tmpdir } from 'os'
-import { dirname, join } from 'path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { AddonHost } from '../addon-host'
 import { memoryApprovals } from '../addon-approvals'

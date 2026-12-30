@@ -1,10 +1,10 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { join } from '../../shared/path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { execFileSync } from 'child_process'
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'fs'
 import { connect } from 'net'
-import { join } from 'path'
 import * as pty from 'node-pty'
 import { OwnHost } from '../own-host'
 import { TerminalManager } from '../terminals'

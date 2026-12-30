@@ -1,8 +1,8 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { homedir } from '../shared/path'
 import { checkClaudeArgs, windowClaudeArgs } from './security-rules'
 import { BrowserWindow, ipcMain } from 'electron'
-import { homedir } from 'os'
 import type { ClaudeLaunch } from './protocol'
 import type { SpawnOptions, TerminalManager } from './terminals'
 import { sendTo } from './window-send'

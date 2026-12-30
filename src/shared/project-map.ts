@@ -1,7 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { join } from './path'
 import { existsSync, readFileSync } from 'fs'
-import { join } from 'path'
 import { BoardError, now } from './board'
 import type { Neighbourhood } from './graph'
 import type { Store } from '../main/store'

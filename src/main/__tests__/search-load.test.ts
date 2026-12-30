@@ -1,13 +1,13 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { join } from '../../shared/path'
 import { execFileSync } from 'child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs'
 
-import { join } from 'path/posix'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { allowedRoots, findFiles, forgetAllowedRoots, grep, newSearch, readCode } from '../code-search'
 import { lineOf, runGit, runGitLines } from '../git-run'
-import { clear, folderFor, runnable, sh } from './any-system'
+import { clear, folderFor, runnable, gitProgram } from './any-system'
 
 // SIGNOFF-60: one search in a folder of 33 repos started 66 git processes at once.
 const REPOS = 30
@@ -37,7 +37,7 @@ const until = async (ok: () => boolean): Promise<void> => {
 }
 
 beforeAll(() => {
-  git = execFileSync(sh(), ['-c', 'command -v git'], { encoding: 'utf8' }).trim()
+  git = gitProgram()
   mkdirSync(join(dir, 'bin'))
   for (let i = 0; i < REPOS; i++) {
     const root = join(folder, `repo-${String(i).padStart(2, '0')}`)

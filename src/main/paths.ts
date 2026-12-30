@@ -1,8 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { homedir, join } from '../shared/path'
 import { app } from 'electron'
-import { homedir } from 'os'
-import { join } from 'path'
 import { dataFolderName, programName } from '../shared/system-paths'
 import type { OwnHostAt } from './integration'
 import type { HostKind } from './settings'

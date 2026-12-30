@@ -1,8 +1,8 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { dirname, join } from '../shared/path'
 import { createHash } from 'crypto'
 import { existsSync, readFileSync, statSync } from 'fs'
-import { dirname, join } from 'path'
 import { manifestKey, programLine } from './addon-manifest'
 import { commandOnPath } from './program-path'
 import { writeJsonAtomically } from './json-file'

@@ -1,8 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { delimiter, isAbsolute, join, slashed } from '../shared/path'
 import { accessSync, constants, statSync } from 'fs'
-import { delimiter, isAbsolute, join } from 'path'
-import { slashed } from '../shared/system-paths'
 
 // Where a program is found: an absolute path as given, else the first match on PATH. A relative path with a slash
 // (./x, bin/x) is never looked up: it would name a file of whatever folder the program starts in.

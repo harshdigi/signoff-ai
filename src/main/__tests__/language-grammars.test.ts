@@ -1,8 +1,8 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { basename, join } from '../../shared/path'
 import { createHash } from 'crypto'
 import { existsSync, readdirSync, readFileSync } from 'fs'
-import { basename, join } from 'path'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { APP_PUBLISHER, GRAMMAR_SOURCES, grammarExtension, NOT_COLOURED, plainLanguages, readKept, shippedLanguageIds } from '../../renderer/src/ide/language-grammars'
 import { EXTRA_FILE_ENDINGS, fileEndingsOf, LANGUAGE_SERVERS, languageServing } from '../../shared/language-servers'

@@ -1,10 +1,10 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { existsSync, realpathSync } from 'fs'
+import { realpathSync, slashed } from '../shared/path'
+import { existsSync } from 'fs'
 import { isAppWorktree } from '../shared/worktree-place'
 import type { Store } from './store'
 import { addWorktree, listWorktrees } from './workspace'
-import { slashed } from '../shared/system-paths'
 
 // Which worktrees the app made (SIGNOFF-60). The app removes a worktree only when all three hold:
 // - its place is one the app uses (isAppWorktree);

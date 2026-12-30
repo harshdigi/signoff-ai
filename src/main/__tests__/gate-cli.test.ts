@@ -1,7 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { join } from '../../shared/path'
 import { writeFileSync } from 'fs'
-import { join } from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { answerFromBoard, pendingMessages, popMessages } from '../../shared/board'
 import { GATE_NOT_SET, gateRuns } from '../../shared/gate'
