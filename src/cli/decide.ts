@@ -17,7 +17,8 @@ import { syncBoard } from '../main/store/import-board'
 import { getSettings } from '../main/settings'
 import { addedLines, labelledPoints, match, rulesFor, unlabelled, type Hit } from '../shared/sensitive'
 import { GRAPH_FILE, graphBrief, graphifyBin, hasGraph, impactOf, refresh, safeEnv } from '../shared/graph'
-import { acceptByClaude, autonomyBrief, delegate, DISCUSS_BRIEF, getAutonomy, getDiscuss, CHAT_SETTLED_NEEDS_CARD, latestPlan, PLAN_ITEM, whyNotSelfAnswer, type Signed } from '../shared/autonomy'
+import { acceptByClaude, autonomyBrief, delegate, DISCUSS_BRIEF, getAutonomy, getDiscuss, CHAT_SETTLED_NEEDS_CARD, latestPlan, PLAN_ITEM, whyNotSelfAnswer, type Signed, kindsOf, LOCKED, NO_KIND, PHASES } from '../shared/autonomy'
+import { allowedHere } from '../shared/standing'
 import { startMonitor } from '../shared/monitors'
 import { repoOfFolder } from '../main/monitor-setup'
 import { anchorsFor, docsBrief, findDocs, indexDocs, touchedDocs, verifyDocs } from '../main/flows'
@@ -75,7 +76,7 @@ const USAGE = `signoff <command> [options]   (session id defaults to $CLAUDE_COD
   status    [--state starting|working|waiting|done] [--note N] [--description D]
   post      --ticket K --id Dn --question Q [--context C]... [--option "Label :: what happens"]... [--recommend "Label :: why"]
             [--evidence "file:line :: what it shows"]... [--if-wrong W] [--ref K/Dn]... [--draft T | --draft-file FILE]
-            [--level ask|inform|auto] [--action consent | --action terminal --command C] [--force]
+            [--level ask|inform|auto] [--action consent --item KIND[,KIND] | --action terminal --command C] [--force]
   wait      --ticket K --id Dn [--id ...] | --review R-n   [--timeout 3000] [--interval 2]
   inbox     print undelivered board messages and mark them delivered
   list      [--ticket K] [--open]
@@ -88,7 +89,7 @@ const USAGE = `signoff <command> [options]   (session id defaults to $CLAUDE_COD
             approval, a terminal action or an always-ask item. Otherwise it prints what to do instead
   withdraw  --ticket K --id Dn --reason R | --review R-n --reason R   (a review you posted that no longer applies)
   propose   --ticket K --title T --patch FILE [--summary S | --summary-file FILE] [--file NAME] [--review R-n]
-            [--sensitive REASON ...]   summary points: "- [verified file:line] ..." or "- [inferred] ..."
+            [--sensitive "FILE: RISK" ...]   summary points: "- [verified file:line] ..." or "- [inferred] ..."
   review    --id R-n
   review-reply --id R-n --change Cn --text T | --text-file FILE
   recall    <words> [--ticket K] [--limit N]   earlier decisions, reviews and chats about a topic
@@ -685,14 +686,21 @@ async function main(argv: string[]): Promise<number> {
       if (!o.id?.length) throw new Usage('--id is required')
       if (o.action && !['consent', 'terminal'].includes(o.action)) throw new Usage('--action is consent or terminal')
       // --item: which autonomy item this falls under. If the session hands it to Claude, it is settled at once.
-      const d = o.action === 'terminal' ? null : delegate(db, sid(), o.item, getSettings(db).autonomy, signed)
+      // An action says what kind it is (SIGNOFF-72): without that neither the autonomy checklist nor "stop asking" can know it.
+      if (o.action === 'consent' && !o.item) throw new b.BoardError(`say what kind of action this is with --item, several with a comma (--item ship.commit,ship.push):
+${PHASES.flatMap((p) => p.items).filter((i) => !i.id.startsWith('plan.')).map((i) => `  ${i.id}: ${i.label}`).join('\n')}
+always asks:
+${LOCKED.map((i) => `  ${i.id}: ${i.label}`).join('\n')}
+  ${NO_KIND}: none of these fits`)
+      const item = o.item === NO_KIND ? undefined : kindsOf(o.item).join(',') || undefined
+      const d = o.action === 'terminal' ? null : delegate(db, sid(), item, getSettings(db).autonomy, signed, alwaysHere(db, sid()))
       const id = b.postDecision(db, {
         ticket: req('ticket'), number: (o.id || [])[0] || '', session: sid(), question: req('question'),
         options: o.option, recommend: o.recommend, evidence: o.evidence, refs: o.ref,
         action: (o.action as 'consent' | 'terminal') || null, command: command(), force: o.force, level: o.level as b.Level | undefined,
         context: o.context, ifWrong: o['if-wrong'],
         draft: o['draft-file'] ? readFileSync(o['draft-file'], 'utf8') : o.draft,
-        item: o.item ?? null, byClaude: d && 'by' in d ? d.by : null
+        item: item ?? null, byClaude: d && 'by' in d ? d.by : null
       })
       console.log(id)
       if (d && 'by' in d) console.log(`settled by ${d.by}: go ahead, no need to wait`)
@@ -980,6 +988,10 @@ async function main(argv: string[]): Promise<number> {
       const cwd = (db.prepare('SELECT cwd FROM sessions WHERE id = ?').get(sid()) as { cwd: string | null } | undefined)?.cwd ?? process.cwd()
       const hits = match(rulesFor(getSettings(db).sensitiveRules, cwd), b.splitPatch(patch, o.file).map((c) => c.file), addedLines(patch))
       const mine = (o.sensitive ?? []).map((x) => x.trim()).filter(Boolean)
+      // Your own label must point at something you can look at: a sensitive review never leaves the user's list by itself.
+      const inPatch = b.splitPatch(patch, o.file).map((c) => c.file)
+      const vague = mine.find((why) => !inPatch.some((f) => why.includes(f) || why.includes(f.split('/').pop()!)))
+      if (vague) throw new b.BoardError(`--sensitive names a file of this change and the risk in it, such as "${inPatch[0]}: people could lose access". Not naming one: "${vague}". Leave --sensitive out when there is no such file; the user's own rules still apply.`)
       const sensitive: Hit[] = [...hits, ...(mine.length ? [{ area: 'claude' as const, why: mine }] : [])]
       // What else the change touches, from the repo's code graph (SIGNOFF-46-GRAPH); skipped with a reason when there is none.
       const files = b.splitPatch(patch, o.file).map((c) => c.file)
@@ -1216,6 +1228,17 @@ async function waitDecisions(db: Store, s: string, ids: string[], o: Opts): Prom
     }
     sleep(Number(o.interval || 2) * 1000)
   }
+}
+
+// The kinds the user said to stop asking for in this session's project. Not in a git repo: none.
+function alwaysHere(db: Store, session: string): (item: string) => boolean {
+  const { standing } = getSettings(db)
+  if (!standing.some((x) => x.on)) return () => false
+  const cwd = (db.prepare('SELECT cwd FROM sessions WHERE id = ?').get(session) as { cwd: string | null } | undefined)?.cwd
+  const common = cwd ? run('git', ['-C', cwd, 'rev-parse', '--path-format=absolute', '--git-common-dir']) : null
+  // The main checkout, the same for every worktree of it (main/workspace.ts mainCheckout).
+  const project = common?.trim() ? dirname(common.trim()) : null
+  return (item) => allowedHere(standing, project, item)
 }
 
 // The same rule for a review: accepted or changes requested counts when the user submitted it in the app, or Claude

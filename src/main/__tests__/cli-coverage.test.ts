@@ -282,7 +282,7 @@ describe('large inputs and outputs over the socket', () => {
     expect([files, stored.n, stored.chars > 2.9 * MB]).toEqual([stored.n, stored.n, true])
     expect((db.prepare('SELECT summary FROM reviews WHERE id = ?').get(id) as { summary: string }).summary).toBe(summary)
     const draft = `${'Dear team, ünïcode and "quotes".\n'.repeat(Math.ceil(MB / 32))}`
-    expect(await signoff(['post', '--ticket', 'ABC-2', '--id', 'D1', '--question', 'Send it?', '--action', 'consent', '--draft-file', file('draft.txt', draft)])).toMatchObject({ code: 0, out: 'ABC-2/D1' })
+    expect(await signoff(['post', '--ticket', 'ABC-2', '--id', 'D1', '--question', 'Send it?', '--action', 'consent', '--item', 'none', '--draft-file', file('draft.txt', draft)])).toMatchObject({ code: 0, out: 'ABC-2/D1' })
     expect((db.prepare("SELECT draft FROM decisions WHERE id = 'ABC-2/D1'").get() as { draft: string }).draft).toBe(draft.trim())
   }, 60_000)
 

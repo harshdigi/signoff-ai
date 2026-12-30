@@ -261,7 +261,7 @@ describe('starting an issue', () => {
       '2. Read the code it touches, and any flow docs for that area.',
       '3. Post every open question as a decision. The decision levels apply: do not ask what the code already settles.',
       '4. When the decisions you need are settled, split the work into small subtasks, each one PR, in order:\n   signoff subtask add --ticket GH-12 --title "..." --decision D1 --decision D2   (the decisions it implements)',
-      '5. Then ask for consent to create the subtasks in Jira (signoff post ... --action consent). Once approved, create them with the Jira tool and record each key:\n   signoff subtask set --ticket GH-12 --idx <n> --jira <KEY-123>',
+      '5. Then ask for consent to create the subtasks in Jira (signoff post ... --action consent --item none). Once approved, create them with the Jira tool and record each key:\n   signoff subtask set --ticket GH-12 --idx <n> --jira <KEY-123>',
       'Do not write code in this chat.'
     ].join('\n') }])
     // Started now: listed as started, and a second Start is refused.

@@ -5,6 +5,7 @@ import type { Notice, NoticeTarget } from '../shared/need-notice'
 import type { AddonsState, LanguageServerCheck, LoadedContributions } from '../shared/addon-api'
 import type { CoreView } from '../shared/core-copy'
 import type { DeveloperState } from '../shared/developer-state'
+import type { StandingOffer } from '../shared/standing'
 import type { AccessPage, AccessView } from '../shared/access-view'
 import type { Feedback } from '../shared/feedback'
 import type { LspEvent, LspLocationRequest, LspNotification, LspOpened, LspRequest, LspSpots } from '../shared/lsp'
@@ -59,6 +60,11 @@ const api = {
   feedback: {
     send: (f: Feedback): Promise<void> => ipcRenderer.invoke('feedback:send', f),
     onOpen: (cb: () => void) => subscribe<null>('feedback:open', cb)
+  },
+  // "Stop asking me for this" (shared/standing.ts): offered after you approved one kind ten times in a row in a project.
+  standing: {
+    onOffer: (cb: (o: StandingOffer) => void) => subscribe<StandingOffer>('standing:offer', cb),
+    set: (c: { project: string; item: string; on: boolean }): Promise<void> => ipcRenderer.invoke('standing:set', c)
   },
   // Something needs you (activity-notify.ts): show is a notice for the window; open is a clicked macOS notification.
   notices: {

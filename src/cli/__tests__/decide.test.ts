@@ -331,7 +331,7 @@ describe('decide CLI', () => {
       .toBe('R-1\n  C1 db/migrate/2026_add_x.rb\nsensitive (migration): waits for the user')
     expect(decide(['review', '--id', 'R-1']).out).toBe('R-1 [open] Mig\n  C1 db/migrate/2026_add_x.rb: pending')
     writeFileSync(join(dir, 'p.diff'), '# app/x.rb  (new)\n+x = 1\n')
-    expect(decide([...S, 'propose', '--ticket', 'ABC-2', '--title', 'Mine', '--patch', 'p.diff', '--sensitive', 'merchant contract: Acme tier']).out)
+    expect(decide([...S, 'propose', '--ticket', 'ABC-2', '--title', 'Mine', '--patch', 'p.diff', '--sensitive', 'app/x.rb: merchant contract, Acme tier']).out)
       .toBe('R-2\n  C1 app/x.rb\nsensitive (claude): waits for the user')
     expect(decide([...S, 'propose', '--ticket', 'ABC-3', '--title', 'Plain', '--patch', 'p.diff', '--assumption', 'x is unused']).out)
       .toBe('R-3\n  C1 app/x.rb\naccepted by claude (Full auto): apply it now, no need to wait')
@@ -339,9 +339,39 @@ describe('decide CLI', () => {
     const rows = db.prepare('SELECT id, sensitive, checks FROM reviews ORDER BY id').all() as { id: string; sensitive: string | null; checks: string | null }[]
     expect(rows.map((r) => [r.id, r.sensitive && JSON.parse(r.sensitive), r.checks])).toEqual([
       ['R-1', [{ area: 'migration', why: ['db/migrate/2026_add_x.rb'] }], null],
-      ['R-2', [{ area: 'claude', why: ['merchant contract: Acme tier'] }], null],
+      ['R-2', [{ area: 'claude', why: ['app/x.rb: merchant contract, Acme tier'] }], null],
       ['R-3', null, null]
     ])
+  })
+
+  it('an action says what kind it is; a sensitive label names a file (SIGNOFF-72)', () => {
+    const ask = (...more: string[]): { out: string; err: string; code: number } => decide([...S, 'post', '--ticket', 'ABC-1', '--id', 'D1', '--question', 'Go?', '--action', 'consent', '--force', ...more])
+    const refused = ask()
+    expect([refused.code, refused.err]).toEqual([1, expect.stringContaining('say what kind of action this is with --item')])
+    for (const id of ['ship.commit', 'ship.build', 'lock.deploy', 'none']) expect(refused.err).toContain(`  ${id}: `)
+    expect(ask('--item', 'none').out).toBe('ABC-1/D1')
+    expect(ask('--item', 'ship.commit, lock.deploy').out).toBe('ABC-1/D1\nwaits for the user: lock.deploy always asks')
+    writeFileSync(join(dir, 'p.diff'), '# app/x.rb  (new)\n+x = 1\n')
+    const vague = decide([...S, 'propose', '--ticket', 'ABC-1', '--title', 'T', '--patch', 'p.diff', '--sensitive', 'Changes something important'])
+    expect([vague.code, vague.err]).toEqual([1, expect.stringContaining('--sensitive names a file of this change')])
+  })
+
+  it('"stop asking" holds for every worktree of that project, and only for it (SIGNOFF-72)', () => {
+    const git = (cwd: string, ...a: string[]): void => void execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd })
+    const [shop, blog, tree] = ['shop', 'blog', 'shop-tree'].map((n) => join(realpathSync(dir), n))
+    for (const r of [shop, blog]) { mkdirSync(r); git(r, 'init', '-q'); git(r, 'commit', '-q', '--allow-empty', '-m', 'x') }
+    git(shop, 'worktree', 'add', '-q', tree)
+    decide([...S, 'register'])
+    const db = openStore(join(dir, 'board.db'))
+    saveSettings(db, { standing: [{ project: shop, item: 'ship.commit', on: true, since: '2027-01-01' }] })
+    let n = 0
+    const from = (cwd: string, item: string): string => {
+      db.prepare("UPDATE sessions SET mode = 'auto', cwd = ? WHERE id = 's1'").run(cwd)
+      return decide([...S, 'post', '--ticket', 'ABC-1', '--id', `D${++n}`, '--question', 'Go?', '--action', 'consent', '--item', item]).out.split('\n')[1]
+    }
+    const settled = 'settled by claude (you said to stop asking for this here): go ahead, no need to wait'
+    expect([from(shop, 'ship.commit'), from(tree, 'ship.commit')]).toEqual([settled, settled])
+    expect([from(blog, 'ship.commit'), from(shop, 'ship.commit,ship.push')]).toEqual(['waits for the user: ship.commit is not handed to Claude in this session', 'waits for the user: ship.push is not handed to Claude in this session'])
   })
 
   it('propose: with a code graph, lists what else the change affects; a broken graph is said, not fatal (SIGNOFF-46-GRAPH)', () => {

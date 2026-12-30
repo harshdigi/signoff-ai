@@ -28,7 +28,8 @@ export const PHASES: Phase[] = [
     { id: 'ship.branch', label: 'Create a branch' },
     { id: 'ship.push', label: 'Push the feature branch' },
     { id: 'ship.pr', label: 'Open the pull request' },
-    { id: 'ship.comments', label: 'Answer PR review comments' }
+    { id: 'ship.comments', label: 'Answer PR review comments' },
+    { id: 'ship.build', label: 'Build a copy of the app on this computer (installing it still asks)' }
   ] },
   { id: 'after', label: 'After merge', items: [
     { id: 'after.monitor', label: 'Watch the change after it is merged' },
@@ -47,6 +48,10 @@ export const LOCKED: Item[] = [
   { id: 'lock.secrets', label: 'Secrets' }
 ]
 export const ITEMS = PHASES.flatMap((p) => p.items.map((i) => i.id))
+// A card can be of several kinds at once, such as commit and push: "ship.commit,ship.push" (SIGNOFF-72).
+export const kindsOf = (item: string | null | undefined): string[] => (item ?? '').split(',').map((k) => k.trim()).filter(Boolean)
+// Says on an action that no kind fits it. It is stored without one, and always asks.
+export const NO_KIND = 'none'
 
 // plan: nothing is settled by Claude until you approve its plan (Plan first, then run; step 4). It is its own switch,
 // so it stays on when you change a box.
@@ -101,7 +106,9 @@ export function getAutonomy(db: Store, session: string, fallback: Autonomy = ASK
   if (!r) throw new BoardError(`no session ${session}`)
   if (!r.autonomy) return fallback
   const a = JSON.parse(r.autonomy) as Autonomy
-  return { ...a, plan: a.plan ?? false }
+  // A preset means what it says today, also for a session that chose it before a kind was added.
+  const items = a.mode !== 'custom' && a.mode in MODES ? [...MODES[a.mode].items] : a.items
+  return { ...a, items, plan: a.plan ?? false }
 }
 
 export function setAutonomy(db: Store, session: string, a: { mode?: string; items?: string[]; plan?: boolean }): Autonomy {
@@ -119,16 +126,23 @@ export const allows = (a: Autonomy, item: string): boolean => !item.startsWith('
 // Whether this session hands an item to Claude, and the name the board records it under.
 // signed: whether a decision carries your own answer (the app signed it, main/signer.ts). Plan first counts only such a plan.
 export type Signed = (decision: string) => boolean
-export function delegate(db: Store, session: string, item: string | undefined, fallback: Autonomy, signed: Signed): { by: string } | { reason: string } | null {
-  if (!item) return null
-  if (item.startsWith('lock.')) return { reason: `${item} always asks` }
-  if (!ITEMS.includes(item)) throw new BoardError(`unknown autonomy item: ${item}`)
+// always: kinds you told the app to stop asking for in this project (shared/standing.ts).
+// A card of several kinds is settled only when every one of them is handed over.
+export function delegate(db: Store, session: string, item: string | undefined, fallback: Autonomy, signed: Signed, always: (item: string) => boolean = () => false): { by: string } | { reason: string } | null {
+  const kinds = kindsOf(item)
+  if (!kinds.length) return null
+  const unknown = kinds.find((k) => !ITEMS.includes(k) && !LOCKED.some((l) => l.id === k))
+  if (unknown) throw new BoardError(`unknown autonomy item: ${unknown}`)
+  const locked = kinds.find((k) => k.startsWith('lock.'))
+  if (locked) return { reason: `${locked} always asks` }
   const a = getAutonomy(db, session, fallback)
-  if (!allows(a, item)) return { reason: `${item} is not handed to Claude in this session` }
+  const kept = kinds.find((k) => !allows(a, k) && !always(k))
+  if (kept) return { reason: `${kept} is not handed to Claude in this session` }
   // Autonomy applies only while the session's Claude Code mode is Auto (in Manual it would stop at every permission).
   const cc = (db.prepare('SELECT mode FROM sessions WHERE id = ?').get(session) as { mode: string | null } | undefined)?.mode
   if (cc !== 'auto') return { reason: `Claude Code is in ${cc ?? 'an unknown'} mode, not Auto: autonomy is paused` }
   if (a.plan && !planApproved(db, session, signed)) return { reason: 'Plan first: the plan is not approved yet; post it with signoff plan and wait for the answer' }
+  if (kinds.some((k) => !allows(a, k))) return { by: 'claude (you said to stop asking for this here)' }
   return { by: `claude (${a.mode === 'custom' ? 'Custom' : MODES[a.mode].label})` }
 }
 

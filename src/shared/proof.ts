@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { createHash } from 'crypto'
 import type { Store } from '../main/store'
-import { GATE_SETUP_ITEM, ITEMS, PLAN_ITEM, REQUIREMENT_ITEM, RESULT_ITEM, SIGNED_TEXT_ITEMS } from './autonomy'
+import { GATE_SETUP_ITEM, ITEMS, kindsOf, PLAN_ITEM, REQUIREMENT_ITEM, RESULT_ITEM, SIGNED_TEXT_ITEMS } from './autonomy'
 import { ESCALATION_ITEM } from './review-findings'
 
 // Proof of who answered (SIGNOFF-61, finding H5). The store is a file any program of yours can write, so an answer
@@ -54,8 +54,8 @@ export function signedFields(db: Store, kind: ProofKind, ref: string): (string |
 // always-ask item, and an action that no autonomy item hands to Claude.
 const YOURS_ALONE: readonly string[] = [PLAN_ITEM, REQUIREMENT_ITEM, RESULT_ITEM, ESCALATION_ITEM, GATE_SETUP_ITEM]
 const onlyTheUser = (d: DecisionRow): boolean =>
-  YOURS_ALONE.includes(d.autonomy_item ?? '') || d.action === 'terminal' || !!d.autonomy_item?.startsWith('lock.')
-  || (d.action === 'consent' && !(d.autonomy_item && ITEMS.includes(d.autonomy_item)))
+  YOURS_ALONE.includes(d.autonomy_item ?? '') || d.action === 'terminal' || kindsOf(d.autonomy_item).some((k) => k.startsWith('lock.'))
+  || (d.action === 'consent' && !(kindsOf(d.autonomy_item).length && kindsOf(d.autonomy_item).every((k) => ITEMS.includes(k))))
 
 // A decision that "decided in the chat" (signoff settle) can never answer: the ones above, and every action.
 export function onlyTheUserAnswers(db: Store, id: string): boolean {
