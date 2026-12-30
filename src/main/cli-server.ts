@@ -8,6 +8,7 @@ import type { Readable } from 'stream'
 import { listenAt, socketAddress } from '../shared/local-socket'
 import { PERMISSION_WAIT_MS } from '../shared/approvals'
 import { ALIVE_MS, CLIENT_ENV, exitFrame, frame, FRAME, type DeliveryReply, type GateReply, type PermissionAsk, type Request } from '../shared/cli-wire'
+import { searchStopped } from './search-guard'
 import { PROOF_KINDS, type ProofKind, type Who } from '../shared/proof'
 
 // The app's end of the signoff command (shared/cli-wire.ts; SIGNOFF-61, finding H7).
@@ -258,6 +259,16 @@ export class CliServer {
         this.deps.activity(r.argv[2] ?? '', await stdin(), at)
       } catch (e) {
         this.deps.log(`signoff hook activity: ${(e as Error).message}`)
+      }
+      return done(0)
+    }
+    if (cmd === 'hook' && sub === 'search-limit') {
+      // Before a command or search runs. A check that breaks is logged and the command runs: it must never stop the work.
+      try {
+        const why = searchStopped(await stdin(), r.env?.DECISION_IDE_APP === '1')
+        if (why && alive()) send(socket, frame(FRAME.out, JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: why } }) + '\n'))
+      } catch (e) {
+        this.deps.log(`signoff hook search-limit: ${(e as Error).message}`)
       }
       return done(0)
     }

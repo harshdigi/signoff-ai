@@ -192,6 +192,8 @@ const COMMANDS: Record<string, { how: 'served' | 'refused'; steps: () => Step[] 
     { args: ['hook', 'session-start', '--terminal'], input: JSON.stringify({ session_id: 's4', cwd: repo }), env: { DECISION_IDE_APP: '1' }, code: 0, out: /^$/ },
     { args: ['hook', 'stop'], input: JSON.stringify({ session_id: 's1', stop_hook_active: false }), code: 0, out: /^(\{"decision":"block".*)?$/ },
     { args: ['hook', 'activity', 'UserPromptSubmit'], input: JSON.stringify({ session_id: 's1', prompt: 'hi' }), code: 0, out: /^$/ },
+    { args: ['hook', 'search-limit'], input: JSON.stringify({ session_id: 's1', tool_name: 'Bash', tool_input: { command: 'npm test' }, cwd: repo }), env: { DECISION_IDE_APP: '1' }, code: 0, out: /^$/ },
+    ...(process.platform === 'darwin' ? [{ args: ['hook', 'search-limit'], input: JSON.stringify({ session_id: 's1', tool_name: 'Bash', tool_input: { command: 'find ~ -name x' }, cwd: repo }), env: { DECISION_IDE_APP: '1' }, code: 0, out: /^\{"hookSpecificOutput":\{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Signoff AI stopped this search/ }] : []),
     // The status line of a session the app started: Claude Code's own numbers are recorded, and a line comes back.
     { args: ['hook', 'statusline'], input: JSON.stringify({ session_id: 's1', cost: { total_cost_usd: 0.84 } }), env: { DECISION_IDE_SESSION: 's1' }, code: 0, out: /est\. \$0\.84$/ },
     { args: ['hook', 'nope'], input: JSON.stringify({ session_id: 's1' }), code: 1, err: /^signoff hook: hook is session-start, permission or stop$/ }
