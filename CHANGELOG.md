@@ -24,6 +24,7 @@ A calmer first start. People who already use the app keep their settings.
 - The app no longer asks about sharing funes when it starts. The choice is in Settings → Claude's toolbox.
 
 ### Fixed
+- **Claude's own summary of a long chat** no longer shows as a message from you, and no longer counts as your answer.
 - **Buttons that did nothing at first start.** A folder question from macOS could hold the whole app until it was answered.
 - **The folder box could open behind the app** on macOS. It is now a window of its own, in front.
 - On a Mac without Apple's developer tools, Setup's check for git opened Apple's install window by itself.

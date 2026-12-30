@@ -29,14 +29,14 @@ export function lastPromptAtFile(path: string): string | null {
 }
 
 // When you last wrote to Claude, from its transcript (JSON lines): the newest user message that is your text,
-// not a tool result or Claude Code's own meta line. Null when there is none.
+// not a tool result, Claude Code's own meta line or its summary of a long chat. Null when there is none.
 export function lastPromptAt(transcript: string): string | null {
   const lines = transcript.split('\n')
   for (let i = lines.length - 1; i >= 0; i--) {
     if (!lines[i].trim()) continue
-    let e: { type?: string; isMeta?: boolean; timestamp?: string; message?: { content?: unknown } }
+    let e: { type?: string; isMeta?: boolean; isCompactSummary?: boolean; timestamp?: string; message?: { content?: unknown } }
     try { e = JSON.parse(lines[i]) } catch { continue }
-    if (e.type !== 'user' || e.isMeta || !e.timestamp) continue
+    if (e.type !== 'user' || e.isMeta || e.isCompactSummary || !e.timestamp) continue
     const c = e.message?.content
     const mine = typeof c === 'string' ? c.trim() !== '' : Array.isArray(c) && c.some((b: { type?: string }) => b.type === 'text')
     if (mine) return e.timestamp

@@ -10,6 +10,8 @@ import { newTally, tallyLine, tallyReply, type CostTally } from '../shared/sessi
 // - The format is Claude Code's own and not formally documented: everything that depends on it is in this file.
 // - Only what the chat shows is kept: the user's messages, Claude's messages, tool results, turn ends,
 //   Claude's title for the chat. Subagent lines (isSidechain) and injected context (isMeta) are skipped.
+// - So is the summary Claude Code writes for Claude when a chat gets too long (isCompactSummary). It is saved as a user
+//   line, but you did not write it (SIGNOFF-76).
 
 export type ChatLine =
   | { type: 'prompt'; text: string; images?: number; at: string; uuid: string }
@@ -20,7 +22,7 @@ export type ChatLine =
   | { type: 'notice'; text: string; at: string; uuid: string }
 
 type Raw = {
-  type?: string; uuid?: string; timestamp?: string; isMeta?: boolean; isSidechain?: boolean; subtype?: string
+  type?: string; uuid?: string; timestamp?: string; isMeta?: boolean; isSidechain?: boolean; isCompactSummary?: boolean; subtype?: string
   message?: { content?: string | { type: string; text?: string }[] }; aiTitle?: string; durationMs?: number
   origin?: { kind?: string }
 }
@@ -33,7 +35,7 @@ export function toChatLines(lines: Raw[], start = 0): ChatLine[] {
     const uuid = e.uuid ?? `${e.type}:${at}:${start + out.length}`
     if (e.type === 'ai-title' && e.aiTitle) out.push({ type: 'title', title: e.aiTitle })
     else if (e.type === 'system' && e.subtype === 'turn_duration') out.push({ type: 'turn_end', ms: typeof e.durationMs === 'number' ? e.durationMs : null, at, uuid })
-    else if (e.isMeta || e.isSidechain) continue
+    else if (e.isMeta || e.isSidechain || e.isCompactSummary) continue
     else if (e.type === 'assistant' && e.message) out.push({ type: 'assistant', message: e.message, at, uuid })
     // Claude Code's notice that a background task finished (e.g. a `signoff wait`) is saved as a user line; it is not
     // something you typed, so it shows as a one-line note: "Background task finished: <its summary>".

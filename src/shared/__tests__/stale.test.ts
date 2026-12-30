@@ -22,6 +22,7 @@ describe('decisions the chat moved past', () => {
       line({ type: 'user', timestamp: '2026-10-14T10:05:00Z', message: { content: [{ type: 'text', text: 'go with B' }] } }),
       line({ type: 'user', timestamp: '2026-10-14T10:06:00Z', message: { content: [{ type: 'tool_result', tool_use_id: 'x', content: 'done' }] } }),
       line({ type: 'user', timestamp: '2026-10-14T10:07:00Z', isMeta: true, message: { content: 'caveat' } }),
+      line({ type: 'user', timestamp: '2026-10-14T10:08:00Z', isCompactSummary: true, message: { content: 'This session is being continued' } }),
       'not json'
     ].join('\n')
     expect([lastPromptAt(t), lastPromptAt('')]).toEqual(['2026-10-14T10:05:00Z', null])
