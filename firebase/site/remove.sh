@@ -140,19 +140,23 @@ main() {
   ! command -v tmux >/dev/null 2>&1 || tmux -L decision-ide kill-server >/dev/null 2>&1 || true
   sleep 1
 
+  # Before the app is deleted: macOS finds the permissions through it, and refuses once it is gone.
+  local permissions=""
+  [ ! -d "$APP_PATH" ] || tccutil reset All "${IDS%% *}" >/dev/null 2>&1 || permissions=left
+
   local failed=""
   for left in "${found[@]}"; do rm -rf "$left" 2>/dev/null || true; [ ! -e "$left" ] || failed="$failed
   $left"; done
   rmdir "$HOME/.signoff" 2>/dev/null || true
   for id in $IDS; do
     defaults delete "$id" >/dev/null 2>&1 || true
-    tccutil reset All "$id" >/dev/null 2>&1 || true
   done
   # Kept data is signed with this key: without it, your earlier answers would read as not answered.
   [ -n "$keep" ] || security delete-generic-password -s "signoff-ai Safe Storage" >/dev/null 2>&1 || true
 
   [ -z "$failed" ] || stop "these could not be deleted; delete them in Finder:$failed"
   say ""
+  [ -z "$permissions" ] || say "Its permissions could not be reset. You can remove them in System Settings → Privacy & Security."
   say "Signoff AI is removed. Open terminals still know the old claude command until you close them."
 }
 

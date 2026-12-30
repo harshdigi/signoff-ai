@@ -33,6 +33,8 @@ function aMac(): { home: string; data: string; app: string; hooked: { settings: 
     write(join(bin, name), `#!/bin/sh\nprintf '%s' "${name}" >> "${home}/called"; for a in "$@"; do printf ' [%s]' "$a" >> "${home}/called"; done; echo >> "${home}/called"\n`)
     chmodSync(join(bin, name), 0o755)
   }
+  // As macOS does it: an app's permissions can only be reset while the app is there.
+  write(join(bin, 'tccutil'), `#!/bin/sh\n[ -d "${app}" ] || exit 70\necho "tccutil $*" >> "${home}/called"\n`)
   const read = (f: string): string => readFileSync(join(home, f), 'utf8')
   return {
     home, data, app, hooked: { settings: read('.claude/settings.json'), zshrc: read('.zshrc') },
@@ -64,6 +66,8 @@ describe.skipIf(process.platform !== 'darwin')('the remove script', () => {
     expect(readFileSync(join(mac.home, '.zshrc'), 'utf8')).toMatch(/^export EDITOR=vim\n+alias ll='ls -l'\n$/)
     expect([existsSync(join(mac.home, 'code/shop/Claude Docs/README.md')), existsSync(join(mac.home, '.claude/projects/shop/a.jsonl'))]).toEqual([true, true])
     expect(mac.called()).toContain('claude [mcp] [add] [--scope] [user] [funes] [--] [/opt/my tools/funes] [mcp]\n')
+    expect(mac.called()).toContain('tccutil reset All io.github.harshdigi.signoffai\n')
+    expect(r.out).not.toContain('could not be reset')
     expect(mac.called()).toContain('security [delete-generic-password] [-s] [signoff-ai Safe Storage]\n')
     expect(mac.run('remove').out).toContain('Signoff AI is not on this Mac')
   })
@@ -81,6 +85,13 @@ describe.skipIf(process.platform !== 'darwin')('the remove script', () => {
     writeFileSync(join(mac.home, 'stand-ins/claude'), '#!/bin/sh\nexit 1\n')
     const r = mac.run('remove')
     expect([r.code, r.out.includes('could not be set back. Nothing was deleted.'), existsSync(mac.app), existsSync(join(mac.data, 'board.db'))]).toEqual([1, true, true, true])
+  })
+
+  it('says so when the permissions could not be reset', () => {
+    const mac = aMac()
+    writeFileSync(join(mac.home, 'stand-ins/tccutil'), '#!/bin/sh\nexit 70\n')
+    const r = mac.run('remove')
+    expect([r.code, r.out.includes('Its permissions could not be reset.'), existsSync(mac.app)]).toEqual([0, true, false])
   })
 
   it('leaves a shell block without its end alone, and refuses an unknown option', () => {
