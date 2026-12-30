@@ -173,7 +173,7 @@ export class AgyEngine {
   }
 
   private async start(session: string): Promise<Run> {
-    const s = this.db.prepare('SELECT cwd, mode, engine_ref, title FROM sessions WHERE id = ?').get(session) as
+    const s = this.db.prepare('SELECT COALESCE(start_cwd, cwd) AS cwd, mode, engine_ref, title FROM sessions WHERE id = ?').get(session) as
       { cwd: string; mode: string | null; engine_ref: string | null; title: string | null } | undefined
     if (!s) throw new b.BoardError(`no session ${session}`)
     needFolder(s.cwd)

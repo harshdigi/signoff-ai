@@ -14,9 +14,9 @@ import { alwaysAsks, ASK_CHOICES, ASK_DETAIL, askLabel, autoModeState, chipLabel
 const catalog: Catalog = { phases: PHASES, locked: LOCKED, modes: MODES as unknown as Catalog['modes'] }
 
 describe('Claude asks: the choices', () => {
-  it('are the presets ask, planFirst, factory and full, 1:1, in that order', () => {
+  it('are the presets ask, planFirst, factory, fullAskPush and full, 1:1, in that order', () => {
     expect([...ASK_CHOICES]).toEqual(Object.keys(MODES))
-    expect(ASK_CHOICES.map((k) => PLAIN.asks[k])).toEqual(['Everything', 'The important things', 'Key decisions and the result', 'Nothing, runs on its own'])
+    expect(ASK_CHOICES.map((k) => PLAIN.asks[k])).toEqual(['Everything', 'The important things', 'Key decisions and the result', 'Before a push or pull request', 'Nothing, runs on its own'])
     for (const k of ASK_CHOICES) expect(ASK_DETAIL[k].length, k).toBeGreaterThan(20)
   })
   it('picking one stores exactly that preset, and reading a preset back names the choice', () => {

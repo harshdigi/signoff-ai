@@ -26,8 +26,9 @@ export const ROWS = [
   { id: 'account', section: 'general', title: 'Account', fields: ['sendDailyCounts', 'sendFailures'], find: 'crash failure error report sign in out github access subscription privacy sent contribute coffee' },
   { id: 'feedback', section: 'general', title: 'Feedback', fields: [], find: 'suggest improvement report problem bug review stars rate' },
   { id: 'advancedTools', section: 'general', title: PLAIN.advancedTools, fields: ['layout'], find: 'layout simple pro tabs more rail' },
-  { id: 'notifications', section: 'general', title: 'Notifications', fields: ['showNeedNotices'], find: 'notices alerts needs you' },
-  { id: 'voice', section: 'general', title: 'Voice typing', fields: ['speechLocale', 'speechAutoSend'], find: 'voice input microphone dictation language speech' },
+  { id: 'notifications', section: 'general', title: 'Notifications', fields: ['showNeedNotices', 'systemNotices'], find: 'notices alerts needs you' },
+  { id: 'permissions', section: 'general', title: 'Permissions', fields: [], find: 'macos asks privacy keychain microphone folders documents notifications why reason allow' },
+  { id: 'voice', section: 'general', title: 'Voice typing', fields: ['speechLocale', 'speechAutoSend', 'voiceTyping'], find: 'voice input microphone dictation language speech' },
   { id: 'quit', section: 'general', title: 'When you quit', fields: ['keepSessionsOnQuit'], find: 'on quit keep sessions running' },
   { id: 'sessionHost', section: 'general', title: 'Where sessions run', fields: ['sessionHost'], find: 'tmux session host engine terminal fast speed background' },
   { id: 'health', section: 'general', title: 'App health', fields: [], find: 'cpu memory sessions running slow background' },
@@ -81,11 +82,12 @@ export type SettingsRow = (typeof ROWS)[number]
 
 // Stored settings with no row: the app keeps them itself. Each says who writes it.
 export const KEPT_BY_APP: Record<string, string> = {
+  docsByFolder: 'each project\'s flow docs folder, as you open it, choose one or have docs written',
   docsOffered: 'folders already offered flow docs (the offer banner)',
   tourDone: 'the walkthrough, when finished or skipped',
   tourStep: 'the walkthrough, as it moves',
   funesOriginal: 'the memory tool switch (Claude\'s toolbox), when it is shared',
-  shareFunes: 'the question on start, and the memory tool switch (Claude\'s toolbox)',
+  shareFunes: 'the memory tool switch (Claude\'s toolbox)',
   customizeSession: 'Customize Signoff, on first use'
 }
 

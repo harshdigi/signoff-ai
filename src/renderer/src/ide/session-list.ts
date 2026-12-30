@@ -5,11 +5,12 @@ import { onYou, reviewOnYou } from '../../../shared/need-notice'
 import { PLAIN } from '../../../shared/plain-words'
 
 // Which sessions the Sessions list shows for the open folder.
-type Listed = { id: string; cwd: string | null; parent_id: string | null; archived: boolean }
+// start_cwd: the folder Claude starts in; null: not known, or the same as cwd.
+type Listed = { id: string; cwd: string | null; start_cwd?: string | null; parent_id: string | null; archived: boolean }
 
 export const inFolder = (cwd: string | null, folder: string | null): boolean => !!cwd && !!folder && (cwd === folder || cwd.startsWith(folder + '/'))
 
-// Sessions in this folder (or its worktrees), plus every session under one of them, wherever it runs: a team
+// Sessions started or working in this folder (or its worktrees), plus every session under one of them, wherever it runs: a team
 // member's worktree can live under another checkout. Removed sessions are left out.
 // pinned: the Customize Signoff session (settings customizeSession): first, whatever folder is open; null: none.
 export function sessionsHere<T extends Listed>(sessions: T[], folder: string | null, pinned: string | null): T[] {
@@ -26,7 +27,7 @@ export function removedHere<T extends Listed>(sessions: T[], folder: string | nu
 }
 
 function inFolderOrUnder<T extends Listed>(sessions: T[], folder: string | null): T[] {
-  const ids = new Set(sessions.filter((s) => inFolder(s.cwd, folder)).map((s) => s.id))
+  const ids = new Set(sessions.filter((s) => inFolder(s.cwd, folder) || inFolder(s.start_cwd ?? null, folder)).map((s) => s.id))
   for (let added = true; added; ) {
     added = false
     for (const s of sessions) if (!ids.has(s.id) && s.parent_id && ids.has(s.parent_id)) { ids.add(s.id); added = true }

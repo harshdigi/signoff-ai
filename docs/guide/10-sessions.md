@@ -28,4 +28,4 @@ This changes two files in your home folder. The app shows you the change first, 
 
 ## Notes on how your code works
 
-**Settings → Claude's toolbox → Flow docs** lets Claude write short documents about your project, with each claim tied to a line of code. Sessions read them before they change that code, and tell you when a change makes one wrong.
+After your first finished session in a project, the app offers to write short documents about how it works, with each claim tied to a line of code. You pick which parts. Claude writes them in the background, into a **Claude Docs** folder in that project, and can only read your code while it does. **Settings → Claude's toolbox → Flow docs** has it any time. It uses your Claude plan. Sessions read them before they change that code, and tell you when a change makes one wrong.

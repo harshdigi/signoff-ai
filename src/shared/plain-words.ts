@@ -19,8 +19,8 @@ export const PLAIN = {
   needsYou: 'Needs you',
   // The layout switch (stored as layout: simple = off, pro = on).
   advancedTools: 'Show advanced tools',
-  // How much Claude asks. ask / planFirst / factory / full are the autonomy presets (shared/autonomy.ts MODES), 1:1.
-  asks: { chip: 'Claude asks', ask: 'Everything', planFirst: 'The important things', factory: 'Key decisions and the result', full: 'Nothing, runs on its own', custom: 'Custom' },
+  // How much Claude asks. ask / planFirst / factory / fullAskPush / full are the autonomy presets (shared/autonomy.ts MODES), 1:1.
+  asks: { chip: 'Claude asks', ask: 'Everything', planFirst: 'The important things', factory: 'Key decisions and the result', fullAskPush: 'Before a push or pull request', full: 'Nothing, runs on its own', custom: 'Custom' },
   // Discuss (shared/autonomy.ts): Claude talks it through and posts nothing.
   justTalk: 'Just talk for now'
 } as const satisfies {
@@ -30,6 +30,6 @@ export const PLAIN = {
   tab: Record<string, string>
   inner: Record<'decisions' | 'reviews', string>
   needsYou: string; advancedTools: string; justTalk: string
-  asks: Record<'chip' | 'ask' | 'planFirst' | 'factory' | 'full' | 'custom', string>
+  asks: Record<'chip' | 'ask' | 'planFirst' | 'factory' | 'fullAskPush' | 'full' | 'custom', string>
 }
 export type PlainWords = typeof PLAIN

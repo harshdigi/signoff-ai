@@ -6,7 +6,7 @@ import { ApprovalDesk } from '../approval-desk'
 import { Signer } from '../signer'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { gunzipSync } from 'zlib'
-import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { setAutonomy } from '../../shared/autonomy'
 import { CHAT_SAFETY_POLL_MS, ChatManager, footerMode, inputHasText } from '../chat'
 import { DEFAULTS, type Settings } from '../settings'
@@ -21,7 +21,7 @@ import type { SessionHost } from '../session-host'
 import { Tmux } from '../tmux'
 import { execFileSync } from 'child_process'
 import { mkdirSync } from 'fs'
-import { answerFromBoard, postDecision, queueMessage, setRemoved } from '../../shared/board'
+import { answerFromBoard, postDecision, queueMessage, setRemoved, touchSession } from '../../shared/board'
 import { readActivity, recordActivity, runActivityHook } from '../../shared/activity'
 import { STUCK_AFTER_MS } from '../watchdog'
 import type { Row } from '../processes'
@@ -48,7 +48,7 @@ if (resume && !fs.existsSync(file)) { process.stderr.write('No conversation foun
 fs.mkdirSync(path.dirname(file), { recursive: true })
 const line = (o) => fs.appendFileSync(file, JSON.stringify({ sessionId: sid, timestamp: new Date().toISOString(), uuid: Math.random().toString(36).slice(2), ...o }) + '\\n')
 const footers = ['\\u23f8 manual mode on \\u00b7 ? for shortcuts', '\\u23f5\\u23f5 accept edits on (shift+tab to cycle)', '\\u23f8 plan mode on (shift+tab to cycle)']
-let mode = 0, trusting = process.env.FAKE_TRUST === '1', buf = '', menuOn = false, sel = 0
+let mode = 0, trusting = !!process.env.FAKE_TRUST, buf = '', menuOn = false, sel = 0
 let deafEnters = Number(process.env.FAKE_DEAF_ENTERS || Infinity)
 const prompt = () => process.stdout.write('\\r\\n> \\r\\n' + footers[mode] + '\\r\\n')
 // Like the plugin's SessionStart hook: records the transcript path and this run's ready mark (FAKE_DB: the board).
@@ -67,7 +67,8 @@ process.stdin.setRawMode(true)
 fs.writeFileSync(process.env.FAKE_LOG + '.up-' + sid, '')
 // Like Claude Code: ask for bracketed paste, so a pasted message with line breaks arrives as one.
 process.stdout.write('\\x1b[?2004h')
-if (trusting) process.stdout.write('\\x1b[1mQuick\\x1b[1Csafety\\x1b[1Ccheck:\\x1b[0m Is this a project you created? \\u276fNo, exit  Yes, I trust this folder\\r\\n')
+if (process.env.FAKE_TRUST === 'menu') process.stdout.write('Quick safety check: Is this a project you trust?\\r\\n\\r\\n \\u276f 1. Yes, I trust this folder\\r\\n   2. No, exit\\r\\n\\r\\n Enter to confirm\\r\\n')
+else if (trusting) process.stdout.write('\\x1b[1mQuick\\x1b[1Csafety\\x1b[1Ccheck:\\x1b[0m Is this a project you created? \\u276fNo, exit  Yes, I trust this folder\\r\\n')
 else if (loading) {
   process.stdout.write('Resuming conversation\\u2026\\r\\n')
   setTimeout(() => { loading = false; sessionStart(); prompt() }, Number(process.env.FAKE_LOAD_MS))
@@ -568,6 +569,16 @@ describe('terminal chats', () => {
     expect(db.prepare('SELECT cwd, transcript FROM sessions WHERE id = ?').get(child)).toEqual(before)
   })
 
+  it('a session that moved its work to another folder still starts in the folder it was opened in', async () => {
+    const [opened, inside] = [folderFor('opened-'), folderFor('inside-')]
+    const id = chat.create(opened, {})
+    touchSession(db, id, { cwd: inside }) // as signoff register --cwd does
+    const start = vi.spyOn(host, 'start')
+    chat.send(id, 'go on')
+    expect(start.mock.calls.map(([, o]) => o.cwd)).toEqual([opened])
+    expect(db.prepare('SELECT cwd, start_cwd FROM sessions WHERE id = ?').get(id)).toEqual({ cwd: inside, start_cwd: opened })
+  })
+
   it('a removed session is not started again: no terminal, and a board message waits', () => {
     const id = chat.create(ANY_FOLDER)
     setRemoved(db, id, true)
@@ -643,6 +654,8 @@ describe('terminal chats', () => {
     hookRuns(id)
     chat.send(id, 'hi') // starts the terminal; the fake has no auto mode, like Claude Code on a model without it
     await until(() => (db.prepare('SELECT mode FROM sessions WHERE id = ?').get(id) as { mode: string }).mode === 'default')
+    const said = (): number => chat.history(id).filter((e) => e.type === 'notice' && String(e.text).startsWith('Auto mode is not available')).length
+    expect(said()).toBe(1) // one line in the chat, once
   })
 
   it("tells whether Claude Code's input box still holds text (an unsubmitted paste), ignoring an empty prompt", () => {
@@ -673,6 +686,16 @@ describe('terminal chats', () => {
     hookRuns(id) // Claude Code runs the startup hook once the folder is trusted
     await until(() => said(id).length === 2)
     expect(said(id)).toEqual(['> after trust', 'echo: after trust'])
+  })
+
+  it('the folder trust question asks once: as its card when the screen shows a menu, with no extra line in the chat', async () => {
+    process.env.FAKE_TRUST = 'menu'
+    const id = chat.create(ANY_FOLDER)
+    chat.send(id, 'after trust')
+    await until(() => !!chat.status(id).menu)
+    expect(chat.status(id).menu!.options).toEqual(['Yes, I trust this folder', 'No, exit'])
+    expect(chat.history(id).filter((e) => e.type === 'notice')).toEqual([])
+    expect(said(id)).toEqual([])
   })
 
   it('pasted images are saved to files and their paths go into the message', async () => {

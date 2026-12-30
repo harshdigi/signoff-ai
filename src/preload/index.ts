@@ -7,6 +7,8 @@ import type { CoreView } from '../shared/core-copy'
 import type { DeveloperState } from '../shared/developer-state'
 import type { StandingOffer } from '../shared/standing'
 import type { AccessPage, AccessView } from '../shared/access-view'
+import type { AskedFirst } from '../shared/system-permissions'
+import type { FlowDocsRun } from '../shared/flow-docs-run'
 import type { Feedback } from '../shared/feedback'
 import type { LspEvent, LspLocationRequest, LspNotification, LspOpened, LspRequest, LspSpots } from '../shared/lsp'
 import type { LanguagesState } from '../shared/language-servers'
@@ -70,6 +72,11 @@ const api = {
   standing: {
     onOffer: (cb: (o: StandingOffer) => void) => subscribe<StandingOffer>('standing:offer', cb),
     set: (c: { project: string; item: string; on: boolean }): Promise<void> => ipcRenderer.invoke('standing:set', c)
+  },
+  // Asked in the app before macOS asks (main/system-permissions.ts).
+  permissions: {
+    onAsk: (cb: (what: AskedFirst) => void) => subscribe<AskedFirst>('permission:ask', cb),
+    answer: (what: AskedFirst, allow: boolean): Promise<void> => ipcRenderer.invoke('permission:answer', what, allow)
   },
   // Something needs you (activity-notify.ts): show is a notice for the window; open is a clicked macOS notification.
   notices: {
@@ -291,7 +298,12 @@ const api = {
     list: (): Promise<string[]> => ipcRenderer.invoke('flows:list'),
     detect: (): Promise<{ set: string | null; offer: boolean }> => ipcRenderer.invoke('flows:detect'),
     dismissOffer: () => ipcRenderer.invoke('flows:dismissOffer'),
-    generate: (): Promise<string> => ipcRenderer.invoke('flows:generate'),
+    generate: (): Promise<void> => ipcRenderer.invoke('flows:generate'),
+    write: (slugs: string[]): Promise<void> => ipcRenderer.invoke('flows:write', slugs),
+    stop: (): Promise<void> => ipcRenderer.invoke('flows:stop'),
+    hideRun: (): Promise<void> => ipcRenderer.invoke('flows:hideRun'),
+    run: (): Promise<FlowDocsRun | null> => ipcRenderer.invoke('flows:run'),
+    onRun: (cb: (r: FlowDocsRun | null) => void) => subscribe<FlowDocsRun | null>('flows:run', cb),
     verify: (): Promise<{ checked: number; skipped: number; broken: { doc: string; docLine: number; anchor: string; problem: string }[] }> => ipcRenderer.invoke('flows:verify')
   },
   memory: { search: (q: string) => ipcRenderer.invoke('memory:search', q) },
@@ -317,6 +329,7 @@ const api = {
     check: () => ipcRenderer.invoke('setup:check'),
     installClaude: () => ipcRenderer.invoke('setup:installClaude'),
     login: () => ipcRenderer.invoke('setup:login'),
+    firstQuestions: () => ipcRenderer.invoke('setup:firstQuestions'),
     installGit: () => ipcRenderer.invoke('setup:installGit'),
     installTmux: () => ipcRenderer.invoke('setup:installTmux')
   },
@@ -378,7 +391,7 @@ const api = {
   },
   // Voice input (main/speech.ts): start listens in the language from Settings; events stream partial and final text.
   speech: {
-    start: () => ipcRenderer.invoke('speech:start'),
+    start: (): Promise<boolean> => ipcRenderer.invoke('speech:start'),
     stop: () => ipcRenderer.invoke('speech:stop'),
     languages: (): Promise<{ id: string; onDevice: boolean }[]> => ipcRenderer.invoke('speech:languages'),
     onEvent: (cb: (e: SpeechEvent) => void) => subscribe<SpeechEvent>('speech:event', cb)

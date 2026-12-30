@@ -48,11 +48,12 @@ import migrate42 from './migrate-42.sql?raw'
 import migrate43 from './migrate-43.sql?raw'
 import migrate44 from './migrate-44.sql?raw'
 import migrate45 from './migrate-45.sql?raw'
+import migrate46 from './migrate-46.sql?raw'
 
 export type Store = Database.Database
 
 // Each step runs once, in order. A new migration is appended here.
-const STEPS = [schema, migrate2, migrate3, migrate4, migrate5, migrate6, migrate7, migrate8, migrate9, migrate10, migrate11, migrate12, migrate13, migrate14, migrate15, migrate16, migrate17, migrate18, migrate19, migrate20, migrate21, migrate22, migrate23, migrate24, migrate25, migrate26, migrate27, migrate28, migrate29, migrate30, migrate31, migrate32, migrate33, migrate34, migrate35, migrate36, migrate37, migrate38, migrate39, migrate40, migrate41, migrate42, migrate43, migrate44, migrate45]
+const STEPS = [schema, migrate2, migrate3, migrate4, migrate5, migrate6, migrate7, migrate8, migrate9, migrate10, migrate11, migrate12, migrate13, migrate14, migrate15, migrate16, migrate17, migrate18, migrate19, migrate20, migrate21, migrate22, migrate23, migrate24, migrate25, migrate26, migrate27, migrate28, migrate29, migrate30, migrate31, migrate32, migrate33, migrate34, migrate35, migrate36, migrate37, migrate38, migrate39, migrate40, migrate41, migrate42, migrate43, migrate44, migrate45, migrate46]
 export const SCHEMA_VERSION = STEPS.length
 
 // The schema version of the store at `path` as it is now, before any upgrade; 0 when there is no store yet.

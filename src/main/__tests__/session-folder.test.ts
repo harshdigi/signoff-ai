@@ -79,6 +79,20 @@ describe('folder missing', () => {
   })
 })
 
+describe('a session that works outside the folder it was started in', () => {
+  it('stays in the list of the folder it was started in, and shows where it works too', () => {
+    const moved = { id: 'moved', cwd: '/worktrees/app/ka-1', start_cwd: '/r/app', parent_id: null, archived: false }
+    expect(['/r/app', '/worktrees/app', '/other'].map((folder) => sessionsHere([moved], folder, null).length)).toEqual([1, 1, 0])
+  })
+
+  it('a folder you pick for it is where it starts from then on', async () => {
+    touchSession(db, 's', { cwd: tmp, start_cwd: tmp })
+    const picked = repo()
+    await moveSession(db, 's', picked)
+    expect(db.prepare('SELECT cwd, start_cwd FROM sessions WHERE id = ?').get('s')).toEqual({ cwd: picked, start_cwd: picked })
+  })
+})
+
 describe('restore a session folder', () => {
   const child = (): { root: string; wt: string } => {
     const root = repo()

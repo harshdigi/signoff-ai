@@ -430,8 +430,11 @@ async function hook(db: Store, event: string | undefined, terminal = false): Pro
     if (input.cwd) process.chdir(input.cwd)
     // A folder moved with register --cwd survives restarts while it is inside the folder Claude runs in (SIGNOFF-29/D2).
     const here = workingFolder()
-    const kept = (db.prepare('SELECT cwd FROM sessions WHERE id = ?').get(input.session_id) as { cwd: string | null } | undefined)?.cwd
-    const inside = !!kept && existsSync(kept) && isInside(here, realpathSync(kept))
+    const recorded = db.prepare('SELECT cwd, start_cwd FROM sessions WHERE id = ?').get(input.session_id) as { cwd: string | null; start_cwd: string | null } | undefined
+    const kept = recorded?.cwd
+    // Started where it always starts: the folder it works in stays too, wherever that is (SIGNOFF-76).
+    const startedAsUsual = !!recorded?.start_cwd && existsSync(recorded.start_cwd) && realpathSync(recorded.start_cwd) === realpathSync(here)
+    const inside = !!kept && existsSync(kept) && (startedAsUsual || isInside(here, realpathSync(kept)))
     // $HOME or a folder outside git: Claude Code started away from the session's folder (it was gone). The recorded
     // folder and transcript stay, so the session is not moved to the stand-in.
     const fallback = isFallbackFolder(kept ?? null, here)
@@ -681,6 +684,8 @@ async function main(argv: string[]): Promise<number> {
       // --parent: nest this session under another one (its id, or the first characters of it).
       // --cwd: move the session to another folder (SIGNOFF-29/D1); its branch is read from there.
       if (o.cwd && !existsSync(resolve(o.cwd))) throw new Usage(`no folder ${o.cwd}`)
+      // Only where it works moves: Claude still starts in the folder it was started in (SIGNOFF-76).
+      if (o.cwd) db.prepare('UPDATE sessions SET start_cwd = COALESCE(start_cwd, cwd) WHERE id = ?').run(sid())
       register(db, sid(), o, o.cwd ? resolve(o.cwd) : undefined)
       if (o.parent) b.setParent(db, sid(), b.sessionByPrefix(db, o.parent))
       // --base: pin the base Files changed diffs against (SIGNOFF-36-DIFF-BASE/D2); it must exist in the session's folder.

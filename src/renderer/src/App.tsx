@@ -18,6 +18,9 @@ import { StartTicket } from './ide/Ticket'
 import { CostChip } from './ide/Cost'
 import SearchView from './ide/Search'
 import SetupScreen, { useSetup } from './ide/Setup'
+import { AllowFirst } from './ide/Permissions'
+import { FlowDocsStrip } from './ide/FlowDocsStrip'
+import { setupDone } from './ide/setup-copy'
 import { AccessScreens } from './ide/Access'
 import { useAccess } from './ide/use-access'
 import { FeedbackScreens } from './ide/Feedback'
@@ -160,10 +163,10 @@ export default function App(): React.JSX.Element {
   const access = useAccess()
   const [setupOpen, setSetupOpen] = useState<boolean | null>(null)
   useEffect(() => {
-    if (setup.state && setupOpen === null) setSetupOpen(!(setup.state.claude.ok && setup.state.auth.ok && setup.state.git.ok && setup.state.tmux.ok))
+    if (setup.state && setupOpen === null) setSetupOpen(!setupDone(setup.state))
   }, [setup.state, setupOpen])
   const [notice, setNotice] = useState<string | null>(null)
-  // No flow docs for this folder yet: offered once (docsOffer). Generate starts a session that asks which flows to write.
+  // No flow docs for this folder yet: offered once (ide/FlowDocsStrip.tsx), after a session here finished its first work.
   const [docsOffer, setDocsOffer] = useState(false)
   // Flow docs are built in: with none set, the app looks near the open folder once and says what it picked.
   useEffect(() => {
@@ -275,7 +278,6 @@ export default function App(): React.JSX.Element {
   }
   // Customize Signoff (main/customize-session.ts): opened, or made on first use; prefs pick up its id for the pin.
   const openCustomize = (): void => void window.api.addons.customize().then((id) => { openSession(id); loadPrefs() }, fail)
-  const generateDocs = (): void => void window.api.flows.generate().then((id) => { setDocsOffer(false); openSession(id) }, (e: unknown) => setNotice(errText(e)))
   const skipDocs = (): void => void window.api.flows.dismissOffer().then(() => setDocsOffer(false))
   // "Go to session" on a decision or review card opens that session's chat (setters only, so no stale state).
   useEffect(() => {
@@ -494,7 +496,7 @@ export default function App(): React.JSX.Element {
   ], [ws, tasks, catalog, simple, developer, addons.commands, addons.state?.safeMode])
 
   // First-run walkthrough (ide/Tour.tsx). Leaving its Setup step closes Setup.
-  const setupOk = setup.state ? setup.state.claude.ok && setup.state.auth.ok && setup.state.git.ok && setup.state.tmux.ok : null
+  const setupOk = setup.state ? setupDone(setup.state) : null
   const tour = useTour({
     board, folder, chatId, setupOk, refresh, layout: layout ?? 'pro', openNewSession: () => openSession(null), prefill: (t) => chat.current?.prefill(t),
     showSessions: () => { setView('sessions'); setSidebar(true) }, openDecisions: () => openTab({ kind: 'decisions' })
@@ -509,7 +511,7 @@ export default function App(): React.JSX.Element {
   const openSessionReviews = board && simple && current ? board.reviews.filter((r) => r.session === current.id && r.status === 'open') : []
   const reviewsJustLeft = useLingering(openSessionReviews.map((r) => r.id))
 
-  if (!board || !ws || !layout) return <p className="empty pad">{error ? `Could not read the board: ${error}` : 'Loading…'}</p>
+  if (!board || !ws || !layout) return <p className="empty pad">{error ? `Could not read the board: ${error}` : 'Loading… If your system asks about a folder, answer it to go on.'}</p>
   const waiting = board.decisions.filter(onYou).length + board.reviews.filter(reviewOnYou).length + board.approvals.length
   // More (Show advanced tools): the views off the rail; lit while one of them is in the sidebar.
   const more = moreEntries(layout, developer, addons.sideViews.map((x) => ({ addon: x.addon, id: x.view.id, title: x.view.title })))
@@ -577,6 +579,7 @@ export default function App(): React.JSX.Element {
       <AccessScreens view={access} />
       <FeedbackScreens view={access} />
       <StandingOffer />
+      <AllowFirst />
       {folder && !trusted && (
         <div className="trust">
           <b>Do you trust the files in {base(folder)}?</b> Claude and tasks run code from this folder, including its Claude Code hooks and connected tools.
@@ -594,12 +597,7 @@ export default function App(): React.JSX.Element {
         </div>
       )}
       {notice && <div className="notice" {...press(() => setNotice(null))}>{notice} <span className="meta">(click to dismiss)</span></div>}
-      {docsOffer && (
-        <div className="notice docs-offer">
-          <b>No flow docs for this folder yet.</b> Claude can write them from your code: it explores the repos, lists the business flows, and you pick which to document before anything is written. Every session then reads them before changing code.
-          <span className="bar"><button className="primary" disabled={!trusted} title={trusted ? '' : 'Trust the folder first'} onClick={generateDocs}>Generate flow docs</button><button onClick={skipDocs}>Not now</button></span>
-        </div>
-      )}
+      <FlowDocsStrip offer={docsOffer && trusted && sessionsHere(board.sessions, folder, pinnedSession).some((x) => x.activity?.status === 'done')} notNow={skipDocs} openDoc={(id) => openTab({ kind: 'doc', id })} />
       <div className="ide-main">
         <nav className="activity" aria-label="Main">
           {/* The places used daily, each with its word. */}

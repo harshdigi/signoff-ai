@@ -4,16 +4,17 @@ import { PLAIN } from '../../../shared/plain-words'
 import type { Item } from './autonomy-choice'
 
 // "Claude asks": one control for how much Claude asks you.
-// - The choices are the autonomy presets ask / planFirst / factory / full, 1:1 (shared/autonomy.ts MODES). Nothing new is stored.
+// - The choices are the autonomy presets ask / planFirst / factory / fullAskPush / full, 1:1 (shared/autonomy.ts MODES). Nothing new is stored.
 // - A choice that hands work to Claude only works while the chat's Claude Code permission mode is Auto
 //   (shared/autonomy.ts delegate). The app never switches that mode by itself: it asks once.
-export const ASK_CHOICES = ['ask', 'planFirst', 'factory', 'full'] as const
+export const ASK_CHOICES = ['ask', 'planFirst', 'factory', 'fullAskPush', 'full'] as const
 export type AskChoice = (typeof ASK_CHOICES)[number]
 
 export const ASK_DETAIL: Record<AskChoice, string> = {
   ask: 'Claude stops for every choice and every change.',
   planFirst: 'You approve the plan first. Then Claude writes code, fixes tests and commits on its own. It asks before pushing or opening a pull request.',
   factory: 'For a factory job. Claude names, tests, splits, builds and commits inside the requirement you signed. Still waits for you: the requirement, behaviour, data and product choices, sensitive changes, pushing, and the result.',
+  fullAskPush: 'Claude plans, builds and commits on its own. It asks before a push or a pull request, so nothing leaves this computer without you.',
   full: 'Claude plans, builds, pushes and opens the pull request without stopping.'
 }
 

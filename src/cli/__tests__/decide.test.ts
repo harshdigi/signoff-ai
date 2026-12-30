@@ -190,11 +190,12 @@ describe('decide CLI', () => {
   })
 
   it('register --cwd moves the session to that folder and reads its branch there; a missing folder is refused', () => {
-    decide([...S, 'register'])
+    const before = JSON.parse(decide([...S, 'register']).out)
     const repo = mkdtempSync(join(tmpdir(), 'repo-'))
     execFileSync('git', ['init', '-q', '-b', 'KA-7-work'], { cwd: repo })
     const out = JSON.parse(decide([...S, 'register', '--cwd', repo]).out)
     expect([realpathSync(out.cwd), out.branch, out.ticket]).toEqual([realpathSync(repo), 'KA-7-work', 'KA-7'])
+    expect(out.start_cwd).toBe(before.cwd) // Claude still starts where it was started
     expect(decide([...S, 'register', '--cwd', join(repo, 'nope')]).err).toContain('no folder')
   })
 
@@ -219,6 +220,16 @@ describe('decide CLI', () => {
     const other = mkdtempSync(join(tmpdir(), 'other-'))
     execFileSync('git', ['init', '-q'], { cwd: other })
     expect(realpathSync(hookAt(other))).toBe(realpathSync(other))
+  })
+
+  it('a restart in the folder it was started in keeps the folder it works in, also one outside it', () => {
+    decide([...S, 'register'])
+    const outside = mkdtempSync(join(tmpdir(), 'outside-'))
+    execFileSync('git', ['init', '-q'], { cwd: outside })
+    decide([...S, 'register', '--cwd', outside])
+    decide(['hook', 'session-start'], {}, JSON.stringify({ session_id: S[S.indexOf('--session') + 1], cwd: dir }))
+    const { cwd, start_cwd } = JSON.parse(decide([...S, 'register']).out)
+    expect([cwd, start_cwd].map((f) => realpathSync(f))).toEqual([outside, dir].map((f) => realpathSync(f)))
   })
 
   it('session-start from $HOME or a folder outside git keeps the recorded folder and transcript, gone or not', () => {

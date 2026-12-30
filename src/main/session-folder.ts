@@ -8,14 +8,14 @@ import type { Store } from './store'
 import { forgetAppWorktree, isAppMadeWorktree, recordAppWorktree } from './app-worktrees'
 import { ignoredFilesKept, ignoredWords, nestedWorktrees, removeWorktree, restoreWorktree, unsavedWork } from './workspace'
 
-// Moves a session to another folder, as `signoff register --cwd` does (SIGNOFF-29/D1).
+// Moves a session to a folder you picked: it works and starts there. (`signoff register --cwd` moves only where it works.)
 // - The branch is read through the git line, so the window does not wait on git (SIGNOFF-61).
 // - git failing (not a repo): the session moves and keeps the branch and ticket it had, as before.
 // - No 5 s cap here: that was for the wait; a slow git now only delays this one move.
 export async function moveSession(db: Store, id: string, dir: string): Promise<void> {
   if (!existsSync(dir)) throw new BoardError(`no folder ${dir}`)
   const branch = await runGit(dir, BRANCH_ARGS).then((out) => out.trim(), () => '')
-  touchSession(db, id, fieldsFor(dir, branch))
+  touchSession(db, id, { ...fieldsFor(dir, branch), start_cwd: dir }) // you picked it: Claude starts there too
 }
 
 // Restore for a session whose folder is gone (Sessions list, "Folder missing"): its worktree is added again from

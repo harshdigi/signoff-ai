@@ -26,7 +26,7 @@ export interface Review {
 }
 export interface Session {
   id: string; title: string | null; description: string | null; note: string | null; ticket: string | null
-  state: 'starting' | 'working' | 'waiting' | 'done'; branch: string | null; cwd: string | null; archived: boolean
+  state: 'starting' | 'working' | 'waiting' | 'done'; branch: string | null; cwd: string | null; start_cwd?: string | null; archived: boolean
   started_at: string; updated_at: string; pending: number
   via: string | null; mode: string | null; model: string | null; effort: string | null
   engine: string | null // 'claude' (or null) or 'antigravity' (SIGNOFF-49)

@@ -62,6 +62,8 @@ export const MODES = {
   // alone. No plan switch: the requirement card is the gate, and only you answer it and the result card.
   // The approach, pushing, the pull request and everything after stay yours, like every locked item.
   factory: { label: 'Factory: sign the requirement, key decisions and result', items: ['plan.naming', 'plan.tests', 'plan.split', ...PHASES[1].items.map((i) => i.id), 'ship.commit', 'ship.branch'], plan: false },
+  // What a new install starts with (SIGNOFF-76): nothing leaves this computer before you say so.
+  fullAskPush: { label: 'Full auto, asks before a push', items: ITEMS.filter((i) => i !== 'ship.push' && i !== 'ship.pr'), plan: false },
   full: { label: 'Full auto', items: ITEMS, plan: false }
 } as const
 export type Mode = keyof typeof MODES | 'custom'

@@ -3,7 +3,7 @@
 import { join, tmpdir } from '../../shared/path'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'fs'
 import { afterEach, describe, expect, it } from 'vitest'
-import { ensureInstallDirOnPath, gitInstall, installCommand, parseAuth } from '../setup'
+import { checkSetup, ensureInstallDirOnPath, firstQuestions, gitInstall, installCommand, parseAuth } from '../setup'
 import { pathWith, runnable, WINDOWS } from './any-system'
 
 const env = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, PATH: process.env.PATH }
@@ -22,6 +22,24 @@ describe('setup', () => {
     expect(parseAuth(JSON.stringify({ loggedIn: false, authMethod: 'none' }), 1)).toEqual({ ok: false, method: 'none', plan: null, detail: 'Not signed in' })
     expect(parseAuth('not json', 0).ok).toBe(true)
     expect(parseAuth('', 1).ok).toBe(false)
+  })
+
+  it("Claude Code's first questions count as answered by its own mark, or by a session it already had", () => {
+    const answered = (kept: object | null): boolean => {
+      const home = mkdtempSync(join(tmpdir(), 'first-'))
+      if (kept) writeFileSync(join(home, '.claude.json'), JSON.stringify(kept))
+      return firstQuestions(home).ok
+    }
+    expect([null, {}, { projects: { '/p': {} } }].map(answered)).toEqual([false, false, false])
+    expect([{ hasCompletedOnboarding: true }, { projects: { '/p': { lastSessionId: 'x' } } }].map(answered)).toEqual([true, true])
+  })
+
+  it.skipIf(process.platform !== 'darwin')("without Apple's tools, macOS's stand-in for git is never run: it would open Apple's install window", async () => {
+    const [home, bin] = [mkdtempSync(join(tmpdir(), 'home-')), mkdtempSync(join(tmpdir(), 'bin-'))]
+    process.env.HOME = home
+    writeFileSync(join(bin, 'xcode-select'), '#!/bin/sh\nexit 2\n', { mode: 0o755 })
+    process.env.PATH = `${bin}:/usr/bin:/bin`
+    expect((await checkSetup(true)).git).toEqual({ ok: false, detail: 'Not installed' })
   })
 
   it("uses Anthropic's documented installer commands", () => {

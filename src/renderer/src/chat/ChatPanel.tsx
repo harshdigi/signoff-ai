@@ -523,14 +523,14 @@ const ChatPanel = forwardRef<ChatHandle, Props>(function ChatPanel({ board, refr
           <div className="term-options">
             {termMenu.options.map((o, i) => <button key={i} disabled={choosing} className={i === termMenu.selected ? 'primary' : ''} onClick={() => choose(i)}>{o}</button>)}
           </div>
-          <div className="bar"><button className="link" onClick={showChatTerminal}>Answer in terminal instead</button></div>
+          <div className="bar"><button onClick={showChatTerminal}>Open terminal</button></div>
         </details>
       )}
       {waiting && !termMenu && (
         <details className="ccard warn in-terminal fold" open>
           <summary title="Click to fold or open"><Flag>In the terminal</Flag><b>{waiting.kind === 'plan' ? "Claude's plan is waiting for you in the terminal" : 'Claude is asking you in the terminal'}</b></summary>
           <div className="meta">{waiting.kind === 'plan' ? waiting.text.slice(0, 400) : waiting.text}</div>
-          <div className="bar"><button className="primary" onClick={showChatTerminal}>Answer in terminal</button></div>
+          <div className="bar"><button className="primary" onClick={showChatTerminal}>Open terminal</button></div>
         </details>
       )}
       {(approvals.length > 0 || decisions.length > 0 || reviews.length > 0) && (

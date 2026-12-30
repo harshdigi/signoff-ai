@@ -4,6 +4,7 @@ import { basename, dirname, join, resolve } from '../shared/path'
 import { isInside, relativePath } from '../shared/system-paths'
 import { existsSync, readdirSync, readFileSync, statSync } from 'fs'
 import { matchScore } from '../shared/search-score'
+import { isPersonalFolder } from './private-folders'
 
 // Flow docs (IDE/D16 G): Markdown docs whose claims carry `path:line` anchors into the code, like Claude Docs.
 // The app reads a folder of them (Settings) and answers: which docs cover this file, which docs a change touches,
@@ -156,8 +157,20 @@ export function findFlowDocs(folder: string): string | null {
   const isDocs = (d: string): boolean => existsSync(join(d, 'CLAUDE.md')) && !existsSync(join(d, '.git')) && indexDocs(d).anchors.length >= MIN_ANCHORS
   for (const d of [join(folder, 'Claude Docs'), join(dirname(folder), 'Claude Docs')]) if (existsSync(d) && isDocs(d)) return d
   if (!existsSync(folder)) return null
-  const kids = readdirSync(folder, { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith('.') && !SKIP.has(e.name)).map((e) => join(folder, e.name))
+  const kids = readdirSync(folder, { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith('.') && !SKIP.has(e.name)).map((e) => join(folder, e.name)).filter((d) => !isPersonalFolder(d))
   return kids.find(isDocs) ?? null
+}
+
+// The flow docs of a project you open, so one project's docs are never handed to sessions of another.
+// - Known for this folder: that. Else docs found in or next to it.
+// - Else the folder set now stays only when no other project has it as its own: you chose it for all, or an older
+//   version saved it without saying whose it is.
+export function docsOfProject(folder: string, now: { flowDocs: string; docsByFolder: Record<string, string> }): string {
+  if (folder in now.docsByFolder) return now.docsByFolder[folder]
+  const found = findFlowDocs(folder)
+  if (found && !(now.flowDocs && isInside(folder, now.flowDocs))) return found
+  const othersOwn = Object.entries(now.docsByFolder).some(([other, dir]) => other !== folder && dir === now.flowDocs)
+  return othersOwn ? '' : now.flowDocs
 }
 
 // Docs by name or heading: every word must appear in one of them.
@@ -196,7 +209,7 @@ export function docsBrief(dir: string): string[] {
 export function reposNear(docsDir: string): string[] {
   const parent = dirname(resolve(docsDir))
   if (existsSync(join(parent, '.git'))) return [parent]
-  return readdirSync(parent, { withFileTypes: true }).filter((e) => e.isDirectory() && existsSync(join(parent, e.name, '.git'))).map((e) => join(parent, e.name))
+  return readdirSync(parent, { withFileTypes: true }).filter((e) => e.isDirectory() && !isPersonalFolder(join(parent, e.name)) && existsSync(join(parent, e.name, '.git'))).map((e) => join(parent, e.name))
 }
 
 // Anchors that no longer hold: the file is gone, or the lines are past its end.
@@ -243,21 +256,4 @@ export function verifyDocs(dir: string, roots: string[] = reposNear(dir)): Verif
     else if (a.end !== null && a.end > readFileSync(path, 'utf8').split('\n').length) out.broken.push({ doc: a.doc, docLine: a.docLine, anchor, problem: 'line past the end' })
   }
   return out
-}
-
-// The first message of a "Generate flow docs" session. guide: the bundled house style (resources/flow-docs-guide.md).
-export function generatePrompt(p: { folder: string; target: string; guide: string; repos: string[] }): string {
-  return [
-    `Write flow docs for the code in ${p.folder}, into ${p.target}.`,
-    `Read the house style first and follow it exactly: ${p.guide}`,
-    `Repos to cover: ${p.repos.length ? p.repos.map((r) => basename(r)).join(', ') : '(none found: say so and stop)'}.`,
-    '',
-    'Steps:',
-    '1. Explore the repos (routes, services, jobs, models, frontend pages) and list the main business flows: a name, one line on what it covers, and the main entry points.',
-    '2. Before writing anything, post that list as one decision so the user picks: signoff post --ticket DOCS --id D<n> --question "Write flow docs for these flows?" with one --context per flow ("<n>. <name>: <what it covers>"), options "All of them :: <rough size>" and "Only some :: answer with the numbers to write", and your recommendation. Wait for the answer (signoff wait).',
-    `3. Write only the chosen flows: ${p.target}/<flow>/CLAUDE.md each, then ${p.target}/CLAUDE.md (an index) and ${p.target}/docs-meta.json with each repo's current commit (git rev-parse HEAD).`,
-    '4. Run signoff docs verify and fix every anchor it reports.',
-    '5. Finish with a short summary: the docs written, and the known gaps.',
-    'Do not change any code in the repos. Write only inside the docs folder.'
-  ].join('\n')
 }
