@@ -18,6 +18,7 @@ import { StartTicket } from './ide/Ticket'
 import { CostChip } from './ide/Cost'
 import SearchView from './ide/Search'
 import SetupScreen, { useSetup } from './ide/Setup'
+import { SettingUp } from './ide/SettingUp'
 import { AllowFirst } from './ide/Permissions'
 import { FlowDocsStrip } from './ide/FlowDocsStrip'
 import { setupDone } from './ide/setup-copy'
@@ -659,7 +660,7 @@ export default function App(): React.JSX.Element {
                 {folder ? (
                   editorPane
                 ) : (
-                  <Welcome recent={ws.recent} pick={pickFolder} open={openFolder} sample={openSample} />
+                  <Welcome recent={ws.recent} pick={pickFolder} open={openFolder} sample={openSample} settingUp={setup.settingUp} />
                 )}
               </Panel>
               {panel && (
@@ -689,6 +690,7 @@ export default function App(): React.JSX.Element {
         )}
         {tallyItems.length > 0 && <span className="status-div" aria-hidden="true" />}
         <span>{folder ? base(folder) : 'No folder'}</span>
+        {folder && <SettingUp text={setup.settingUp} />}
         {mainSet?.branch && <span className="status-item"><Icon name="branch" />{mainSet.branch}</span>}
         {changes?.git && <span>{changedCount} changed{changes.groups.length > 1 ? ` in ${changes.groups.length} worktrees` : ''}</span>}
         <span className="grow" />
@@ -702,7 +704,7 @@ export default function App(): React.JSX.Element {
         customize={openCustomize} openShortcuts={() => setShortcutsHelp(true)} openView={showView} openSession={(id) => openSession(id)}
         showTerminal={(id, title) => { addTerm({ id }, title); setPanel(true) }} />}
       {shortcutsHelp && <ShortcutsHelp close={() => setShortcutsHelp(false)} pinned={pinned.map((p) => p.item.name)} />}
-      {(setupOpen || tour.atSetup) && <SetupScreen state={setup.state} recheck={setup.recheck} showTerminal={(id, title) => addTerm({ id }, title)}
+      {(setupOpen || tour.atSetup) && <SetupScreen state={setup.state} settingUp={setup.settingUp} recheck={setup.recheck} showTerminal={(id, title) => addTerm({ id }, title)}
         tour={tour.atSetup ? { skip: () => tour.press('skip') } : undefined} close={() => { setSetupOpen(false); if (tour.atSetup) tour.press('next') }} />}
       <TourOverlay tour={tour} />
       <NoticeStack open={openNotice} />
@@ -715,12 +717,13 @@ export default function App(): React.JSX.Element {
   )
 }
 
-function Welcome({ recent, pick, open, sample }: { recent: string[]; pick: () => void; open: (p: string) => void; sample: () => void }): React.JSX.Element {
+function Welcome({ recent, pick, open, sample, settingUp }: { settingUp: string | null; recent: string[]; pick: () => void; open: (p: string) => void; sample: () => void }): React.JSX.Element {
   return (
     <div className="welcome" data-tour="pick-project">
       <h1 className="display"><Display text="Signoff AI" mark="Signoff" /></h1>
       <p>Claude Code, with every decision, review and approval in one place.</p>
       <span className="bar"><button className="primary" onClick={pick}>Open Folder…</button><button onClick={sample} title="A tiny git repo in the app's data folder, made for trying things out">Use sample project instead</button></span>
+      <SettingUp text={settingUp} />
       {recent.length > 0 && <><h3>Recent</h3>{recent.map((p) => <div key={p} className="link" {...press(() => open(p))}>{base(p)} <span className="meta">{p}</span></div>)}</>}
     </div>
   )
