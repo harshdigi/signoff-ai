@@ -1,5 +1,6 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { reportFailure } from '../failure-report'
 import { Component, lazy, Suspense, type ReactNode } from 'react'
 import { fenceClosed, KIND_NAME, type VisualKind } from '../../../shared/visual-kinds'
 import { useVisualScope } from './scope'
@@ -33,6 +34,7 @@ class BlockBoundary extends Component<{ kind: VisualKind; source: string; childr
   }
   componentDidCatch(e: unknown): void {
     console.error(`visual block ${this.props.kind} could not be drawn`, e)
+    reportFailure(e)
   }
   render(): ReactNode {
     if (this.state.failed === null) return this.props.children

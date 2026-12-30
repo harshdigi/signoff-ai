@@ -23,7 +23,7 @@ export type SectionId = (typeof SECTIONS)[number]['id']
 // - find: extra words search matches, such as the row's old name.
 type Row = { id: string; section: SectionId; title: string; fields: readonly string[]; find: string }
 export const ROWS = [
-  { id: 'account', section: 'general', title: 'Account', fields: ['sendDailyCounts'], find: 'sign in out github access subscription privacy sent contribute coffee' },
+  { id: 'account', section: 'general', title: 'Account', fields: ['sendDailyCounts', 'sendFailures'], find: 'crash failure error report sign in out github access subscription privacy sent contribute coffee' },
   { id: 'feedback', section: 'general', title: 'Feedback', fields: [], find: 'suggest improvement report problem bug review stars rate' },
   { id: 'advancedTools', section: 'general', title: PLAIN.advancedTools, fields: ['layout'], find: 'layout simple pro tabs more rail' },
   { id: 'notifications', section: 'general', title: 'Notifications', fields: ['showNeedNotices'], find: 'notices alerts needs you' },

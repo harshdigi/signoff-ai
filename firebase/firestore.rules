@@ -50,6 +50,24 @@ service cloud.firestore {
         && request.resource.data.at == request.time;
     }
 
+    // What broke for someone: cleaned by the app, sent once, never changed, read only by the owner in the console.
+    // Named like feedback, with two digits: twenty a day for each person.
+    match /failures/{id} {
+      allow create: if known()
+        && id.matches('^' + request.auth.uid + '_' + string(int(request.time.toMillis() / 86400000)) + '_1?[0-9]$')
+        && request.resource.data.keys().hasOnly(['email', 'kind', 'error', 'where', 'version', 'system', 'count', 'first', 'last', 'at'])
+        && request.resource.data.email == myEmail()
+        && request.resource.data.kind in ['app-crash', 'unclean-exit', 'window-crash', 'window-frozen', 'window-error', 'chat-start', 'setup']
+        && request.resource.data.error is string && request.resource.data.error.size() <= 240
+        && request.resource.data.where is string && request.resource.data.where.size() <= 1200
+        && request.resource.data.version is string && request.resource.data.version.size() <= 20
+        && request.resource.data.system is string && request.resource.data.system.size() <= 60
+        && request.resource.data.count is int && request.resource.data.count >= 1
+        && request.resource.data.first is string && request.resource.data.first.size() <= 10
+        && request.resource.data.last is string && request.resource.data.last.size() <= 10
+        && request.resource.data.at == request.time;
+    }
+
     // Someone asking to be let in while the app is invite-only.
     match /requests/{uid} {
       allow create, update: if mine(uid)

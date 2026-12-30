@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { readPerson, readPolicy, together } from '../shared/access'
 import type { DayCounts } from '../shared/access-view'
+import { FAILURES_A_DAY } from '../shared/failures'
 import { FEEDBACK_A_DAY, feedbackProblem, type Feedback } from '../shared/feedback'
 import { SignInEnded, type CheckIn, type SignedIn } from './access-keeper'
+import type { SendReport } from './failures'
 
 // The only code that talks to Firebase (SIGNOFF-68). It runs in the main process: the window has no network. You sign
 // in on the owner's page in your browser (browser-sign-in.ts). The Firebase web key is no secret: it names the project, and
@@ -103,6 +105,34 @@ export async function sendFeedback(c: ServiceConfig, who: SignedIn, version: str
     if (r.status !== 409 && r.status !== 403) throw new Error(`Feedback was not sent: ${reason(r.body)}`)
   }
   throw new Error(`Feedback was not sent. You can send ${FEEDBACK_A_DAY} a day; try again tomorrow.`)
+}
+
+// failures/<account>_<day number>_<0 to 19>: what broke, already cleaned (shared/failures.ts). Named like feedback, which
+// is what limits it. A name used from another computer is refused, so the next one is tried.
+export const FAILURE_FIELDS = ['email', 'kind', 'error', 'where', 'version', 'system', 'count', 'first', 'last', 'at'] as const
+export function failureSender(c: ServiceConfig, who: SignedIn, f: Fetch = fetch): SendReport {
+  let ready: Promise<{ token: string; day: number }> | null = null
+  let next = 0
+  const start = async (): Promise<{ token: string; day: number }> => {
+    const { token } = await freshToken(c, who.refreshToken, f)
+    const clock = await call(f, `${documents(c)}/policy/current`, { headers: { authorization: `Bearer ${token}` } }, 'Failure report')
+    return { token, day: Math.floor((Number.isNaN(clock.date) ? Date.now() : clock.date) / (24 * 3600_000)) }
+  }
+  return async (r, from) => {
+    const { token, day } = await (ready ??= start())
+    const text = (v: string): Value => ({ stringValue: v })
+    const fields = {
+      email: text(who.email), kind: text(r.kind), error: text(r.error), where: text(r.where), version: text(r.version), system: text(r.system),
+      count: { integerValue: String(r.count) }, first: text(r.first), last: text(r.last)
+    }
+    for (next = Math.max(next, from); next < FAILURES_A_DAY; next++) {
+      const name = `projects/${c.firebaseProject}/databases/(default)/documents/failures/${who.uid}_${day}_${next}`
+      const sent = await call(f, `${documents(c)}:commit`, json({ writes: [{ update: { name, fields }, currentDocument: { exists: false }, updateTransforms: [{ fieldPath: 'at', setToServerValue: 'REQUEST_TIME' }] }] }, token), 'Failure report')
+      if (sent.status === 200) { next++; return }
+      if (sent.status !== 409 && sent.status !== 403) throw new Error(`Failure report: ${reason(sent.body)}`)
+    }
+    throw new Error('Failure report: today\'s are used up, or the server refuses them')
+  }
 }
 
 // accounts/<account>/days/<day>: the day's totals, written over each time, so a day is never counted twice.

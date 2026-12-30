@@ -1,5 +1,8 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { BoardError } from '../shared/board'
+import type { Failures } from './failures'
+import { recording } from './failure-watch'
 import { terminalFor } from './linux-terminal'
 import { userShell } from './user-shell'
 import { signerGateSeal } from './gate-runner'
@@ -88,7 +91,7 @@ const nearbySkillDirs = (db: Store): string[] => {
 // Whether the catalog of the open folder has a skill for a role (start-ticket, create-pr).
 export const hasCatalogRole = (db: Store, role: string): boolean => readCatalog(getWorkspace(db).current, undefined, nearbySkillDirs(db)).some((c) => c.role === role)
 
-export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalManager, tests: TestRunner, pipeline: Pipeline, teams: Teams, copies: TranscriptCopies, window: () => BrowserWindow | null, proof: { signer: Signer; desk: ApprovalDesk }, reportsFor: (report: ReportFor) => void = () => {}): () => void {
+export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalManager, tests: TestRunner, pipeline: Pipeline, teams: Teams, copies: TranscriptCopies, window: () => BrowserWindow | null, proof: { signer: Signer; desk: ApprovalDesk }, reportsFor: (report: ReportFor) => void = () => {}, failures?: Failures): () => void {
   const folder = (): string => {
     const w = getWorkspace(db)
     if (!w.current) throw new Error('open a folder first')
@@ -99,6 +102,9 @@ export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalMana
     if (!isTrusted(db, f)) throw new Error(TRUST_FIRST)
     return f
   }
+  // A chat that cannot start or take a message goes into the maker's failure reports; a refusal you are told about does not.
+  const told = (e: unknown): boolean => e instanceof BoardError || (e instanceof Error && [TRUST_FIRST, 'open a folder first'].includes(e.message))
+  const chatCall = <A extends unknown[], R>(run: (...a: A) => R): ((...a: A) => R) => (failures ? recording(failures, run, told) : run)
   // The open folder for git, or null while it is not trusted: no git runs in it then (workspace.ts gitAllowed).
   // - Lists and searches answer empty instead of failing, so an untrusted folder shows nothing and no error.
   // - Something you clicked on a file (open, save, diff) says "trust this folder first" (trusted()).
@@ -594,20 +600,20 @@ export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalMana
   ipcMain.handle('chat:agents', async (_e, session: string) => agentEvents(await chat.historyInTurns(session)))
   ipcMain.handle('chat:points', async (_e, session: string) => chatPoints(await chat.historyInTurns(session)))
   ipcMain.handle('chat:status', (_e, session: string) => chat.status(session))
-  ipcMain.handle('chat:send', (_e, session: string | null, text: string, images: ChatImage[] = [], choice?: RouteChoice, files: string[] = [], engine?: 'claude' | 'antigravity') => chat.routeAndSend(session, text, trusted(), images, choice, files, engine))
+  ipcMain.handle('chat:send', chatCall((_e, session: string | null, text: string, images: ChatImage[] = [], choice?: RouteChoice, files: string[] = [], engine?: 'claude' | 'antigravity') => chat.routeAndSend(session, text, trusted(), images, choice, files, engine)))
   ipcMain.handle('chat:setEngine', (_e, session: string, engine: 'claude' | 'antigravity') => chat.setEngine(session, engine))
   // A new session with a team setup (IDE/D21); its Claude terminal starts with the first message, like any chat.
-  ipcMain.handle('chat:create', (_e, workflow: string, engine?: 'claude' | 'antigravity') => {
+  ipcMain.handle('chat:create', chatCall((_e, workflow: string, engine?: 'claude' | 'antigravity') => {
     const w = getWorkflow(db, workflow)
     return chat.create(trusted(), { workflow: w.id === 'solo' ? null : w.id, engine })
-  })
+  }))
   // Row +: a new chat nested under a session, in its folder and on its ticket and branch (no worktree, no team role).
-  ipcMain.handle('chat:createChild', (_e, parent: string) => {
+  ipcMain.handle('chat:createChild', chatCall((_e, parent: string) => {
     const p = db.prepare('SELECT id, cwd, ticket, branch FROM sessions WHERE id = ?').get(parent) as { id: string; cwd: string | null; ticket: string | null; branch: string | null } | undefined
     if (!p?.cwd) throw new Error('That session has no folder to start a session in.')
     needFolder(p.cwd)
     return chat.create(p.cwd, { parent: p.id, ticket: p.ticket, branch: p.branch })
-  })
+  }))
   // Your approval in the app: recorded by teams.start (or adoptTeam below), then signed (signer.ts).
   ipcMain.handle('split:start', async (_e, decision: string, keep: number[]) => {
     chat.needAccess()
@@ -625,7 +631,7 @@ export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalMana
     const f = getWorkspace(db).current
     return f ? listConversations(f) : []
   })
-  ipcMain.handle('chat:resume', (_e, id: string, title: string) => chat.resume(id, trusted(), title))
+  ipcMain.handle('chat:resume', chatCall((_e, id: string, title: string) => chat.resume(id, trusted(), title)))
   // Reset (Settings): ends the app's sessions, empties the store (a backup copy is kept), deletes pasted images,
   // then restarts the app. Claude Code's own conversations, your code and terminal integration are not touched.
   ipcMain.on('app:visible', (_e, v: boolean) => setOnScreen(v))
