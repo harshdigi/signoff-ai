@@ -1,7 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { execFileSync } from 'child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from 'fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, unlinkSync, writeFileSync, symlinkSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -179,6 +179,9 @@ describe('listing', () => {
   it('gh is not installed', async () => {
     saveRepoIntake(db, REPO, { label: 'signoff' })
     unlinkSync(join(bin, 'gh'))
+    // Some systems have a real gh next to git, so only git and sh stay reachable.
+    for (const name of ['git', 'sh']) symlinkSync(execFileSync('/bin/sh', ['-c', `command -v ${name}`]).toString().trim(), join(bin, name))
+    process.env.PATH = bin
     expect(await list.refresh(repo)).toMatchObject([{ state: 'gh missing', problem: GH_MISSING, issues: [] }])
   })
 

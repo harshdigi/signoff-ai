@@ -1,7 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { ipcMain } from 'electron'
-import { sep } from 'path'
+import { isInside } from '../shared/system-paths'
 import type { RefCheck } from '../shared/visual-blocks'
 import { TRUST_FIRST } from './workspace'
 import { checkRefs } from './visual-refs'
@@ -31,7 +31,7 @@ export function registerVisualsIpc(d: VisualsDeps): void {
     const roots = await d.roots(session)
     // The session's own folder counts when it is the open folder or inside it; its worktree is already a root.
     const cwd = d.cwdOf(session)
-    const own = cwd && (cwd === folder || cwd.startsWith(folder + sep) || roots.includes(cwd)) ? [cwd] : []
+    const own = cwd && (cwd === folder || isInside(folder, cwd) || roots.includes(cwd)) ? [cwd] : []
     return { folders: [...own, ...roots], bases: [...own, ...roots, folder], scratch: claudeScratch() }
   }
   ipcMain.handle('visuals:image', async (_e, session: string | null, src: string): Promise<ImageAnswer> => {

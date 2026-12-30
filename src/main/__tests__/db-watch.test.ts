@@ -6,7 +6,7 @@ import { tmpdir } from 'os'
 import { join } from 'path'
 import { describe, expect, it } from 'vitest'
 import { openStore } from '../store'
-import { onStoreChange, STORE_DEBOUNCE_MS } from '../db-watch'
+import { lookForCommits, onStoreChange, STORE_DEBOUNCE_MS } from '../db-watch'
 
 const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 
@@ -29,6 +29,24 @@ describe('store change watch', () => {
     await wait(STORE_DEBOUNCE_MS + 300)
     expect(calls).toBe(1)
     other.close()
+  })
+
+  // How Windows hears of commits; it runs on every system, so a Mac tests it too.
+  it('asking the store: a commit of another connection is seen, a read is not, and nothing after the stop', async () => {
+    const path = join(mkdtempSync(join(tmpdir(), 'dbwatch-')), 'board.db')
+    const db = openStore(path)
+    let commits = 0
+    const stop = lookForCommits(path, () => commits++, 20)
+    const add = (id: string): unknown => db.prepare("INSERT INTO sessions (id, state, started_at, updated_at) VALUES (?, 'working', 't', 't')").run(id)
+    add('a')
+    await wait(150)
+    expect(commits).toBe(1)
+    db.prepare('SELECT * FROM sessions').all()
+    await wait(100)
+    stop()
+    add('b')
+    await wait(100)
+    expect(commits).toBe(1)
   })
 
   it('an in-memory store has nothing to watch: subscribing is a no-op', () => {

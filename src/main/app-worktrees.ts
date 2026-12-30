@@ -4,6 +4,7 @@ import { existsSync, realpathSync } from 'fs'
 import { isAppWorktree } from '../shared/worktree-place'
 import type { Store } from './store'
 import { addWorktree, listWorktrees } from './workspace'
+import { slashed } from '../shared/system-paths'
 
 // Which worktrees the app made (SIGNOFF-60). The app removes a worktree only when all three hold:
 // - its place is one the app uses (isAppWorktree);
@@ -15,7 +16,7 @@ import { addWorktree, listWorktrees } from './workspace'
 const KEY = 'appWorktrees'
 type AppWorktrees = { since: string; paths: string[] }
 
-const real = (path: string): string => (existsSync(path) ? realpathSync(path) : path)
+const real = (path: string): string => slashed(existsSync(path) ? realpathSync(path) : path)
 
 // The record; started now, empty, on first use (the app does that at start).
 export function appWorktrees(db: Store, now: () => Date = () => new Date()): AppWorktrees {

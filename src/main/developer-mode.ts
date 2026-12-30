@@ -1,7 +1,8 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'fs'
-import { dirname, join, sep } from 'path'
+import { dirname, join } from 'path'
+import { isInside, slashed } from '../shared/system-paths'
 import type { DeveloperState } from '../shared/developer-state'
 
 // Developer tools (SIGNOFF-60): add-ons, their language servers, Customize Signoff and your own build of the app.
@@ -85,7 +86,7 @@ export type DeveloperGate = Pick<DeveloperSwitch, 'on' | 'require'>
 // A Claude session in a folder only developer tools use (the add-ons folder, your copy of the app) is refused while
 // they are off: that is the Customize Signoff session.
 export function requireDeveloperFor(sw: DeveloperGate, developerFolders: string[], cwd: string): void {
-  if (!sw.on() && developerFolders.some((d) => cwd === d || cwd.startsWith(d + sep))) throw new Error(`Customize Signoff works in ${cwd} and needs developer tools. Turn them on in Settings.`)
+  if (!sw.on() && developerFolders.some((d) => slashed(cwd) === slashed(d) || isInside(d, cwd))) throw new Error(`Customize Signoff works in ${cwd} and needs developer tools. Turn them on in Settings.`)
 }
 
 // The one way the switch changes: you are asked first (confirm), and nothing is written unless you agree.
