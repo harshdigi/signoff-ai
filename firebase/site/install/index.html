@@ -2,40 +2,87 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Install Signoff AI</title>
-<meta name="description" content="Claude builds. You sign off. A free desktop app over your own Claude Code.">
-<link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/install/install.css">
+<title>Install Signoff AI on a Mac</title>
+<meta name="description" content="Install Signoff AI step by step: what you need, the command, the first start, updating, removing, and what to do when something goes wrong.">
+<link rel="icon" href="/logo.svg"><link rel="stylesheet" href="/site.css">
 <script defer src="/install/copy.js"></script>
 </head>
-<body class="page">
-<main>
-  <h1>Install <span>Signoff AI</span></h1>
-  <p class="lead">Claude builds. You sign off. A free Mac app over your own Claude Code.</p>
+<body>
+<a class="skip" href="#text">Skip to the text</a>
+<header class="top"><nav aria-label="Main"><a class="brand" href="/"><img src="/logo.svg" alt="" width="36" height="36">Signoff AI</a>
+<span class="links"><a href="/docs/">Documentation</a><a href="/install/" aria-current="page">Install</a><a href="https://github.com/harshdigi/signoff-ai">GitHub</a></span></nav></header>
+<div class="docs">
+<nav class="menu" aria-label="On this page"><h2>On this page</h2><ul>
+<li><a href="#need">What you need</a></li><li><a href="#command-way">Install with one command</a></li><li><a href="#browser">Or download it in the browser</a></li><li><a href="#first">The first start</a></li><li><a href="#update">Update</a></li><li><a href="#remove">Remove</a></li><li><a href="#problems">When it does not work</a></li></ul></nav>
+<main id="text"><article>
+<h1>Install Signoff AI</h1>
+<p class="lead">One command, then a short setup inside the app. Nothing else to install first.</p>
 
-  <h2>The quick way</h2>
-  <p>Open <b>Terminal</b> (press ⌘ Space and type Terminal), paste this, press Return.</p>
-  <div class="command"><code id="command">curl -fsSL https://signoff-ai.web.app/install.sh | bash</code><button id="copy" type="button">Copy</button></div>
-  <p class="small">It downloads the latest release from GitHub, checks it is the published file, and puts it in Applications. It never asks for your password. <a href="https://github.com/harshdigi/signoff-ai/blob/main/firebase/site/install.sh">Read the script</a> first if you like. Run it again to update.</p>
-  <p class="small">You need macOS 13 or newer, and Claude Code with a plan that includes it.</p>
+<h2 id="need">What you need</h2>
+<div class="wide" tabindex="0"><table><thead><tr><th>You need</th><th>How to check</th></tr></thead><tbody>
+<tr><td>A Mac with macOS 13 or newer, Apple Silicon or Intel</td><td>Apple menu → <b>About This Mac</b></td></tr>
+<tr><td>A Claude plan that includes Claude Code: Pro, Max, Team or Enterprise. A Console account works too. The free plan does not</td><td>claude.ai → <b>Settings</b></td></tr>
+<tr><td>About 550 MB of free space. The download is about 230 MB</td><td>System Settings → General → <b>Storage</b></td></tr>
+</tbody></table></div>
+<p>No Claude Code or git yet? The app helps you install both.</p>
 
-  <h2>Or download it in the browser</h2>
-  <p><a href="https://github.com/harshdigi/signoff-ai/releases/latest/download/signoff-ai.dmg">Download the .dmg</a>, open it, and drag Signoff AI into Applications. The first time, macOS stops it. Here is why, and what to press:</p>
-  <p class="why">Apple shows this for every app whose maker has not paid for Apple's yearly developer account. This is a new, free project, so it has not yet. The code is <a href="https://github.com/harshdigi/signoff-ai">public</a>, so you can check what it does.</p>
-  <ol class="steps">
-    <li><div><b>Open Signoff AI.</b> macOS says it was not opened. Press <b>Done</b>, not "Move to Trash".</div>
-      <div class="mock dialog" aria-hidden="true"><b>"Signoff AI" Not Opened</b><small>Apple could not verify it is free of malware.</small><span class="btn">Move to Trash</span><span class="btn go">Done</span></div></li>
-    <li><div>Open <b>System Settings → Privacy &amp; Security</b> and scroll down to Security.</div>
-      <div class="mock" aria-hidden="true"><small>Privacy &amp; Security</small><span class="line"></span><span class="line short"></span><small>↓ Security</small></div></li>
-    <li><div>Next to the line about Signoff AI, press <b>Open Anyway</b>.</div>
-      <div class="mock row" aria-hidden="true"><small>"Signoff AI" was blocked to protect your Mac.</small><span class="btn go">Open Anyway</span></div></li>
-    <li><div>Press <b>Open Anyway</b> once more and confirm with your Mac password or Touch ID. macOS asks this only once per version.</div>
-      <div class="mock dialog" aria-hidden="true"><b>Open "Signoff AI"?</b><span class="btn go">Open Anyway</span><span class="btn">Done</span></div></li>
-  </ol>
-  <p class="small">The pictures are drawings; your Mac may word it a little differently. On a work Mac, your company may block this. Ask your IT team.</p>
+<h2 id="command-way">Install with one command</h2>
+<ol class="steps">
+<li><h3>Open Terminal</h3><p>Press ⌘ Space, type <b>Terminal</b>, press Return.</p></li>
+<li><h3>Paste this and press Return</h3>
+<div class="command plain"><code id="command">curl -fsSL https://signoff-ai.web.app/install.sh | bash</code><button id="copy" type="button">Copy</button></div>
+<p>You will see something like this:</p>
+<pre class="output" tabindex="0">Downloading Signoff AI (about 230 MB)...
+Checksum matches.
+Installed Signoff AI in /Applications.
+To update later, run the same command. To remove it, drag the app to the Trash.</pre>
+<p>The command downloads the latest release from GitHub, checks that it is the published file, and puts it in Applications. It never asks for your password. <a href="https://github.com/harshdigi/signoff-ai/blob/main/firebase/site/install.sh">Read the script</a> first if you like.</p></li>
+<li><h3>Open the app</h3><p>Press ⌘ Space, type <b>Signoff AI</b>, press Return. macOS does not stop an app installed this way. Go on with <a href="#first">the first start</a>.</p></li>
+</ol>
 
-  <h2>What happens next</h2>
-  <p>The app checks that Claude Code and git are there, and asks you to sign in once, in your browser. It is free. It sends your email address, the app version and three totals a day, never your code or prompts: <a href="https://github.com/harshdigi/signoff-ai/blob/main/docs/privacy.md">privacy</a>.</p>
-  <p class="small">Something wrong? <a href="https://github.com/harshdigi/signoff-ai/issues">Tell me on GitHub</a>. Windows and Linux are not available yet.</p>
-</main>
+<h2 id="browser">Or download it in the browser</h2>
+<p>Installed with the command? Skip this part.</p>
+<ol class="steps">
+<li><h3>Download and copy</h3><p><a href="https://github.com/harshdigi/signoff-ai/releases/latest/download/signoff-ai.dmg">Download the .dmg</a>, open it, and drag Signoff AI onto Applications.</p></li>
+<li><h3>Open it once</h3><p>macOS says it was not opened. Press <b>Done</b>, not "Move to Trash".</p>
+<div class="mock dialog" aria-hidden="true"><b>"Signoff AI" Not Opened</b><small>Apple could not verify it is free of malware.</small><span class="btn">Move to Trash</span><span class="btn go">Done</span></div></li>
+<li><h3>Allow it</h3><p>Open <b>System Settings → Privacy &amp; Security</b>, scroll down to Security, and press <b>Open Anyway</b> next to the line about Signoff AI.</p>
+<div class="mock" aria-hidden="true"><small>"Signoff AI" was blocked to protect your Mac.</small><span class="btn go">Open Anyway</span></div></li>
+<li><h3>Confirm</h3><p>Press <b>Open Anyway</b> once more and use your Mac password or Touch ID. macOS asks once per version.</p></li>
+</ol>
+<p><b>Why does macOS stop it?</b> Apple checks apps from makers who pay for its yearly developer account. This is a new, free project, and it hasn't paid for one yet. That also means Apple has not checked this app for you. The <a href="https://github.com/harshdigi/signoff-ai">source code is public</a>, so you can look yourself. On a work Mac, ask your IT team first.</p>
+
+<h2 id="first">The first start</h2>
+<ol class="steps">
+<li><h3>Sign in to Signoff AI</h3><p>Your browser opens. Use Google, or an email address and a password. It is free, and you do it once. <a href="/docs/privacy/">What the app sends</a></p></li>
+<li><h3>Get four green checks</h3><p>The Setup screen looks for what the app needs. Anything missing has a button next to it.</p>
+<picture><source srcset="/pics/setup-dark.webp" media="(prefers-color-scheme: dark)"><img src="/pics/setup-light.webp" width="1000" height="714" alt="The Setup screen. Claude Code, git and the session engine are green. Sign in to Claude has a Sign in button" loading="lazy"></picture>
+<p><b>Sign in to Claude</b> is a second sign-in, to your Claude plan. It happens on Claude's own page, and Signoff AI never sees it.</p></li>
+<li><h3>Open your project</h3><p>Click <b>Open Folder…</b> and choose the folder. The app asks once whether you trust it, because Claude can run code there.</p></li>
+<li><h3>Give Claude something small</h3><p>Click <b>New session</b> and type a first question, such as:</p>
+<div class="say"><p>What does this project do, and where would I start reading?</p></div>
+<p>An answer in the chat means everything works. Now try <a href="/docs/first-ticket/">your first real ticket</a>.</p></li>
+</ol>
+
+<h2 id="update">Update</h2>
+<p>The app tells you when a new version is out. It does not update by itself.</p>
+<ol><li>Let running sessions finish. Updating quits the app and stops them. Their conversations are kept.</li><li>Run the install command again.</li><li>Open the app. If macOS asks again for access to a folder, press <b>Allow</b>.</li></ol>
+
+<h2 id="remove">Remove</h2>
+<ol><li>If you turned on <b>Use Signoff from your own terminal</b>, undo it first in <b>Settings → Claude's toolbox</b>. If you share the memory tool between sessions, set it back there too.</li><li>Quit the app and drag it from Applications to the Trash.</li><li>To delete its data as well, remove <code>~/Library/Application Support/decision-ide/</code>. This deletes the saved conversations, questions and answers in the app.</li></ol>
+<p>Your projects, branches and Claude Code are not touched. To delete your account, see <a href="/docs/privacy/">Privacy</a>.</p>
+
+<h2 id="problems">When it does not work</h2>
+<div class="wide" tabindex="0"><table><thead><tr><th>What you see</th><th>What to do</th></tr></thead><tbody>
+<tr><td>The download stops, or the checksum does not match</td><td>Run the command again. Nothing is installed until the check passes</td></tr>
+<tr><td>"Signoff AI" Not Opened</td><td>Follow <a href="#browser">the browser steps</a> from step 2</td></tr>
+<tr><td>No <b>Open Anyway</b> button</td><td>Open the app once first, then look again. It can be missing on a work Mac, if your company blocks it</td></tr>
+<tr><td>Claude Code not found</td><td>Press <b>Check again</b>. Still there? Quit the app and open it again</td></tr>
+<tr><td>The browser says you are signed in, but the app does not</td><td>Go back to the app and press sign in again. Keep the app open while you do it</td></tr>
+<tr><td>A chat does not start</td><td>Press ⇧⌘P, type <b>Check setup</b>, and see which check is not green</td></tr>
+</tbody></table></div>
+<p>Something else? <a href="https://github.com/harshdigi/signoff-ai/issues">Tell me on GitHub</a>. Leave out code and passwords.</p>
+</article></main>
+</div>
 </body>
 </html>
