@@ -1,17 +1,17 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { chmodSync, existsSync, mkdirSync, rmSync, statSync, unlinkSync, writeFileSync } from 'fs'
+import { homedir, join } from '../shared/path'
+import { existsSync, mkdirSync, rmSync, statSync, unlinkSync, writeFileSync } from 'fs'
 import { connect, createServer, type Server, type Socket } from 'net'
-import { homedir } from 'os'
-import { join } from 'path'
 import { randomBytes } from 'crypto'
 import type { Readable } from 'stream'
+import { listenAt, socketAddress } from '../shared/local-socket'
 import { PERMISSION_WAIT_MS } from '../shared/approvals'
 import { ALIVE_MS, CLIENT_ENV, exitFrame, frame, FRAME, type DeliveryReply, type GateReply, type PermissionAsk, type Request } from '../shared/cli-wire'
 import { PROOF_KINDS, type ProofKind, type Who } from '../shared/proof'
 
 // The app's end of the signoff command (shared/cli-wire.ts; SIGNOFF-61, finding H7).
-// - Listens on a unix socket in the data folder (the folder is 700, the socket 600: your macOS user only).
+// - Listens on a socket in the data folder (the folder is 700, the socket 600: your macOS user only).
 // - A command runs as a child of the app (out/cli/decide.cjs), with the folder the client ran in. Its environment is
 //   the app's, plus the few variables a client may set (CLIENT_ENV).
 // - Done here, without a child: status hooks (they fire on every tool call), the status line (after every reply),
@@ -102,6 +102,19 @@ const ended = (s: Readable | null): Promise<void> => new Promise((res) => {
   s.once('error', () => res())
 })
 
+// Answers go out one after the other, in pieces of at most this much: Windows does not take several MB in one write to
+// a pipe, and Node joins writes that wait into one. A frame is never cut by another one: they all pass through here.
+// Nothing follows the last one: a slow reader is still taking it in when the next "still here" beat falls due.
+const PIECE_BYTES = 256 * 1024
+const sending = new WeakMap<Socket, Promise<void>>()
+const after = (socket: Socket, next: () => void | Promise<void>): void => void sending.set(socket, (sending.get(socket) ?? Promise.resolve()).then(next))
+function send(socket: Socket, whole: Buffer): void {
+  for (let at = 0; at < whole.length; at += PIECE_BYTES) {
+    after(socket, () => new Promise<void>((sent) => (!socket.writable ? sent() : void socket.write(whole.subarray(at, at + PIECE_BYTES), () => sent()))))
+  }
+}
+const finish = (socket: Socket, last: Buffer): void => after(socket, () => { if (socket.writable) socket.end(last) })
+
 export class CliServer {
   private server: Server | null = null
   private open = new Set<Socket>()
@@ -113,7 +126,7 @@ export class CliServer {
   async start(): Promise<boolean> {
     if (existsSync(this.path)) {
       const taken = await new Promise<boolean>((res) => {
-        const probe = connect(this.path)
+        const probe = connect(socketAddress(this.path))
         probe.once('connect', () => { probe.destroy(); res(true) })
         probe.once('error', () => res(false))
       })
@@ -127,8 +140,7 @@ export class CliServer {
     const server = createServer({ allowHalfOpen: true }, (socket) => this.connect(socket))
     this.server = server
     server.on('error', (e) => this.deps.log(`signoff socket: ${e.message}`))
-    await new Promise<void>((res) => server.listen(this.path, res))
-    chmodSync(this.path, 0o600)
+    await listenAt(server, this.path)
     return true
   }
 
@@ -149,10 +161,12 @@ export class CliServer {
     let request: Request | null = null
     let inputDone: () => void = () => {}
     const input = new Promise<void>((res) => { inputDone = res })
+    // A client that said how much input it sends has sent it all.
+    const counted = (): void => { if (request?.op === 'run' && request.stdinBytes !== undefined && stdinBytes >= request.stdinBytes) inputDone() }
     const fail = (message: string): void => {
       if (socket.destroyed) return
-      socket.write(frame(FRAME.err, `signoff: ${message}\n`))
-      socket.end(exitFrame(2))
+      send(socket, frame(FRAME.err, `signoff: ${message}\n`))
+      finish(socket, exitFrame(2))
     }
     socket.on('data', (d: Buffer) => {
       if (head) {
@@ -171,6 +185,7 @@ export class CliServer {
         } catch {
           return fail('bad request')
         }
+        counted()
         void this.serve(socket, request, () => input.then(() => Buffer.concat(stdin).toString('utf8'))).catch((e: unknown) => {
           this.deps.log(`signoff socket: ${(e as Error).message}`)
           fail((e as Error).message)
@@ -180,11 +195,15 @@ export class CliServer {
       stdinBytes += d.length
       if (stdinBytes > MAX_STDIN) return fail('input too long')
       stdin.push(d)
+      counted()
     })
     // A client that went away (Ctrl-C, a hook that timed out) shows only when the app writes to it.
-    const beat = setInterval(() => { if (!socket.destroyed) socket.write(frame(FRAME.alive, '')) }, ALIVE_MS)
+    const beat = setInterval(() => { if (!socket.destroyed) send(socket, frame(FRAME.alive, '')) }, ALIVE_MS)
     socket.on('end', () => inputDone())
-    socket.on('error', () => socket.destroy())
+    socket.on('error', (e: NodeJS.ErrnoException) => {
+      if (!['EPIPE', 'ECONNRESET', 'EOF'].includes(e.code ?? '')) this.deps.log(`signoff socket: ${e.message}`) // those: the client left
+      socket.destroy()
+    })
     socket.on('close', () => {
       clearInterval(beat)
       inputDone()
@@ -195,8 +214,8 @@ export class CliServer {
 
   private async serve(socket: Socket, r: Request, stdin: () => Promise<string>): Promise<void> {
     const alive = (): boolean => !socket.destroyed
-    const done = (code: number): void => { if (alive()) socket.end(exitFrame(code)) }
-    const json = (o: unknown): void => { if (alive()) socket.write(frame(FRAME.json, JSON.stringify(o))) }
+    const done = (code: number): void => { if (alive()) finish(socket, exitFrame(code)) }
+    const json = (o: unknown): void => { if (alive()) send(socket, frame(FRAME.json, JSON.stringify(o))) }
     if (r.op === 'who') {
       if (!PROOF_KINDS.includes(r.kind) || typeof r.ref !== 'string') throw new Error('bad request')
       json({ who: this.deps.who(r.kind, r.ref) })
@@ -248,7 +267,7 @@ export class CliServer {
       const at = Date.now()
       const startedAs = typeof r.env?.DECISION_IDE_SESSION === 'string' && r.env.DECISION_IDE_SESSION ? r.env.DECISION_IDE_SESSION : null
       const line = await this.deps.statusline(startedAs, await stdin(), at)
-      if (alive()) socket.write(frame(FRAME.out, line + '\n'))
+      if (alive()) send(socket, frame(FRAME.out, line + '\n'))
       return done(0)
     }
     if (cmd === 'hook' && sub === 'permission') {
@@ -256,11 +275,11 @@ export class CliServer {
       if (!h.session_id || !h.tool_name) throw new Error('permission hook input has no session_id or tool_name')
       const decision = await this.deps.permission({ session: h.session_id, tool: h.tool_name, input: h.tool_input ?? {}, toolUseId: h.tool_use_id }, Date.now() + PERMISSION_WAIT_MS, alive)
       // Nothing printed: Claude Code shows its own prompt in the terminal.
-      if (decision && alive()) socket.write(frame(FRAME.out, JSON.stringify({ hookSpecificOutput: { hookEventName: 'PermissionRequest', decision } }) + '\n'))
+      if (decision && alive()) send(socket, frame(FRAME.out, JSON.stringify({ hookSpecificOutput: { hookEventName: 'PermissionRequest', decision } }) + '\n'))
       return done(0)
     }
     if (cmd === 'mcp') {
-      socket.write(frame(FRAME.err, 'signoff: mcp runs only as its own Node program; permission prompts come through the PermissionRequest hook\n'))
+      send(socket, frame(FRAME.err, 'signoff: mcp runs only as its own Node program; permission prompts come through the PermissionRequest hook\n'))
       return done(2)
     }
     // Every other command runs as a child. A hook's stdin goes to it in a file it reads and the server removes.
@@ -278,8 +297,8 @@ export class CliServer {
     // The folder the client ran in; one that is gone (a removed worktree) falls back to your home folder.
     const cwd = typeof r.cwd === 'string' && existsSync(r.cwd) && statSync(r.cwd).isDirectory() ? r.cwd : homedir()
     const child = this.deps.start({ argv: r.argv, cwd, env })
-    child.stdout?.on('data', (d: Buffer) => { if (alive()) socket.write(frame(FRAME.out, d)) })
-    child.stderr?.on('data', (d: Buffer) => { if (alive()) socket.write(frame(FRAME.err, d)) })
+    child.stdout?.on('data', (d: Buffer) => { if (alive()) send(socket, frame(FRAME.out, d)) })
+    child.stderr?.on('data', (d: Buffer) => { if (alive()) send(socket, frame(FRAME.err, d)) })
     // The client went away (Ctrl-C, a hook that timed out): its command stops too.
     const gone = (): void => child.kill()
     socket.once('close', gone)

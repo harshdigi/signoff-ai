@@ -1,9 +1,9 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { dirname, join } from '../../shared/path'
 import { randomBytes } from 'crypto'
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'fs'
-import { tmpdir } from 'os'
-import { dirname, join } from 'path'
+import { mkdirSync, writeFileSync } from 'fs'
+
 import { beforeEach, describe, expect, it } from 'vitest'
 import { GATE_SETUP_ITEM, MODES, SIGNED_TEXT_ITEMS, whyNotSelfAnswer } from '../../shared/autonomy'
 import { answer, answerFromBoard, popMessages, postDecision, touchSession } from '../../shared/board'
@@ -17,6 +17,7 @@ import { ciSteps, gateCandidates, sourceProblem } from '../gate-candidates'
 import { addRun, customRuns, gateCommands } from '../runs'
 import { Signer } from '../signer'
 import { openStore, type Store } from '../store'
+import { folderFor } from './any-system'
 
 // Setting a repo's gate (SIGNOFF-62): candidates read from the repo's files, one card the user signs, and the app
 // saving exactly what was signed. Temp folders and a temp store; made-up shop content.
@@ -54,7 +55,7 @@ const post = (p: Partial<GateProposal> = {}): string => postGateSetup(db, propos
 const SAVED = [{ label: 'test', command: 'npm test' }, { label: 'lint', command: 'npm run lint' }, { label: 'types', command: 'npm run typecheck' }]
 
 beforeEach(() => {
-  dir = realpathSync(mkdtempSync(join(tmpdir(), 'gate-setup-')))
+  dir = folderFor('gate-setup-')
   repo = join(dir, 'shop_web')
   mkdirSync(repo)
   put('package.json', PKG)

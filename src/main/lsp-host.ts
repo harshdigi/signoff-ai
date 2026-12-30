@@ -1,8 +1,9 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { basename, slashed } from '../shared/path'
 import { spawn, type ChildProcessWithoutNullStreams } from 'child_process'
 import { fileURLToPath, pathToFileURL } from 'url'
-import { basename, sep } from 'path'
+import { isInside, relativePath } from '../shared/system-paths'
 import { createMessageConnection, StreamMessageReader, StreamMessageWriter, type MessageConnection } from 'vscode-jsonrpc/node'
 import type { AddonsState, LanguageServerSpec } from '../shared/addon-api'
 import { LSP_LOCATION_REQUESTS, LSP_NOTIFICATIONS, LSP_REQUESTS, type LspDiagnostic, type LspEvent, type LspOpened, type LspSpot, type LspSpots } from '../shared/lsp'
@@ -247,6 +248,11 @@ const withTimeout = <T>(p: Promise<T>, ms: number): Promise<T> => {
 
 type LocationLike = { uri?: string; range?: { start: { line: number } }; targetUri?: string; targetSelectionRange?: { start: { line: number } }; targetRange?: { start: { line: number } } }
 
+// The file an address names. null: this system has no such file name (Windows: no drive in it; anywhere: another computer).
+function fileOf(uri: string): string | null {
+  try { return slashed(fileURLToPath(uri)) } catch { return null }
+}
+
 // LSP Location / Location[] / LocationLink[] to places in `roots` (the longest root holding the file), each with its
 // line's text. A file outside every root, or one that cannot be read as text, is left out.
 export function spotsOf(result: unknown, roots: string[]): LspSpots {
@@ -259,10 +265,11 @@ export function spotsOf(result: unknown, roots: string[]): LspSpots {
     const uri = l.targetUri ?? l.uri
     const line = (l.targetSelectionRange ?? l.targetRange ?? l.range)?.start.line
     if (!uri?.startsWith('file:') || line === undefined) continue
-    const file = fileURLToPath(uri)
-    const root = sorted.find((r) => file.startsWith(r + sep))
+    const file = fileOf(uri)
+    if (!file) continue
+    const root = sorted.find((r) => isInside(r, file))
     if (!root) continue
-    const path = file.slice(root.length + 1)
+    const path = relativePath(root, file)
     if (!texts.has(file)) {
       try {
         texts.set(file, readText(insideRoot(roots, root, path), path).split('\n'))

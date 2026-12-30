@@ -1,8 +1,9 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { WINDOWS } from './any-system'
+import { join } from '../../shared/path'
 import { randomBytes } from 'crypto'
 import { writeFileSync } from 'fs'
-import { join } from 'path'
 import { describe, expect, it, vi } from 'vitest'
 import { pendingMessages } from '../../shared/board'
 import type { GateReply } from '../../shared/cli-wire'
@@ -30,6 +31,8 @@ const ran = (r: GateReply): { fact: GateFact; runs: GateRun[]; reused: boolean }
 }
 const told = (t: TeamRepo, session: string): string[] => pendingMessages(t.db, session).map((m) => m.text)
 
+// sh and Windows' cmd both read it.
+const SLOW = `echo started&& node -e "setTimeout(() => {}, 30000)"`
 describe('the gate, run by the app', () => {
   it('a repo\'s gate commands are kept under its main checkout and found from a worktree of it', async () => {
     const t = setUp()
@@ -71,8 +74,8 @@ describe('the gate, run by the app', () => {
 
   it('red: every command runs, the failing one is recorded with its last lines, and the piece is not handed over', async () => {
     const t = setUp()
-    gate(t, 'lint', 'echo "app/order.rb:3 trailing space"; echo "1 offence" >&2; exit 3')
-    gate(t, 'test', 'echo "12 examples, 0 failures"')
+    gate(t, 'lint', 'echo app/order.rb:3 trailing space&& echo 1 offence>&2&& exit 3')
+    gate(t, 'test', 'echo 12 examples, 0 failures')
     const head = t.commit('app/gift_card.rb', 'class GiftCard\nend\n')
     const r = ran(await t.runner.handOver('imp'))
     expect(r.fact).toEqual({ state: 'red', sha: head, failed: ['lint'] })
@@ -84,7 +87,7 @@ describe('the gate, run by the app', () => {
     // What the implementer reads.
     expect(redGateText(r.fact as Extract<GateFact, { state: 'red' }>, r.runs).split('\n')).toEqual([
       `the gate is red on commit ${head.slice(0, 10)}: the piece is not handed over, and nobody was told. Fix it, commit, then run signoff done again.`,
-      expect.stringMatching(/^lint failed \(echo "app\/order\.rb:3 trailing space"; echo "1 offence" >&2; exit 3, \d+ s\)\. Its last lines:$/),
+      expect.stringMatching(/^lint failed \(echo app\/order\.rb:3 trailing space&& echo 1 offence>&2&& exit 3, \d+ s\)\. Its last lines:$/),
       '  app/order.rb:3 trailing space', '  1 offence', '  Exit 3.'
     ])
     // The shared function refuses it too, and nobody hears of it.
@@ -139,7 +142,7 @@ describe('the gate, run by the app', () => {
 
   it('a command past the limit is stopped and counts as an error, said as such; one that cannot start too', async () => {
     const t = setUp(400)
-    gate(t, 'slow', 'echo started; sleep 30')
+    gate(t, 'slow', SLOW)
     gate(t, 'missing', 'no-such-gate-command-anywhere --check')
     const head = t.commit('app/gift_card.rb', 'class GiftCard\nend\n')
     const before = Date.now()
@@ -148,8 +151,8 @@ describe('the gate, run by the app', () => {
     expect(r.fact).toEqual({ state: 'red', sha: head, failed: ['slow', 'missing'] })
     expect(r.runs.map((x) => x.status)).toEqual(['error', 'error'])
     expect(r.runs[0].output).toBe('started\nStopped: no result after 0.4 s, the limit for one gate command.')
-    expect(r.runs[1].output).toMatch(/not found\nThe command could not be started \(exit 127\)\.$/)
-    expect(redGateText(r.fact as Extract<GateFact, { state: 'red' }>, r.runs)).toContain('slow could not finish (echo started; sleep 30, ')
+    expect(r.runs[1].output).toMatch(WINDOWS ? /not recognized[\s\S]*\nThe command could not be started \(exit (1|9009)\)\.$/ : /not found\nThe command could not be started \(exit 127\)\.$/)
+    expect(redGateText(r.fact as Extract<GateFact, { state: 'red' }>, r.runs)).toContain(`slow could not finish (${SLOW}, `)
   })
 
   it('a row the app did not seal, or one changed after it was sealed, does not count', async () => {

@@ -1,14 +1,14 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { join, tmpdir } from '../../shared/path'
 import { execFileSync } from 'child_process'
-import { mkdtempSync, realpathSync, writeFileSync } from 'fs'
-import { tmpdir } from 'os'
-import { join } from 'path'
+import { mkdtempSync, writeFileSync } from 'fs'
 import { describe, expect, it } from 'vitest'
 import { diffBase, parseNameStatus, review, setFileDiff } from '../workspace'
+import { folderFor } from './any-system'
 
 const repo = (): { root: string; g: (cwd: string, ...a: string[]) => string } => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'wt-')))
+  const root = folderFor('wt-')
   const g = (cwd: string, ...a: string[]): string => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...a], { cwd, encoding: 'utf8' })
   g(root, 'init', '-q', '-b', 'main')
   writeFileSync(join(root, 'a.rb'), 'one\n')

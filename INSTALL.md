@@ -1,17 +1,34 @@
-# Installing Signoff AI (macOS)
+# Installing Signoff AI
 
 Signoff AI is a desktop app on top of Claude Code. You chat with Claude, review its changes file by file,
 and answer its decisions in one window instead of a terminal.
 
 ## What you need
 
-- A Mac with macOS 13 or newer (Apple Silicon or Intel).
+- One of these: a Mac with macOS 13 or newer (Apple Silicon or Intel), a PC with Windows 10 (1809 or newer) or 11, or a
+  desktop Linux (Intel or ARM).
 - A Claude plan that includes Claude Code: Pro, Max, Team, Enterprise, or a Console account. The free plan does not.
-- About 550 MB of disk space (the download is 235 MB).
+- About 550 MB of disk space on a Mac (the download is 235 MB), about 500 MB on Windows and Linux (about 120 MB).
 
 You do not need to install Claude Code, Node or anything else first. The app sets that up.
 
-## Install
+## Install on Windows
+
+1. Download `signoff-ai-setup.exe` from [Releases](https://github.com/harshdigi/signoff-ai/releases) and open it.
+2. The installer has no paid certificate yet, so Windows shows a blue window. Press **More info**, then **Run anyway**.
+3. The app starts after the install. Later it is in the Start menu.
+
+Not on Windows yet: voice input, Shortcuts links, one shared funes, Signoff from your own terminal, tmux, and Claude Code
+installed with npm (use [Anthropic's installer](https://code.claude.com/docs/en/setup)).
+
+## Install on Linux
+
+- **Ubuntu, Debian**: download the `.deb` for your processor, then `sudo apt install ./signoff-ai-*.deb`.
+- **Others**: download the AppImage, `chmod +x` it and open it. You need git.
+
+Not on Linux yet: voice input and Shortcuts links.
+
+## Install on a Mac
 
 In Terminal:
 
@@ -25,7 +42,7 @@ password. macOS does not stop an app installed this way, so you can skip the nex
 Or in the browser: download the `.dmg` from [Releases](https://github.com/harshdigi/signoff-ai/releases), open it, drag
 **Signoff AI** onto **Applications**, and eject the disk image.
 
-## First launch after a browser download ("Open Anyway")
+## First launch on a Mac after a browser download ("Open Anyway")
 
 The app is not signed with a Developer ID or notarized yet, so macOS blocks it the first time and cannot tell you
 who built it. Use only a download from the Releases page above.
@@ -56,11 +73,11 @@ If funes is set up in your Claude Code, the app asks once whether to share one f
 yes changes the `funes` entry in `~/.claude.json`; "Keep one per session" changes nothing.
 
 Add-ons, Customize Signoff and building your own copy of the app are developer tools. They are off. Turn them on in
-Settings → General only for code you wrote or have read; macOS asks you to confirm.
-
+Settings → General only for code you wrote or have read; the app asks you to confirm.
 ## Where your data lives
 
-The app's own data stays on your Mac: `~/Library/Application Support/decision-ide/`. That includes a copy of each
+The app's own data stays on your computer: `~/Library/Application Support/decision-ide/` on a Mac,
+`%APPDATA%\signoff-ai` on Windows, `~/.config/signoff-ai/` on Linux. That includes a copy of each
 conversation, kept until you delete them in Settings → Safety.
 
 Your Claude Code login stays in Claude Code's own files; the app never sees it. The app changes Claude Code's
@@ -77,8 +94,8 @@ What the app sends over the network, and when, is listed in [SECURITY.md](SECURI
 
 There is no auto-update yet. To update:
 
-1. Quit Signoff AI (⌘Q). Sessions it started end; their conversations stay saved and resume when you open them.
-2. Download the latest `.dmg` (same command as above), open it and drag **Signoff AI** onto **Applications**. Choose **Replace**.
+1. Quit Signoff AI. Sessions it started end; their conversations stay saved and resume when you open them.
+2. Install the new version the same way as the first time. From a `.dmg`, drag the app onto **Applications** and choose **Replace**.
 3. Open the app. If macOS asks again for access to a folder such as Documents, click **Allow**.
 
 Your data is kept: it lives outside the app (above), and replacing the app does not touch it.
@@ -91,13 +108,14 @@ When a new version also updates the board's format, the app first saves a copy n
    `claude` wrapper stay behind and point at an app that is gone.
 2. If funes is shared: Settings → Claude's toolbox → Memory tool → "One per session again". Otherwise the `funes` entry in `~/.claude.json`
    keeps pointing at a script inside the app's data folder.
-3. Drag **Signoff AI** from Applications to the Trash.
-4. To remove its data too: delete `~/Library/Application Support/decision-ide/`. If you used "Restart to use your
+3. Mac: drag **Signoff AI** from Applications to the Trash. Windows: Settings → Apps → Installed apps → **Uninstall**.
+   Linux: `sudo apt remove signoff-ai`, or delete the AppImage.
+4. To remove its data too: delete the data folder named above. If you used "Restart to use your
    build" (developer tools), also delete `~/Library/Application Support/signoff-backups/`.
 
 ## If something goes wrong
 
 - **"Claude Code not found" after installing it**: click **Check again** on the Setup screen. If it still fails,
   quit and reopen the app.
-- **A chat says it could not start claude, or that tmux is not installed**: open the command palette (⇧⌘P) → **Setup** and check all four items are green.
+- **A chat says it could not start claude, or that tmux is not installed**: open the command palette (⇧⌘P, or Ctrl+Shift+P) → **Setup** and check all four items are green.
 - **Terminal tabs stay blank**: quit and reopen the app; if it persists, send the person who shared the app a screenshot.

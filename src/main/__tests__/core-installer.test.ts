@@ -1,17 +1,18 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { join } from '../../shared/path'
 import { spawnSync } from 'child_process'
-import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'fs'
-import { join } from 'path'
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'fs'
 import { afterEach, describe, expect, it } from 'vitest'
 import { installerScript, shellQuote, writeInstaller, type InstallerPlan } from '../core-installer'
 import { fakeApp, fakeCommand, tempDir, write } from './core-fixtures'
+import { clear, pathWith } from './any-system'
 
 // SIGNOFF-59 step 6: the swap script, run for real against temp folders standing in for /Applications, with fake
 // open, osascript and codesign on PATH. ditto, PlistBuddy, find and cmp are the Mac's own.
 const roots: string[] = []
 afterEach(() => {
-  for (const r of roots.splice(0)) rmSync(r, { recursive: true, force: true })
+  for (const r of roots.splice(0)) clear(r)
 })
 const SHA = 'abcdef1234567'
 // A pid that no longer runs: the script does not wait for the app to quit.
@@ -40,7 +41,7 @@ if [ "$STARTS_OK" = 1 ] && grep -q 1.0.9 "$1/Contents/Info.plist"; then echo ok 
   const script = join(root, 'install.zsh')
   writeInstaller(script, plan)
   const run = (): { status: number | null; calls: string[] } => {
-    const r = spawnSync('/bin/zsh', [script], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, CALLS: calls, STARTS_OK: o.startsOk ? '1' : '0', MARKER_FILE: plan.marker }, encoding: 'utf8', timeout: 30_000 })
+    const r = spawnSync('/bin/zsh', [script], { env: { ...process.env, PATH: pathWith(bin, process.env.PATH), CALLS: calls, STARTS_OK: o.startsOk ? '1' : '0', MARKER_FILE: plan.marker }, encoding: 'utf8', timeout: 30_000 })
     return { status: r.status, calls: existsSync(calls) ? readFileSync(calls, 'utf8').trim().split('\n') : [] }
   }
   return { plan, run, root }

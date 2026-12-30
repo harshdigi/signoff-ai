@@ -1,8 +1,8 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'fs'
-import { tmpdir } from 'os'
-import { dirname, join } from 'path'
+import { dirname, join } from '../../shared/path'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs'
+
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { AddonHost } from '../addon-host'
 import { addonFolders } from '../addon-manifest'
@@ -12,6 +12,7 @@ import { memoryState } from '../addon-state'
 import { askToSetDeveloper, DEVELOPER_OFF, developerFile, developerOn, developerQuestion, DeveloperSwitch, requireDeveloperFor } from '../developer-mode'
 import { LspHost, type ServerRef } from '../lsp-host'
 import { allowsAll, anySeal, writeAddon } from './addon-fixtures'
+import { clear, folderFor } from './any-system'
 
 // SIGNOFF-60: developer tools (add-ons, language servers, Customize Signoff, your own build) are off unless you
 // turn them on, and the main process refuses them while off.
@@ -20,8 +21,8 @@ const at = (): Date => new Date('2026-12-24T10:00:00Z')
 const start = (): DeveloperSwitch => new DeveloperSwitch(developerFile(data), () => addonFolders(join(data, 'addons')).length > 0, at)
 const record = (): unknown => JSON.parse(readFileSync(developerFile(data), 'utf8'))
 
-beforeEach(() => { data = realpathSync(mkdtempSync(join(tmpdir(), 'dev-mode-'))) })
-afterEach(() => rmSync(data, { recursive: true, force: true }))
+beforeEach(() => { data = folderFor('dev-mode-') })
+afterEach(() => clear(data))
 
 describe('the developer switch', () => {
   it('a new install starts off, and the file is written so a later start does not look for add-ons again', () => {

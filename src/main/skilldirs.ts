@@ -1,8 +1,8 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'fs'
-import { homedir } from 'os'
-import { dirname, join, resolve } from 'path'
+import { dirname, homedir, join, realpathSync, resolve, slashed } from '../shared/path'
+import { isInside } from '../shared/system-paths'
+import { existsSync, readdirSync, readFileSync, statSync } from 'fs'
 import { BoundedMap } from '../shared/bounded-map'
 
 // Skills from nearby folders: the folders Claude Code would not load at start, passed as --add-dir.
@@ -51,7 +51,7 @@ function children(dir: string, depth: number, out: string[]): void {
     return // unreadable folder: skip it
   }
   for (const name of entries.sort()) {
-    const p = join(dir, name)
+    const p = `${dir}/${name}`
     if (hasClaude(p)) out.push(p)
     children(p, depth + 1, out)
   }
@@ -65,11 +65,12 @@ function children(dir: string, depth: number, out: string[]): void {
 export function trustedIn(home: string): (dir: string) => boolean {
   let projects: Record<string, { hasTrustDialogAccepted?: boolean }> = {}
   try {
-    projects = (JSON.parse(readFileSync(join(home, '.claude.json'), 'utf8')) as { projects?: typeof projects }).projects ?? {}
+    const kept = (JSON.parse(readFileSync(join(home, '.claude.json'), 'utf8')) as { projects?: typeof projects }).projects ?? {}
+    projects = Object.fromEntries(Object.entries(kept).map(([dir, p]) => [slashed(dir), p]))
   } catch {
     projects = {}
   }
-  return (dir) => projects[dir]?.hasTrustDialogAccepted === true || projects[repoRoot(dir) ?? '']?.hasTrustDialogAccepted === true
+  return (dir) => projects[slashed(dir)]?.hasTrustDialogAccepted === true || projects[repoRoot(dir) ?? '']?.hasTrustDialogAccepted === true
 }
 
 // The answer for a start folder is kept for KEEP_MS, while ~/.claude.json (the trust list) is unchanged, and until a
@@ -96,7 +97,7 @@ function findSkillDirs(cwd: string, home: string, trusted: (dir: string) => bool
   const found: string[] = []
   // Parents above what Claude Code loads by itself (above the repo root, or above the start folder outside git), up to home.
   const top = repoRoot(start) ?? start
-  for (let p = dirname(top); p !== dirname(p) && p.startsWith(resolve(home) + '/'); p = dirname(p)) if (hasClaude(p)) found.push(p)
+  for (let p = dirname(top); p !== dirname(p) && isInside(resolve(home), p); p = dirname(p)) if (hasClaude(p)) found.push(p)
   children(start, 1, found)
   const untrusted = found.filter((d) => !trusted(d))
   for (const d of untrusted) found.splice(found.indexOf(d), 1)

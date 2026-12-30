@@ -1,7 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { join } from '../shared/path'
 import { existsSync, readFileSync } from 'fs'
-import { join } from 'path'
 import { runGit } from './git-run'
 import { detectFramework, listSpecs, relatedSpecs } from './testing'
 import type { Change, ChangeSet } from './workspace'

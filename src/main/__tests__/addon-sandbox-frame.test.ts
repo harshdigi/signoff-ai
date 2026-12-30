@@ -1,12 +1,13 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { join, slashed } from '../../shared/path'
 import { spawn } from 'child_process'
-import { copyFileSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'fs'
+import { copyFileSync, readFileSync, writeFileSync } from 'fs'
 import { createRequire } from 'module'
-import { tmpdir } from 'os'
-import { join } from 'path'
+
 import { build, type Plugin } from 'esbuild'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { clear, folderFor } from './any-system'
 
 // SIGNOFF-61 (audit C1): the sandbox itself, in a real Electron window. Node tests cannot show this part.
 // - The page is the app's index.html policy with the app's real frame layer, sessions and runtime (bundled here from
@@ -14,8 +15,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 //   app's real scheme, host, broker and start-up switches.
 // - Add-ons: one honest, one that tries everything the review listed, and three that break the frame's rules.
 // - It starts Electron from node_modules with its own temp data folder. Never the installed app.
-const SRC = join(__dirname, '..', '..')
-const FIX = join(__dirname, 'fixtures', 'sandbox-harness')
+const SRC = join(slashed(__dirname), '..', '..')
+const FIX = join(slashed(__dirname), 'fixtures', 'sandbox-harness')
 const raw: Plugin = { name: 'raw', setup: (b) => {
   b.onResolve({ filter: /\?raw$/ }, (a) => ({ path: join(a.resolveDir, a.path.replace(/\?raw$/, '')), namespace: 'raw' }))
   b.onLoad({ filter: /.*/, namespace: 'raw' }, (a) => ({ contents: readFileSync(a.path, 'utf8'), loader: 'text' }))
@@ -38,7 +39,7 @@ let run: Result
 let output = ''
 
 beforeAll(async () => {
-  work = realpathSync(mkdtempSync(join(tmpdir(), 'addon-sandbox-')))
+  work = folderFor('addon-sandbox-')
   await build({ entryPoints: [join(FIX, 'main.ts')], outfile: join(work, 'main.cjs'), bundle: true, platform: 'node', format: 'cjs', external: ['electron'], plugins: [raw], logLevel: 'silent' })
   await build({ entryPoints: [join(SRC, 'renderer', 'src', 'addons', 'frame-harness-page.ts')], outfile: join(work, 'page.js'), bundle: true, platform: 'browser', format: 'iife', logLevel: 'silent' })
   // The app's own page policy, word for word, and its own stylesheets (the tokens, the cards, the layers it floats).
@@ -73,7 +74,7 @@ beforeAll(async () => {
   run = JSON.parse(line.slice(7)) as Result
   if (run.result.failed) throw new Error(`the harness page failed: ${run.result.failed}\n${JSON.stringify(run.out)}`)
 }, 120_000)
-afterAll(() => { if (work) rmSync(work, { recursive: true, force: true }) })
+afterAll(() => { if (work) clear(work) })
 
 describe('add-ons in their sandboxed frames (real Electron)', () => {
   it('an allowed add-on works through its frame: command, icon, card text, a permitted file read', () => {

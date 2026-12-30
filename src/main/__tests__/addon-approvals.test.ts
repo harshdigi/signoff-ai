@@ -1,10 +1,9 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { join, tmpdir } from '../../shared/path'
 import { randomBytes } from 'crypto'
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'fs'
+import { mkdtempSync, readFileSync, writeFileSync } from 'fs'
 import Database from 'better-sqlite3'
-import { tmpdir } from 'os'
-import { join } from 'path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { AddonHost } from '../addon-host'
 import { approvalFor, approvalsFile, fileApprovals, isApproval, sealedFields, signerSeal, type AddonApproval, type ApprovalData } from '../addon-approvals'
@@ -15,17 +14,18 @@ import { openStore, SCHEMA_VERSION, type Store } from '../store'
 import { UNDO_V40 } from '../store/__tests__/undo'
 import { readSignature } from '../../shared/proof'
 import { writeAddon } from './addon-fixtures'
+import { clear, folderFor } from './any-system'
 
 // SIGNOFF-61 on top of the hardening step (finding H5): what you allowed an add-on is signed with the install's key.
 // The approvals file is plain JSON that any program of yours can write; it counts only while it is exactly what the
 // app signed last. The real signer, the real store and the real file are used here.
 let data = ''
 const made: string[] = []
-afterEach(() => { for (const d of made.splice(0)) rmSync(d, { recursive: true, force: true }) })
+afterEach(() => { for (const d of made.splice(0)) clear(d) })
 
 type Rig = { dir: string; file: string; db: Store; signer: Signer; host: AddonHost; raw: () => ApprovalData; put: (d: ApprovalData) => void; status: () => Promise<[string, string | null]> }
 function rig(signer = new Signer(randomBytes(32))): Rig {
-  data = realpathSync(mkdtempSync(join(tmpdir(), 'addon-seal-')))
+  data = folderFor('addon-seal-')
   made.push(data)
   const dir = join(data, 'addons')
   const file = approvalsFile(dir)

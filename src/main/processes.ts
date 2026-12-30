@@ -1,7 +1,8 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { basename } from '../shared/path'
 import type { HostedPane } from './session-host'
-import { basename } from 'path'
+import { programOf } from '../shared/process-list'
 
 // The processes the app runs, for the Background view (SIGNOFF-39-PROCS/D1, D3).
 // - From one `ps` listing: each process with what it started below it (a session's tools count towards the session);
@@ -23,10 +24,10 @@ export type Context = {
   session: (id: string) => { title: string | null; live: boolean } | null
 }
 
-// `ps -A -o pid=,ppid=,pcpu=,rss=,etime=,command=`
+// The listing of shared/process-list.ts.
 export function parsePs(out: string): Row[] {
   const rows: Row[] = []
-  for (const line of out.split('\n')) {
+  for (const line of out.split(/\r?\n/)) { // Windows ends lines with \r\n
     const m = /^\s*(\d+)\s+(\d+)\s+([\d.]+)\s+(\d+)\s+(\S+)\s+(.*)$/.exec(line)
     if (m) rows.push({ pid: +m[1], ppid: +m[2], cpu: +m[3], rss: +m[4], mem: +m[4], etime: m[5], command: m[6] })
   }
@@ -75,7 +76,7 @@ const HELPER_NAMES: Record<string, string> = { renderer: 'Window', 'gpu-process'
 function tools(list: Row[]): Tool[] {
   const by = new Map<string, Tool>()
   for (const r of list) {
-    const name = basename(r.command.split(/\s+/)[0])
+    const name = programOf(r.command)
     const t = by.get(name) ?? { name, count: 0, memMB: 0 }
     t.count++
     t.memMB += r.mem / 1024

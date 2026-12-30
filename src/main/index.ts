@@ -1,13 +1,13 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { homedir, join } from '../shared/path'
 import { SANDBOX_OFF, sandboxOff } from './linux-sandbox'
 import { noKeyStore, passwordStoreFor } from './key-store'
 import { userShell } from './user-shell'
 import { app, BrowserWindow, dialog, ipcMain, Notification, safeStorage } from 'electron'
 
 import { writeSync } from 'fs'
-import { homedir } from 'os'
-import { join } from 'path'
+import { hostname, userInfo } from 'os'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { openStore, storeVersion, type Store } from './store'
 import { TerminalManager } from './terminals'
@@ -22,7 +22,7 @@ import { TestRunner } from './testing'
 import { Pipeline } from './pipeline'
 import { Teams } from './teams'
 import { OwnHost } from './own-host'
-import { SessionHosts } from './session-hosts'
+import { sessionHostKind, SessionHosts } from './session-hosts'
 import { Tmux } from './tmux'
 import { ensureUtf8Locale, loadShellPath, withShellPath } from './shell-env'
 import { holdIpcUntilShellPath } from './ipc-shell-path'
@@ -37,10 +37,11 @@ import { registerBackgroundIpc, rememberFunesEntry } from './ipc-background'
 import { pullRequestOf, startDoneWorktreeSweep } from './done-worktrees'
 import { appWorktrees } from './app-worktrees'
 import { defineCheck } from './checks'
+import { processList } from '../shared/process-list'
 import { parsePs, parseTop, withFootprint, type Row } from './processes'
 import { BLOATED_KB, BLOATED_MINUTES } from './idle'
 import { STUCK_AFTER_MS } from './watchdog'
-import { askToShareFunes, FUNES_QUESTION, FunesHub, funesEntry, hubPaths, SHARE_FUNES, writeShim } from './funes-hub'
+import { askToShareFunes, FUNES_QUESTION, FunesHub, funesEntry, hubPaths, SHARE_FUNES, writeShim, CAN_SHARE_FUNES } from './funes-hub'
 import { viewing } from './visibility'
 import { execFile, spawn } from 'child_process'
 import { promisify } from 'util'
@@ -77,7 +78,9 @@ import { registerJobsIpc } from './ipc-jobs'
 import { registerGateIpc } from './ipc-gate'
 import { addToHelp, addWalkthroughToHelp, registerTourIpc } from './ipc-tour'
 import { dailyCounts, usageSoFar } from './daily-counts'
-import { openAccessDesk, registerAccessIpc } from './ipc-access'
+import { hasAccountService, openAccessDesk, registerAccessIpc } from './ipc-access'
+import { Failures, givenNames, SEND_AFTER_MS } from './failures'
+import { registerFailureIpc, watchFailures } from './failure-watch'
 import { addLayoutToView } from './layout-menu'
 import { clearTour } from './tour'
 import { TranscriptCopies } from './transcript-copies'
@@ -238,6 +241,22 @@ app.whenReady().then(() => {
   ipcMain.handle('window:isFullScreen', () => mainWindow?.isFullScreen() ?? false) // after guardIpc: only the app's page may ask
   denyPermissions()
   lockDataDir(app.getPath('userData'))
+  // From here on, what breaks is kept for the maker (failures.ts): cleaned, only in a build with sign-in, unless turned off.
+  const opened = (): Store | undefined => store as Store | undefined // not open yet: nothing is known of you but your user name
+  let sendSoon: NodeJS.Timeout | null = null
+  const failures = new Failures({
+    dir: app.getPath('userData'), version: app.getVersion(), system: `${process.platform} ${process.getSystemVersion()} ${process.arch}`,
+    enabled: () => { const db = opened(); return hasAccountService() && (!db || getSettings(db).sendFailures) },
+    names: () => { const db = opened(); return [userInfo().username, hostname(), ...(db ? givenNames(db) : [])] },
+    recorded: () => { sendSoon ??= setTimeout(() => { sendSoon = null; void sendFailures() }, SEND_AFTER_MS) }
+  })
+  let sendFailures = async (): Promise<void> => {} // until sign-in is set up below; the reports wait
+  if (hasAccountService()) {
+    failures.started()
+    app.on('quit', () => failures.closed())
+    watchFailures(app, process, failures)
+    registerFailureIpc(ipcMain, failures)
+  }
   const dbPath = join(app.getPath('userData'), 'board.db')
   const files = appFiles()
   // Developer tools (developer-mode.ts): add-ons, their language servers, Customize Signoff and your own build.
@@ -335,7 +354,7 @@ app.whenReady().then(() => {
   registerTerminalIpc(terminals, () => mainWindow, claude, () => getWorkspace(store).current)
   // chat is made just below; a wake only happens later, from the window.
   const tmux = new Tmux(join(files.resources, 'tmux.conf'))
-  const hosts = new SessionHosts(tmux, new OwnHost(hostProgram(files.resources), hostFolder()), () => getSettings(store).sessionHost)
+  const hosts = new SessionHosts(tmux, new OwnHost(hostProgram(files.resources), hostFolder()), () => sessionHostKind(getSettings(store).sessionHost))
   const stopBoardWatch = registerBoardIpc(store, () => mainWindow, (s) => chat.wake(s), signer)
   app.on('before-quit', stopBoardWatch)
   // Signoff's own copy of each conversation: Claude Code deletes chats untouched for a while (transcript-copies.ts).
@@ -345,14 +364,17 @@ app.whenReady().then(() => {
   const firstKeep = settleCopyRetention(store, copies.size() > 0)
   if (firstKeep !== null) console.log(`conversation copies are kept ${copyDaysLabel(firstKeep).toLowerCase()} (Settings → Saved conversations changes it)`)
   // Sign-in, locks and update notices (SIGNOFF-68); a build without the account service allows everything.
-  const access = openAccessDesk(userData, keychain, () => (getSettings(store).sendDailyCounts ? dailyCounts(store) : []), () => usageSoFar(store), () => {
+  const access = openAccessDesk(userData, keychain, () => (getSettings(store).sendDailyCounts ? dailyCounts(store) : []), () => usageSoFar(store), failures, () => {
     sendTo(mainWindow, 'access:changed', null)
     updateNotifier.check()
   })
   registerAccessIpc(access)
+  sendFailures = access.sendFailures
+  app.on('before-quit', onStoreChange(store, () => failures.forgetIfOff())) // turned off in Settings: what waits is deleted
   const chat = new ChatManager(store, (cwd) => ({ ...claude(cwd), decide: join(files.resources, 'decision-protocol/bin/decide') }), {
     settings: () => getSettings(store),
     mayStart: access.need,
+    failed: (what) => failures.record('chat-start', what),
     files: async (cwd) => (await changes(cwd)).files.map((f) => f.path),
     attachments: join(app.getPath('userData'), 'attachments'),
     host: hosts,
@@ -400,11 +422,11 @@ app.whenReady().then(() => {
   const funesPaths = hubPaths(app.getPath('userData'))
   const funesCommand = (): string[] => getSettings(store).funesOriginal ?? ['funes', 'mcp']
   const funesHub = new FunesHub(funesPaths.socket, funesCommand, process.env)
-  funesHub.start()
+  if (CAN_SHARE_FUNES) funesHub.start()
   // Sharing changes your funes entry in ~/.claude.json, so nothing is switched on start any more: funes set up and
   // not shared yet is asked about once, after the window shows (askFunesOnce below). Already shared stays shared.
-  writeShim(funesPaths.shim, funesPaths.socket, funesCommand())
-  const askFunesOnce = (): Promise<unknown> => askToShareFunes({
+  if (CAN_SHARE_FUNES) writeShim(funesPaths.shim, funesPaths.socket, funesCommand())
+  const askFunesOnce = async (): Promise<unknown> => CAN_SHARE_FUNES && askToShareFunes({
     entry: funesEntry(homedir()), shim: funesPaths.shim, shareFunes: getSettings(store).shareFunes,
     ask: async () => {
       const options = { type: 'question' as const, message: FUNES_QUESTION.message, detail: FUNES_QUESTION.detail, buttons: [FUNES_QUESTION.share, FUNES_QUESTION.keep], defaultId: 1, cancelId: 1 }
@@ -484,9 +506,11 @@ app.whenReady().then(() => {
   // Footprints (top, about half a second of CPU) only when a session has been quiet for 5 min, the bloated window (D7).
   // top failing: rss is used, so a bloated tool waits for the normal window; logged.
   const execAsync = promisify(execFile)
+  const listing = processList()
   const idleRows = async (): Promise<Row[]> => {
-    const { stdout } = await execAsync('ps', ['-A', '-o', 'pid=,ppid=,pcpu=,rss=,etime=,command='], { maxBuffer: 16 * 1024 * 1024 })
+    const { stdout } = await execAsync(listing.command, listing.args, { windowsHide: true, maxBuffer: 16 * 1024 * 1024 })
     const rows = parsePs(stdout)
+    if (process.platform !== 'darwin') return rows // only macOS's top reports the footprint
     if (!chat.anyQuietFor(BLOATED_MINUTES * 60_000, Date.now())) return rows
     try {
       return withFootprint(rows, parseTop((await execAsync('top', ['-l', '1', '-stats', 'pid,mem'], { maxBuffer: 16 * 1024 * 1024 })).stdout))
@@ -643,7 +667,7 @@ app.whenReady().then(() => {
   }
   app.on('before-quit', () => lsp.killAll())
   app.on('before-quit', () => clearInterval(watchTimer))
-  const stopIde = registerIdeIpc(store, chat, terminals, new TestRunner(terminals), pipeline, new Teams(store, chat), copies, () => mainWindow, { signer, desk: approvals }, (report) => { reportFor = report })
+  const stopIde = registerIdeIpc(store, chat, terminals, new TestRunner(terminals), pipeline, new Teams(store, chat), copies, () => mainWindow, { signer, desk: approvals }, (report) => { reportFor = report }, failures)
   // Factory jobs (SIGNOFF-62): looked at when the store changes. Looking never starts a session (job-watch.ts).
   app.on('before-quit', registerJobsIpc(store, { who: (decision) => signer.who(store, 'decision', decision), sealed: gateSeal.sealed, runs: (s) => chat.runsAnywhere(s), log: (line) => console.log(line) }))
   app.on('before-quit', () => {

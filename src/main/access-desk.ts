@@ -1,6 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { refusal, type AccessPage, type AccessView, type DayCounts } from '../shared/access-view'
+import type { FailuresView } from '../shared/failures'
 import type { Feedback, Usage } from '../shared/feedback'
 import { CHECK_EVERY_MS, type AccessKeeper, type SignedIn } from './access-keeper'
 import type { SignInWait } from './browser-sign-in'
@@ -19,9 +20,10 @@ export type AccessDesk = {
   request(): Promise<void>
   open(page: AccessPage): void
   feedback(f: Feedback): Promise<void>
+  sendFailures(): Promise<void>
 }
 export const NO_ACCESS_SERVICE: AccessDesk = {
-  view: () => ({ on: false }), need: () => {}, start: () => () => {}, signIn: async () => {}, cancel: () => {}, signOut: () => {}, check: async () => {}, request: async () => {}, open: () => {}, feedback: async () => { throw new Error('This copy was built without the account service, so it cannot send feedback.') }
+  view: () => ({ on: false }), need: () => {}, start: () => () => {}, signIn: async () => {}, cancel: () => {}, signOut: () => {}, check: async () => {}, request: async () => {}, open: () => {}, sendFailures: async () => {}, feedback: async () => { throw new Error('This copy was built without the account service, so it cannot send feedback.') }
 }
 
 export type DeskParts = {
@@ -33,6 +35,8 @@ export type DeskParts = {
   openUrl: (url: string) => void
   openUpdate: () => void
   counts: () => DayCounts[]
+  failures: () => FailuresView
+  sendFailures: (who: SignedIn) => Promise<void>
   usage: () => Usage
   changed: () => void
 }
@@ -44,13 +48,22 @@ export function accessDesk(p: DeskParts): AccessDesk {
   let requested = false
   const show = (): void => p.changed()
   const policy = (): { payUrl: string | null; contributeUrl: string | null } | null => { const s = p.keeper.standing(); return 'policy' in s ? s.policy : null }
+  // Failure reports go with a check and a minute after something broke. Not signed in: they wait.
+  // Fallback: one that does not get through is only logged, stays, and goes next time. Nothing else depends on it.
+  const sendFailures = async (): Promise<void> => {
+    const who = p.keeper.who()
+    if (!who) return
+    try { await p.sendFailures(who) } catch (e) { console.warn('failure reports wait for the next check:', (e as Error).message) }
+    show()
+  }
   return {
+    sendFailures,
     view() {
       const s = p.keeper.standing()
       const known = 'policy' in s ? s : null
       return {
         on: true, state: s.state, email: 'email' in s ? s.email : null, message: known?.policy.message ?? '', price: known?.policy.price ?? '', notice: known?.notice ?? null,
-        releaseNotes: known?.policy.releaseNotes ?? '', canPay: !!known?.policy.payUrl, canContribute: !!known?.policy.contributeUrl, requested, counts: p.counts(), usage: p.usage(),
+        releaseNotes: known?.policy.releaseNotes ?? '', canPay: !!known?.policy.payUrl, canContribute: !!known?.policy.contributeUrl, requested, counts: p.counts(), usage: p.usage(), failures: p.failures(),
         checkedAt: known?.checkedAt ?? null, problem: 'problem' in s ? s.problem : null, signingIn: !!waiting, signInProblem
       }
     },
@@ -60,8 +73,9 @@ export function accessDesk(p: DeskParts): AccessDesk {
     },
     // Checks now and then every few hours, for as long as the app runs.
     start() {
-      void p.keeper.check()
-      const timer = setInterval(() => void p.keeper.check(), CHECK_EVERY_MS)
+      const both = (): void => void p.keeper.check().then(sendFailures)
+      both()
+      const timer = setInterval(both, CHECK_EVERY_MS)
       return () => clearInterval(timer)
     },
     async signIn() {

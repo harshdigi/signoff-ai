@@ -1,9 +1,8 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { dirname, join, tmpdir } from '../../shared/path'
 import { execFileSync } from 'child_process'
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'fs'
-import { tmpdir } from 'os'
-import { dirname, join } from 'path'
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'fs'
 import { beforeEach, describe, expect, it } from 'vitest'
 import * as b from '../../shared/board'
 import * as tk from '../../shared/tickets'
@@ -11,6 +10,7 @@ import { readBoard } from '../board-state'
 import { Pipeline, type ChatPort } from '../pipeline'
 import { DEFAULTS, type Settings } from '../settings'
 import { openStore, type Store } from '../store'
+import { folderFor } from './any-system'
 
 let db: Store
 let root: string
@@ -33,7 +33,7 @@ const g = (cwd: string, ...a: string[]): string => execFileSync('git', ['-c', 'u
 beforeEach(() => {
   db = openStore(join(mkdtempSync(join(tmpdir(), 'pipe-db-')), 'board.db'))
   // In its own folder: new worktrees go next to the repo (worktree-place.ts).
-  root = join(realpathSync(mkdtempSync(join(tmpdir(), 'pipe-repo-'))), 'repo')
+  root = join(folderFor('pipe-repo-'), 'repo')
   mkdirSync(root)
   g(root, 'init', '-q', '-b', 'main')
   writeFileSync(join(root, 'a.rb'), 'x\n')

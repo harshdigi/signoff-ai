@@ -1,8 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { join, tmpdir } from '../../shared/path'
 import { mkdtempSync } from 'fs'
-import { tmpdir } from 'os'
-import { join } from 'path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { openStore, SCHEMA_VERSION, type Store } from '../store'
 import { UNDO_V40 } from '../store/__tests__/undo'

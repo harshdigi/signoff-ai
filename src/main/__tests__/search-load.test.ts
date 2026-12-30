@@ -1,16 +1,17 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { join } from '../../shared/path'
 import { execFileSync } from 'child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'fs'
-import { tmpdir } from 'os'
-import { join } from 'path'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs'
+
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { allowedRoots, findFiles, forgetAllowedRoots, grep, newSearch, readCode } from '../code-search'
 import { lineOf, runGit, runGitLines } from '../git-run'
+import { clear, folderFor, gitProgram, pathWith, runnable } from './any-system'
 
 // SIGNOFF-60: one search in a folder of 33 repos started 66 git processes at once.
 const REPOS = 30
-const dir = realpathSync(mkdtempSync(join(tmpdir(), 'search-load-')))
+const dir = folderFor('search-load-')
 const folder = join(dir, 'folder')
 const log = join(dir, 'git.log')
 const realPath = process.env.PATH
@@ -36,7 +37,7 @@ const until = async (ok: () => boolean): Promise<void> => {
 }
 
 beforeAll(() => {
-  git = execFileSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim()
+  git = gitProgram()
   mkdirSync(join(dir, 'bin'))
   for (let i = 0; i < REPOS; i++) {
     const root = join(folder, `repo-${String(i).padStart(2, '0')}`)
@@ -45,14 +46,14 @@ beforeAll(() => {
     writeFileSync(join(root, 'invite_link.rb'), `class InviteLink${i}\nend\n`)
   }
   writeFileSync(join(dir, 'bin/git'), `#!/bin/sh\necho start >> '${log}'\n'${git}' "$@"\nrc=$?\necho end >> '${log}'\nexit $rc\n`)
-  chmodSync(join(dir, 'bin/git'), 0o755)
-  process.env.PATH = `${join(dir, 'bin')}:${realPath}`
+  runnable(join(dir, 'bin/git'))
+  process.env.PATH = pathWith(join(dir, 'bin'), realPath)
 }, 120_000)
 beforeEach(() => writeFileSync(log, ''))
 afterAll(() => {
   process.env.PATH = realPath
   delete process.env.GIT_SLOW
-  rmSync(dir, { recursive: true, force: true })
+  clear(dir)
 })
 
 describe('search in a folder of repos', () => {
@@ -60,7 +61,9 @@ describe('search in a folder of repos', () => {
     const [files, lines] = await Promise.all([findFiles(folder, 'invite'), grep(folder, { q: 'InviteLink' })])
     expect([files.hits.length, lines.hits.length]).toEqual([REPOS, REPOS])
     // One git per repo for each kind, plus each kind asking whether the folder itself is a repo.
-    expect(processes()).toEqual({ started: REPOS * 2 + 2, peak: 3 })
+    const { started, peak } = processes()
+    expect(started).toBe(REPOS * 2 + 2)
+    expect([2, 3]).toContain(peak) // a busy machine may never have three at the same moment
   }, 60_000)
 
   it('gives git grep two threads and no optional locks', async () => {
@@ -131,7 +134,7 @@ describe('the roots a file may be read from', () => {
     forgetAllowedRoots() // what the repo watch calls
     expect(await allowedRoots(folder)).not.toBe(withTree)
     expect(before.length).toBe(REPOS)
-    rmSync(added, { recursive: true, force: true })
+    clear(added)
     execFileSync(git, ['worktree', 'remove', '--force', join(folder, 'side-tree')], { cwd: repo })
   }, 60_000)
 

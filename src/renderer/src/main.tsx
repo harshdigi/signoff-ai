@@ -12,6 +12,9 @@ import { startLook } from './looks/look-state'
 import { dirtyFiles, saveAllUnsaved, unsavedPaths } from './ide/open-buffers'
 import { reportUnsaved } from './ide/unsaved-report'
 import { errText } from './ide/types'
+import { watchWindow } from './failure-report'
+
+watchWindow(window) // first, so it hears everything below
 
 // For the page's lifetime: animations pause while the window is hidden or not focused.
 markIdleWindow(document, window)

@@ -1,6 +1,6 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { basename } from 'path'
+import { basename } from './path'
 import type { WeightedLink } from './graph'
 import { kindOf, type Kind, type MapEntity, type ProjectMap } from './project-map'
 import type { DocsMeta } from '../main/flows'

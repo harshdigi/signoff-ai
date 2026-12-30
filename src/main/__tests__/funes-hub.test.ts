@@ -1,10 +1,9 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { join, tmpdir } from '../../shared/path'
 import { execFile } from 'child_process'
 import { mkdtempSync, readFileSync, writeFileSync } from 'fs'
 import { connect, type Socket } from 'net'
-import { tmpdir } from 'os'
-import { join } from 'path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { askToShareFunes, FunesHub, funesEntry, shimFallback, shimScript, shouldAskToShare, writeShim, type FunesAnswer } from '../funes-hub'
 

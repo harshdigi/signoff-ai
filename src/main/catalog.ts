@@ -1,8 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { basename, homedir, join } from '../shared/path'
 import { existsSync, readdirSync, readFileSync } from 'fs'
-import { homedir } from 'os'
-import { basename, join } from 'path'
 
 // Skills, agents and commands the user already has (IDE/D14), read from the same places Claude Code reads them.
 // The app only lists them; running one sends its slash command (or an agent request) to the chat.

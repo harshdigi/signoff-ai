@@ -23,7 +23,7 @@ export type SectionId = (typeof SECTIONS)[number]['id']
 // - find: extra words search matches, such as the row's old name.
 type Row = { id: string; section: SectionId; title: string; fields: readonly string[]; find: string }
 export const ROWS = [
-  { id: 'account', section: 'general', title: 'Account', fields: ['sendDailyCounts'], find: 'sign in out github access subscription privacy sent contribute coffee' },
+  { id: 'account', section: 'general', title: 'Account', fields: ['sendDailyCounts', 'sendFailures'], find: 'crash failure error report sign in out github access subscription privacy sent contribute coffee' },
   { id: 'feedback', section: 'general', title: 'Feedback', fields: [], find: 'suggest improvement report problem bug review stars rate' },
   { id: 'advancedTools', section: 'general', title: PLAIN.advancedTools, fields: ['layout'], find: 'layout simple pro tabs more rail' },
   { id: 'notifications', section: 'general', title: 'Notifications', fields: ['showNeedNotices'], find: 'notices alerts needs you' },
@@ -95,11 +95,13 @@ export const rowOf = (field: string): SettingsRow | null => ROWS.find((r) => (r.
 export const unplaced = (fields: readonly string[]): string[] => fields.filter((f) => !rowOf(f) && !(f in KEPT_BY_APP))
 
 // mac: left out counts as a Mac. macOnly rows are hidden elsewhere: voice typing and Siri have no counterpart there.
-export type Shown = { developer: boolean; mac?: boolean }
+// windows: rows that work through tmux or a login shell's own script are hidden there.
+export type Shown = { developer: boolean; mac?: boolean; windows?: boolean }
 const MAC_ONLY: readonly string[] = ['voice', 'voiceCommands']
+const NOT_ON_WINDOWS: readonly string[] = ['sessionHost', 'ownTerminal']
 const sectionOf = (id: SectionId): (typeof SECTIONS)[number] => SECTIONS.find((s) => s.id === id)!
 // A row is shown unless its section is developer-only and developer tools are off.
-const shown = (r: SettingsRow, o: Shown): boolean => (o.developer || !sectionOf(r.section).developerOnly) && (o.mac !== false || !MAC_ONLY.includes(r.id))
+const shown = (r: SettingsRow, o: Shown): boolean => (o.developer || !sectionOf(r.section).developerOnly) && (o.mac !== false || !MAC_ONLY.includes(r.id)) && !(o.windows && NOT_ON_WINDOWS.includes(r.id))
 
 export const sectionsFor = (o: Shown): (typeof SECTIONS)[number][] => SECTIONS.filter((s) => o.developer || !s.developerOnly)
 export const rowsIn = (section: SectionId, o: Shown): SettingsRow[] => ROWS.filter((r) => r.section === section && shown(r, o))

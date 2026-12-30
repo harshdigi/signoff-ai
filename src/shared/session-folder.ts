@@ -1,9 +1,8 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { homedir, realpathSync, resolve, slashed } from './path'
 import { execFileSync } from 'child_process'
-import { existsSync, realpathSync } from 'fs'
-import { homedir } from 'os'
-import { resolve } from 'path'
+import { existsSync } from 'fs'
 import { BoardError } from './board'
 
 // The folder a session works in, shared by `signoff register`, its SessionStart hook and the app.
@@ -23,7 +22,7 @@ const git = (dir: string, args: string[]): string => {
 }
 
 // A folder's real path (symlinks followed); one that is gone is only made absolute.
-export const realFolder = (dir: string): string => (existsSync(dir) ? realpathSync(dir) : resolve(dir))
+export const realFolder = (dir: string): string => slashed(existsSync(dir) ? realpathSync(dir) : resolve(dir))
 
 // What a session records about its folder: the folder, its branch, and the issue key from the branch
 // (an explicit ticket wins). Fields left undefined are not changed.

@@ -1,15 +1,16 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { existsSync, rmSync } from 'fs'
-import { join } from 'path'
+import { join } from '../../shared/path'
+import { existsSync } from 'fs'
 import { afterEach, describe, expect, it } from 'vitest'
 import { ensureCoreCopy, MINE, NO_PUSH, onMine, replayMine } from '../core-copy'
 import { commitFile, git, newRepo, tempDir } from './core-fixtures'
+import { clear } from './any-system'
 
 // SIGNOFF-59 step 6: the private copy is a clone with `mine` at the app's commit, never pushed, replayed on releases.
 const roots: string[] = []
 afterEach(() => {
-  for (const r of roots.splice(0)) rmSync(r, { recursive: true, force: true })
+  for (const r of roots.splice(0)) clear(r)
 })
 function source(): { root: string; src: string; c1: string; c2: string } {
   const root = tempDir('core-copy-')

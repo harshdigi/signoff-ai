@@ -1,8 +1,9 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { chmodSync, existsSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'fs'
+import { basename, dirname, join, realpathSync, sep } from '../shared/path'
+import { chmodSync, existsSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'fs'
 import { randomBytes } from 'crypto'
-import { basename, dirname, join, sep } from 'path'
+import { isInside } from '../shared/system-paths'
 import { findOnPath } from './headless'
 import { isAppWorktree } from '../shared/worktree-place'
 import { tryGit } from './workspace'
@@ -129,7 +130,7 @@ export function allowedRoots(folder: string): Promise<string[]> {
     const repos = await reposIn(folder)
     const stamp = rootsStamp(folder, repos) // taken first: a worktree added while git runs makes the list stale
     const trees = await Promise.all(repos.map(async (r) => ((await tryGit(r, ['worktree', 'list', '--porcelain'])) ?? '')
-      .split('\n').filter((l) => l.startsWith('worktree ')).map((l) => l.slice(9)).filter((p) => p.startsWith(folder + sep) || isAppWorktree(p))))
+      .split('\n').filter((l) => l.startsWith('worktree ')).map((l) => l.slice(9)).filter((p) => isInside(folder, p) || isAppWorktree(p))))
     Object.assign(mine, { repos, stamp })
     return [...new Set([...repos, ...trees.flat()])]
   })()

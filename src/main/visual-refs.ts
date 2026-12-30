@@ -1,7 +1,8 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { isAbsolute, join, normalize, slashed } from '../shared/path'
+import { isInside, relativePath } from '../shared/system-paths'
 import { existsSync, statSync } from 'fs'
-import { isAbsolute, join, normalize, relative, sep } from 'path'
 import { symbolsIn } from '../shared/code-symbol'
 import { foundAt, NEAR } from '../shared/project-map'
 import { parseRef, type RefCheck } from '../shared/visual-blocks'
@@ -17,7 +18,7 @@ import { insideRoot, readText } from './code-search'
 export const MAX_REFS = 100 // refs checked in one call
 
 const OUTSIDE: RefCheck = { state: 'outside', why: 'Outside the open folder: not opened' }
-const within = (top: string, path: string): boolean => path === top || path.startsWith(top + sep)
+const within = (top: string, path: string): boolean => slashed(path) === slashed(top) || isInside(top, path)
 
 // The root holding a path, and the path inside it. null: no such file in the roots. 'outside': it points out of them.
 type Found = { root: string; path: string }
@@ -25,11 +26,11 @@ function locate(roots: string[], folder: string, path: string): Found | 'outside
   const isFile = (p: string): boolean => existsSync(p) && statSync(p).isFile()
   const inRoots = (abs: string): Found | 'outside' | null => {
     const root = roots.find((r) => within(r, abs))
-    return !root ? 'outside' : isFile(abs) ? { root, path: relative(root, abs) } : null
+    return !root ? 'outside' : isFile(abs) ? { root, path: relativePath(root, abs) } : null
   }
   if (isAbsolute(path)) return inRoots(normalize(path))
   const root = roots.find((r) => isFile(join(r, path)))
-  if (root) return { root, path: normalize(path) } // "../x" is refused by insideRoot below
+  if (root) return { root, path: slashed(normalize(path)) } // "../x" is refused by insideRoot below
   const fromFolder = inRoots(join(folder, path)) // "shop_service/app/x.rb" in a folder of repos
   return fromFolder === 'outside' ? (path.split(/[\\/]/).includes('..') ? 'outside' : null) : fromFolder
 }

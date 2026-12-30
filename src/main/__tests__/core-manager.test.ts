@@ -1,18 +1,19 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { existsSync, readFileSync, rmSync } from 'fs'
-import { join } from 'path'
+import { join } from '../../shared/path'
+import { existsSync, readFileSync } from 'fs'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CoreManager, type CoreManagerDeps } from '../core-manager'
 import { memoryCore, rolledBackRecord, startedMarker, type CoreStateStore } from '../core-state'
 import { MINE } from '../core-copy'
 import type { CommandRunner } from '../core-build'
 import { commitFile, git, newRepo, tempDir, write } from './core-fixtures'
+import { clear } from './any-system'
 
 // SIGNOFF-59 step 6: replay on update, rollback records, the started-ok marker and the restart offer.
 const roots: string[] = []
 afterEach(() => {
-  for (const r of roots.splice(0)) rmSync(r, { recursive: true, force: true })
+  for (const r of roots.splice(0)) clear(r)
 })
 const noRun: CommandRunner = async () => { throw new Error('no command runs in this test') }
 

@@ -1,11 +1,10 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { dirname, join, realpathSync, tmpdir } from '../../shared/path'
 import { randomBytes } from 'crypto'
 import { ApprovalDesk } from '../approval-desk'
 import { Signer } from '../signer'
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
-import { tmpdir } from 'os'
-import { dirname, join } from 'path'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { gunzipSync } from 'zlib'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished } from 'vitest'
 import { setAutonomy } from '../../shared/autonomy'
@@ -21,12 +20,13 @@ import { OwnHost } from '../own-host'
 import type { SessionHost } from '../session-host'
 import { Tmux } from '../tmux'
 import { execFileSync } from 'child_process'
-import { mkdirSync, realpathSync } from 'fs'
+import { mkdirSync } from 'fs'
 import { answerFromBoard, postDecision, queueMessage, setRemoved } from '../../shared/board'
 import { readActivity, recordActivity, runActivityHook } from '../../shared/activity'
 import { STUCK_AFTER_MS } from '../watchdog'
 import type { Row } from '../processes'
 import { endLeftoverTestServers, endTestServer } from './test-tmux'
+import { ANY_FOLDER, folderFor, HOST, WINDOWS, hostFolder, pathWith, runnable } from './any-system'
 
 beforeAll(endLeftoverTestServers)
 
@@ -64,6 +64,7 @@ const sessionStart = () => {
 // FAKE_LOAD_MS: a resumed conversation loads this long; keys typed meanwhile are lost, then SessionStart runs.
 let loading = resume && Number(process.env.FAKE_LOAD_MS || 0) > 0
 process.stdin.setRawMode(true)
+fs.writeFileSync(process.env.FAKE_LOG + '.up-' + sid, '')
 // Like Claude Code: ask for bracketed paste, so a pasted message with line breaks arrives as one.
 process.stdout.write('\\x1b[?2004h')
 if (trusting) process.stdout.write('\\x1b[1mQuick\\x1b[1Csafety\\x1b[1Ccheck:\\x1b[0m Is this a project you created? \\u276fNo, exit  Yes, I trust this folder\\r\\n')
@@ -135,16 +136,17 @@ const OWN = process.env.SIGNOFF_TEST_HOST === 'own'
 let socket: string
 let host: SessionHost
 let n = 0
-const env = { PATH: process.env.PATH, HOME: process.env.HOME }
+const env = { PATH: process.env.PATH, HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE } // USERPROFILE: what Windows calls the home folder
 let settings: Settings
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), 'tchat-'))
+  dir = folderFor('tchat-')
   writeFileSync(join(dir, 'claude'), FAKE)
-  chmodSync(join(dir, 'claude'), 0o755)
+  runnable(join(dir, 'claude'))
   log = join(dir, 'log.jsonl')
   writeFileSync(log, '')
-  process.env.PATH = `${dir}:${env.PATH}`
+  process.env.PATH = pathWith(dir, env.PATH)
   process.env.HOME = dir
+  if (WINDOWS) process.env.USERPROFILE = dir
   process.env.FAKE_LOG = log
   delete process.env.FAKE_TRUST
   process.env.FAKE_DB = join(dir, 'board.db')
@@ -153,7 +155,7 @@ beforeEach(() => {
   terms = new TerminalManager()
   settings = { ...DEFAULTS }
   socket = `dide-chat-${process.pid}-${n++}`
-  host = OWN ? new OwnHost(join(__dirname, '../../../resources/host/signoff-host'), mkdtempSync('/tmp/sh-')) : new Tmux(join(__dirname, '../../../resources/tmux.conf'), socket)
+  host = OWN ? new OwnHost(HOST, hostFolder()) : new Tmux(join(__dirname, '../../../resources/tmux.conf'), socket)
   chat = new ChatManager(db, () => ({ args: ['--plugin-dir', '/p'], env: { DECISION_IDE_DB: 'x' }, decide: '/bin/decide' }), { mayStart: () => {}, settings: () => settings, files: () => ['a.rb'], attachments: join(dir, 'att'), host, copies: new TranscriptCopies(join(dir, 'copies'), () => settings.keepTranscriptCopies), ...agyDeps(db) }, terms)
 })
 afterEach(() => {
@@ -163,6 +165,7 @@ afterEach(() => {
   else endTestServer(socket)
   process.env.PATH = env.PATH
   process.env.HOME = env.HOME
+  if (WINDOWS) process.env.USERPROFILE = env.USERPROFILE
 })
 
 const until = async (cond: () => boolean, ms = 8000): Promise<void> => {
@@ -175,8 +178,16 @@ const until = async (cond: () => boolean, ms = 8000): Promise<void> => {
 const logged = (): unknown[] => readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l))
 const argv = (): string[][] => logged().filter((x) => Array.isArray(x)) as string[][]
 // Stands in for the plugin's SessionStart hook, which records the transcript path once Claude Code is past trust.
+// Only once the fake claude reads keys: a Windows console prints before the program in it has started, and what is typed
+// then is lost.
 const hookRuns = (id: string): void => {
-  db.prepare('UPDATE sessions SET transcript = ? WHERE id = ?').run(join(dir, '.claude/projects/p', id + '.jsonl'), id)
+  const [store, up] = [db, `${log}.up-${id}`]
+  const record = (): void => {
+    if (!store.open) return
+    if (!existsSync(up)) return void setTimeout(record, 10)
+    store.prepare('UPDATE sessions SET transcript = ? WHERE id = ?').run(join(dir, '.claude/projects/p', id + '.jsonl'), id)
+  }
+  record()
 }
 const said = (id: string): string[] => chat.history(id).flatMap((e) =>
   e.type === 'prompt' ? [`> ${e.text}`] : e.type === 'assistant' ? [((e.message as { content: { text: string }[] }).content[0].text)] : [])
@@ -184,7 +195,7 @@ const said = (id: string): string[] => chat.history(id).flatMap((e) =>
 describe('the end of a chat (tail)', () => {
   // A transcript of `count` prompts, one minute apart, and the app's notes at the given minutes.
   const conversation = (count: number, noteMinutes: number[]): string => {
-    const id = chat.create('/tmp')
+    const id = chat.create(ANY_FOLDER)
     const at = (m: number, sec = 0): string => new Date(Date.UTC(2026, 9, 7, 10, m, sec)).toISOString()
     const file = join(dir, `${id}.jsonl`)
     writeFileSync(file, Array.from({ length: count }, (_, m) => JSON.stringify({ type: 'user', uuid: `u${m}`, timestamp: at(m), message: { content: `m${m}` } }) + '\n').join(''))
@@ -207,7 +218,7 @@ describe('the end of a chat (tail)', () => {
 describe("Signoff's copy of a chat (transcript-copies.ts)", () => {
   const copyOf = (id: string): string => join(dir, 'copies', `${id}.jsonl.gz`)
   const withTranscript = (count: number): { id: string; file: string } => {
-    const id = chat.create('/tmp')
+    const id = chat.create(ANY_FOLDER)
     const file = join(dir, `${id}.jsonl`)
     writeFileSync(file, Array.from({ length: count }, (_, m) => JSON.stringify({ type: 'user', uuid: `u${m}`, timestamp: new Date(Date.UTC(2026, 9, 7, 10, m)).toISOString(), message: { content: `m${m}` } }) + '\n').join(''))
     db.prepare('UPDATE sessions SET transcript = ? WHERE id = ?').run(file, id)
@@ -230,12 +241,12 @@ describe("Signoff's copy of a chat (transcript-copies.ts)", () => {
     const { id, file } = withTranscript(2)
     rmSync(file)
     expect(chat.tail(id, 3)).toEqual({ events: [], more: false, gone: 'deleted' })
-    const fresh = chat.create('/tmp') // never had a transcript: nothing to explain
+    const fresh = chat.create(ANY_FOLDER) // never had a transcript: nothing to explain
     expect(chat.tail(fresh, 3)).toEqual({ events: [], more: false })
   })
 
   it('a copy is saved when a turn ends', async () => {
-    const id = chat.create('/tmp')
+    const id = chat.create(ANY_FOLDER)
     hookRuns(id)
     chat.send(id, 'hello there')
     await until(() => !chat.status(id).busy && said(id).length === 2)
@@ -245,7 +256,7 @@ describe("Signoff's copy of a chat (transcript-copies.ts)", () => {
 
   it('with the setting off, a turn end saves no copy', async () => {
     settings.keepTranscriptCopies = false
-    const id = chat.create('/tmp')
+    const id = chat.create(ANY_FOLDER)
     hookRuns(id)
     chat.send(id, 'hello there')
     await until(() => !chat.status(id).busy && said(id).length === 2)
@@ -257,7 +268,7 @@ describe("Signoff's copy of a chat (transcript-copies.ts)", () => {
 
 describe('terminal chats', () => {
   it('a new chat runs claude in a terminal with --session-id; the message is typed in and the reply comes from the transcript', async () => {
-    const id = chat.create('/tmp')
+    const id = chat.create(ANY_FOLDER)
     hookRuns(id)
     chat.send(id, 'hello there')
     expect(chat.status(id)).toMatchObject({ running: true, busy: true })
@@ -270,18 +281,18 @@ describe('terminal chats', () => {
 
   it('new and resumed chats start in the default mode from Settings; an asked-for mode wins', () => {
     settings.defaultMode = 'acceptEdits'
-    const fresh = chat.create('/tmp')
-    const asked = chat.create('/tmp', { mode: 'plan' })
-    const resumed = chat.resume('11111111-1111-4111-8111-111111111111', '/tmp', 'Old chat')
+    const fresh = chat.create(ANY_FOLDER)
+    const asked = chat.create(ANY_FOLDER, { mode: 'plan' })
+    const resumed = chat.resume('11111111-1111-4111-8111-111111111111', ANY_FOLDER, 'Old chat')
     const mode = (id: string): string => (db.prepare('SELECT mode FROM sessions WHERE id = ?').get(id) as { mode: string }).mode
     expect([mode(fresh), mode(asked), mode(resumed)]).toEqual(['acceptEdits', 'plan', 'acceptEdits'])
   })
 
   it('a child session starts with its parent\'s autonomy', () => {
-    const lead = chat.create('/tmp')
+    const lead = chat.create(ANY_FOLDER)
     setAutonomy(db, lead, { mode: 'planFirst' })
-    const child = chat.create('/tmp', { parent: lead })
-    const loose = chat.create('/tmp')
+    const child = chat.create(ANY_FOLDER, { parent: lead })
+    const loose = chat.create(ANY_FOLDER)
     const auto = (id: string): string | null => (db.prepare('SELECT autonomy FROM sessions WHERE id = ?').get(id) as { autonomy: string | null }).autonomy
     expect([JSON.parse(auto(child)!).mode, auto(loose)]).toEqual(['planFirst', null])
   })
@@ -290,13 +301,13 @@ describe('terminal chats', () => {
     process.env.FAKE_TITLE = 'Gift card refunds'
     onTestFinished(() => { delete process.env.FAKE_TITLE })
     const title = (id: string): string | null => (db.prepare('SELECT title FROM sessions WHERE id = ?').get(id) as { title: string | null }).title
-    const a = chat.create('/tmp')
+    const a = chat.create(ANY_FOLDER)
     hookRuns(a)
     chat.send(a, 'please look at why refunds on gift cards fail for partial orders and fix it')
     expect(title(a)).toBe('please look at why refunds on gift cards fail for partial or')
     await until(() => title(a) === 'Gift card refunds')
 
-    const b2 = chat.create('/tmp')
+    const b2 = chat.create(ANY_FOLDER)
     hookRuns(b2)
     chat.send(b2, 'second chat')
     db.prepare('UPDATE sessions SET title = ? WHERE id = ?').run('My own name', b2) // a rename, as the sidebar does
@@ -307,7 +318,7 @@ describe('terminal chats', () => {
   it('a menu Claude Code shows in the terminal reaches the chat as waiting, not working, and can be answered from it', async () => {
     process.env.FAKE_MENU = '1'
     onTestFinished(() => { delete process.env.FAKE_MENU })
-    const id = chat.create('/tmp')
+    const id = chat.create(ANY_FOLDER)
     hookRuns(id)
     chat.send(id, 'clean up')
     await until(() => chat.status(id).menu !== null)
@@ -324,7 +335,7 @@ describe('terminal chats', () => {
   })
 
   it('no session starts once the app is quitting, though an open terminal tab asks for it again', async () => {
-    const id = chat.create('/tmp')
+    const id = chat.create(ANY_FOLDER)
     chat.terminalOf(id)
     await until(() => argv().length === 1)
     chat.closeForQuit()
@@ -336,7 +347,7 @@ describe('terminal chats', () => {
     process.env.FAKE_MENU = '1'
     process.env.FAKE_SPIN_MS = '6000'
     onTestFinished(() => { delete process.env.FAKE_MENU; delete process.env.FAKE_SPIN_MS })
-    const id = chat.create('/tmp')
+    const id = chat.create(ANY_FOLDER)
     hookRuns(id)
     chat.send(id, 'clean up')
     await until(() => chat.status(id).menu !== null)
@@ -353,7 +364,7 @@ describe('terminal chats', () => {
     process.env.FAKE_MENU = '1'
     process.env.FAKE_MENU_COMMAND_FILE = command
     onTestFinished(() => { delete process.env.FAKE_MENU; delete process.env.FAKE_MENU_COMMAND_FILE })
-    const id = chat.create('/tmp')
+    const id = chat.create(ANY_FOLDER)
     hookRuns(id)
     chat.send(id, 'clean up')
     await until(() => chat.status(id).menu !== null)
@@ -369,7 +380,7 @@ describe('terminal chats', () => {
   it('a message sent while Claude Code shows a choice is held: nothing is typed and no Enter answers the choice', async () => {
     process.env.FAKE_MENU = '1'
     onTestFinished(() => { delete process.env.FAKE_MENU })
-    const id = chat.create('/tmp')
+    const id = chat.create(ANY_FOLDER)
     hookRuns(id)
     chat.send(id, 'clean up')
     await until(() => chat.status(id).menu !== null)
@@ -388,7 +399,7 @@ describe('terminal chats', () => {
   }, 20_000)
 
   it('picking a mode presses ⇧Tab until the footer shows it; model and effort are kept on the session', async () => {
-    const id = chat.create('/tmp')
+    const id = chat.create(ANY_FOLDER)
     hookRuns(id)
     chat.send(id, 'hi')
     await until(() => !chat.status(id).busy)
@@ -403,7 +414,7 @@ describe('terminal chats', () => {
   })
 
   it('a session started from a team setup records it', () => {
-    const id = chat.create('/tmp', { workflow: 'implement-review' })
+    const id = chat.create(ANY_FOLDER, { workflow: 'implement-review' })
     expect(db.prepare('SELECT workflow, via FROM sessions WHERE id = ?').get(id)).toEqual({ workflow: 'implement-review', via: 'chat' })
   })
 
@@ -431,7 +442,7 @@ describe('terminal chats', () => {
   })
 
   it('an idle session is suspended (not while shown or busy), says so, and resumes with --resume on the next message', async () => {
-    const id = chat.create('/tmp')
+    const id = chat.create(ANY_FOLDER)
     hookRuns(id)
     chat.send(id, 'hi')
     await until(() => !chat.status(id).busy && said(id).length === 2)
@@ -463,7 +474,7 @@ describe('terminal chats', () => {
   })
 
   it('Suspend from the Background view: refused while a turn runs, then stops the session with a notice', async () => {
-    const id = chat.create('/tmp')
+    const id = chat.create(ANY_FOLDER)
     hookRuns(id)
     expect(() => chat.suspend(id)).toThrow('this session is not running in the app')
     chat.send(id, 'hi')
@@ -475,7 +486,7 @@ describe('terminal chats', () => {
   })
 
   it('a board message for an idle session is typed in once', async () => {
-    const id = chat.create('/tmp')
+    const id = chat.create(ANY_FOLDER)
     hookRuns(id)
     chat.send(id, 'hi')
     await until(() => !chat.status(id).busy && said(id).length === 2)
@@ -488,7 +499,7 @@ describe('terminal chats', () => {
   })
 
   it('without a fast timer: a board message reaches an idle chat through the store watch, well before the safety poll', async () => {
-    const id = chat.create('/tmp')
+    const id = chat.create(ANY_FOLDER)
     hookRuns(id)
     chat.send(id, 'hi')
     await until(() => !chat.status(id).busy && said(id).length === 2)
@@ -500,7 +511,7 @@ describe('terminal chats', () => {
   })
 
   it('the safety check delivers and reads what the watchers missed', async () => {
-    const id = chat.create('/tmp')
+    const id = chat.create(ANY_FOLDER)
     hookRuns(id)
     chat.send(id, 'hi')
     await until(() => !chat.status(id).busy && said(id).length === 2)
@@ -516,7 +527,7 @@ describe('terminal chats', () => {
   })
 
   it('a chat that ends is marked idle, so its last hook status does not stay "working"', async () => {
-    const id = chat.create('/tmp')
+    const id = chat.create(ANY_FOLDER)
     hookRuns(id)
     chat.send(id, 'hi')
     await until(() => !chat.status(id).busy)
@@ -526,7 +537,7 @@ describe('terminal chats', () => {
   })
 
   it('your answer for a session that is not running starts it, is typed in, and is marked submitted', async () => {
-    const id = chat.create('/tmp')
+    const id = chat.create(ANY_FOLDER)
     postDecision(db, { ticket: 'KA-1', number: 'D1', session: id, question: 'Retry?' })
     expect(answerFromBoard(db, 'KA-1/D1', 'Yes, 3 times')).toBe(id)
     expect(chat.status(id).running).toBe(false)
@@ -558,7 +569,7 @@ describe('terminal chats', () => {
   })
 
   it('a removed session is not started again: no terminal, and a board message waits', () => {
-    const id = chat.create('/tmp')
+    const id = chat.create(ANY_FOLDER)
     setRemoved(db, id, true)
     expect(() => chat.terminalOf(id)).toThrow('this session is removed; restore it to start it again')
     expect(chat.wake(id)).toBe('turn-end')
@@ -567,8 +578,8 @@ describe('terminal chats', () => {
 
   it('a session started in a Terminal window (through the wrapper) is used from the chat as is, and keeps running when the app quits', async () => {
     const id = 'from-terminal'
-    db.prepare("INSERT INTO sessions (id, state, cwd, via, started_at, updated_at) VALUES (?, 'working', '/tmp', NULL, 't', 't')").run(id)
-    host.start('claude-x', { cwd: '/tmp', command: ['claude', '--session-id', id], env: { DECISION_IDE_TMUX: 'claude-x' }, unset: [], cols: 100, rows: 30 })
+    db.prepare("INSERT INTO sessions (id, state, cwd, via, started_at, updated_at) VALUES (?, 'working', ?, NULL, 't', 't')").run(id, ANY_FOLDER)
+    host.start('claude-x', { cwd: ANY_FOLDER, command: ['claude', '--session-id', id], env: { DECISION_IDE_TMUX: 'claude-x' }, unset: [], cols: 100, rows: 30 })
     db.prepare("UPDATE sessions SET tmux = 'claude-x' WHERE id = ?").run(id)
     hookRuns(id)
     chat.send(id, 'from the app')
@@ -584,15 +595,15 @@ describe('terminal chats', () => {
     const id = 'earlier-1'
     mkdirSync(join(dir, '.claude/projects/p'), { recursive: true })
     writeFileSync(join(dir, '.claude/projects/p', `${id}.jsonl`), JSON.stringify({ type: 'user', uuid: 'u0', timestamp: new Date().toISOString(), message: { content: 'old question' } }) + '\n')
-    expect(chat.resume(id, '/tmp', 'old question')).toBe(id)
-    expect(db.prepare('SELECT via, cwd, title FROM sessions WHERE id = ?').get(id)).toEqual({ via: 'chat', cwd: '/tmp', title: 'old question' })
+    expect(chat.resume(id, ANY_FOLDER, 'old question')).toBe(id)
+    expect(db.prepare('SELECT via, cwd, title FROM sessions WHERE id = ?').get(id)).toEqual({ via: 'chat', cwd: ANY_FOLDER, title: 'old question' })
     chat.send(id, 'and now?')
     await until(() => argv().length === 1)
     expect(argv()[0].slice(2, 4)).toEqual(['--resume', id])
   })
 
   it('opening the chat again resumes the saved conversation', async () => {
-    const id = chat.create('/tmp')
+    const id = chat.create(ANY_FOLDER)
     hookRuns(id)
     chat.send(id, 'one')
     await until(() => said(id).length === 2)
@@ -604,11 +615,11 @@ describe('terminal chats', () => {
   })
 
   it("a note recorded before the first message does not make a new chat try to resume", async () => {
-    const first = chat.create('/tmp', { ticket: 'KA-1' })
+    const first = chat.create(ANY_FOLDER, { ticket: 'KA-1' })
     const created = new Promise<string>((resolve) => chat.onStatus((st) => st.session !== first && resolve(st.session)))
     // Another ticket asks first and sends nothing; choosing "new" starts the chat.
-    expect(chat.routeAndSend(first, 'now look at KA-2', '/tmp')).toEqual({ session: first, ask: { key: 'KA-2', current: 'KA-1', existing: null } })
-    const r = chat.routeAndSend(first, 'now look at KA-2', '/tmp', [], 'new')
+    expect(chat.routeAndSend(first, 'now look at KA-2', ANY_FOLDER)).toEqual({ session: first, ask: { key: 'KA-2', current: 'KA-1', existing: null } })
+    const r = chat.routeAndSend(first, 'now look at KA-2', ANY_FOLDER, [], 'new')
     hookRuns(await created)
     await until(() => said(r.session!).length === 2)
     expect(argv().at(-1)).toEqual(expect.arrayContaining(['--session-id', r.session]))
@@ -616,7 +627,7 @@ describe('terminal chats', () => {
   })
 
   it('Shift+Tab cycles the mode in the terminal and the mode is read back; Esc reaches the terminal', async () => {
-    const id = chat.create('/tmp')
+    const id = chat.create(ANY_FOLDER)
     hookRuns(id)
     chat.send(id, 'hi')
     await until(() => said(id).length === 2)
@@ -628,7 +639,7 @@ describe('terminal chats', () => {
   })
 
   it('the mode shown is the one on Claude Code\'s screen, not the one asked for', async () => {
-    const id = chat.create('/tmp', { mode: 'auto' })
+    const id = chat.create(ANY_FOLDER, { mode: 'auto' })
     hookRuns(id)
     chat.send(id, 'hi') // starts the terminal; the fake has no auto mode, like Claude Code on a model without it
     await until(() => (db.prepare('SELECT mode FROM sessions WHERE id = ?').get(id) as { mode: string }).mode === 'default')
@@ -654,7 +665,7 @@ describe('terminal chats', () => {
 
   it('waits for the folder trust question to be answered before typing', async () => {
     process.env.FAKE_TRUST = '1'
-    const id = chat.create('/tmp')
+    const id = chat.create(ANY_FOLDER)
     chat.send(id, 'after trust')
     await until(() => chat.history(id).some((e) => e.type === 'notice'))
     expect(said(id)).toEqual([])
@@ -665,7 +676,7 @@ describe('terminal chats', () => {
   })
 
   it('pasted images are saved to files and their paths go into the message', async () => {
-    const id = chat.create('/tmp')
+    const id = chat.create(ANY_FOLDER)
     hookRuns(id)
     expect(() => chat.send(id, 'x', [{ mediaType: 'application/pdf' as never, data: 'AA' }])).toThrow('images can be PNG, JPEG, GIF or WebP, not application/pdf')
     chat.send(id, 'what is this', [{ mediaType: 'image/png', data: 'iVBORw0KGgo=' }])
@@ -677,7 +688,7 @@ describe('terminal chats', () => {
   })
 
   it('attached files go into the message as their path; a missing file is refused', async () => {
-    const id = chat.create('/tmp')
+    const id = chat.create(ANY_FOLDER)
     hookRuns(id)
     const file = join(mkdtempSync(join(tmpdir(), 'attach-')), 'notes.txt')
     writeFileSync(file, 'hi')
@@ -688,7 +699,7 @@ describe('terminal chats', () => {
   })
 
   it('a handoff starts a fresh chat with the note from the board', async () => {
-    const id = chat.create('/tmp', { ticket: 'KA-1' })
+    const id = chat.create(ANY_FOLDER, { ticket: 'KA-1' })
     hookRuns(id)
     chat.send(id, 'first')
     await until(() => !chat.status(id).busy && said(id).length === 2)
@@ -724,7 +735,7 @@ describe('round B: watchdog, checked delivery, mode from hooks, keeping sessions
   }
 
   it('a message counts as delivered when its UserPromptSubmit hook reports it: no screen read', async () => {
-    const id = chat.create('/tmp')
+    const id = chat.create(ANY_FOLDER)
     await ready(id)
     recordActivity(db, id, { status: 'done', detail: null }, Date.now()) // hooks report for this session
     const reads = screenReads()
@@ -739,7 +750,7 @@ describe('round B: watchdog, checked delivery, mode from hooks, keeping sessions
   it('no hook and no transcript line within the timeout: the screen decides, as before', async () => {
     process.env.FAKE_SILENT = '1'
     onTestFinished(() => { delete process.env.FAKE_SILENT })
-    const id = chat.create('/tmp')
+    const id = chat.create(ANY_FOLDER)
     hookRuns(id)
     chat.terminalOf(id)
     recordActivity(db, id, { status: 'done', detail: null }, Date.now())
@@ -753,7 +764,7 @@ describe('round B: watchdog, checked delivery, mode from hooks, keeping sessions
   it('text still in the input box after three Enters: not delivered, said plainly in the chat', async () => {
     process.env.FAKE_DEAF = '1'
     onTestFinished(() => { delete process.env.FAKE_DEAF })
-    const id = chat.create('/tmp')
+    const id = chat.create(ANY_FOLDER)
     hookRuns(id)
     ;(chat as unknown as { deliveryHookMs: number }).deliveryHookMs = 300 // hooks report for this run (SessionStart)
     chat.send(id, 'are you there')
@@ -767,7 +778,7 @@ describe('round B: watchdog, checked delivery, mode from hooks, keeping sessions
     process.env.FAKE_DEAF = '1'
     process.env.FAKE_DEAF_ENTERS = '3' // like a paste Claude Code is slow to take in
     onTestFinished(() => { delete process.env.FAKE_DEAF; delete process.env.FAKE_DEAF_ENTERS })
-    const id = chat.create('/tmp')
+    const id = chat.create(ANY_FOLDER)
     ;(chat as unknown as { deliveryHookMs: number }).deliveryHookMs = 300
     chat.send(id, 'are you there')
     await until(() => notices(id).length > 0, 10_000)
@@ -780,7 +791,7 @@ describe('round B: watchdog, checked delivery, mode from hooks, keeping sessions
   }, 15_000)
 
   it('a restarted session is typed into only after this run is ready: nothing lost while the resumed conversation loads, one Enter', async () => {
-    const id = chat.create('/tmp')
+    const id = chat.create(ANY_FOLDER)
     chat.send(id, 'one')
     await until(() => said(id).length === 2)
     chat.stop(id) // the earlier run leaves its transcript path and an activity row
@@ -794,7 +805,7 @@ describe('round B: watchdog, checked delivery, mode from hooks, keeping sessions
   }, 15_000)
 
   it('the chat says "sending" until Claude Code takes the message in, then "working"', async () => {
-    const id = chat.create('/tmp')
+    const id = chat.create(ANY_FOLDER)
     chat.send(id, 'one')
     await until(() => said(id).length === 2 && !chat.status(id).busy)
     chat.stop(id)
@@ -810,8 +821,9 @@ describe('round B: watchdog, checked delivery, mode from hooks, keeping sessions
   }, 15_000)
 
   it('the mode the hooks report is kept on the session; a mode outside the four is not', async () => {
-    const id = chat.create('/tmp')
+    const id = chat.create(ANY_FOLDER)
     await ready(id)
+    await new Promise((r) => setTimeout(r, 1200)) // the screen settles after the reply, and its footer names a mode too
     runActivityHook(db, 'PostToolUse', JSON.stringify({ session_id: id, permission_mode: 'plan' }), Date.now())
     const mode = (): string => (db.prepare('SELECT mode FROM sessions WHERE id = ?').get(id) as { mode: string }).mode
     await until(() => mode() === 'plan')
@@ -823,7 +835,7 @@ describe('round B: watchdog, checked delivery, mode from hooks, keeping sessions
   it('a turn that ends with StopFailure is no longer busy, though the transcript shows no turn end', async () => {
     process.env.FAKE_MENU = '1'
     onTestFinished(() => { delete process.env.FAKE_MENU })
-    const id = chat.create('/tmp')
+    const id = chat.create(ANY_FOLDER)
     hookRuns(id)
     chat.send(id, 'clean up')
     await until(() => chat.status(id).menu !== null)
@@ -834,7 +846,7 @@ describe('round B: watchdog, checked delivery, mode from hooks, keeping sessions
   })
 
   it('Claude dies without SessionEnd: crashed, said in the chat; Resume starts it again with --resume', async () => {
-    const id = chat.create('/tmp')
+    const id = chat.create(ANY_FOLDER)
     await ready(id)
     recordActivity(db, id, { status: 'working', detail: 'Bash: ls' }, Date.now())
     process.kill(claudePid(id), 'SIGKILL')
@@ -849,10 +861,10 @@ describe('round B: watchdog, checked delivery, mode from hooks, keeping sessions
   })
 
   it('a session that ended after its SessionEnd hook is idle, not crashed; the 30 s poll finds an end its view missed', async () => {
-    const quit = chat.create('/tmp')
+    const quit = chat.create(ANY_FOLDER)
     await ready(quit)
     runActivityHook(db, 'SessionEnd', JSON.stringify({ session_id: quit, reason: 'prompt_input_exit' }), Date.now())
-    const gone = chat.create('/tmp')
+    const gone = chat.create(ANY_FOLDER)
     await ready(gone)
     recordActivity(db, gone, { status: 'done', detail: null }, Date.now())
     host.stop(quit)
@@ -865,7 +877,7 @@ describe('round B: watchdog, checked delivery, mode from hooks, keeping sessions
   })
 
   it('hung: working with no hook, no transcript write and no CPU for 10 min is marked stuck; Resume stops and resumes it', async () => {
-    const id = chat.create('/tmp')
+    const id = chat.create(ANY_FOLDER)
     await ready(id)
     const started = Date.now()
     recordActivity(db, id, { status: 'working', detail: 'WebFetch: x' }, started)
@@ -885,14 +897,14 @@ describe('round B: watchdog, checked delivery, mode from hooks, keeping sessions
 
   // SIGNOFF-61, Restart background sessions: after an update the tmux server still belongs to the old app.
   it('restartHosted lists what runs, ends the server, and starts each session again with its conversation on a new one', async () => {
-    const a = chat.create('/tmp')
-    const b2 = chat.create('/tmp')
+    const a = chat.create(ANY_FOLDER)
+    const b2 = chat.create(ANY_FOLDER)
     await ready(a)
     await ready(b2)
     recordActivity(db, b2, { status: 'working', detail: 'Bash: npm test' }, Date.now())
-    db.prepare("INSERT INTO sessions (id, state, cwd, tmux, started_at, updated_at) VALUES ('from-terminal', 'working', '/tmp', 'claude-1', 't', 't')").run()
-    host.start('claude-1', { cwd: '/tmp', command: ['sleep', '30'], env: {}, unset: [], cols: 80, rows: 20 })
-    host.start('stray', { cwd: '/tmp', command: ['sleep', '30'], env: {}, unset: [], cols: 80, rows: 20 })
+    db.prepare("INSERT INTO sessions (id, state, cwd, tmux, started_at, updated_at) VALUES ('from-terminal', 'working', ?, 'claude-1', 't', 't')").run(ANY_FOLDER)
+    host.start('claude-1', { cwd: ANY_FOLDER, command: ['sleep', '30'], env: {}, unset: [], cols: 80, rows: 20 })
+    host.start('stray', { cwd: ANY_FOLDER, command: ['sleep', '30'], env: {}, unset: [], cols: 80, rows: 20 })
     const byName = (): Record<string, unknown> => Object.fromEntries(chat.hosted().map((h) => [h.name, { id: h.id, working: h.working, inTerminal: h.inTerminal }]))
     expect(byName()).toEqual({
       [a]: { id: a, working: false, inTerminal: false }, [b2]: { id: b2, working: true, inTerminal: false },
@@ -916,14 +928,14 @@ describe('round B: watchdog, checked delivery, mode from hooks, keeping sessions
   }, 30_000) // two sessions start, a second passes for tmux's clock, three start again: over the default 5 s on a busy Mac
 
   it('on quit, sessions stop by default; kept running when Settings says so, and attached again at the next start', async () => {
-    const stopped = chat.create('/tmp')
+    const stopped = chat.create(ANY_FOLDER)
     await ready(stopped)
     chat.closeForQuit()
     expect(host.has(stopped)).toBe(false)
 
     chat = new ChatManager(db, () => ({ args: ['--plugin-dir', '/p'], env: { DECISION_IDE_DB: 'x' }, decide: '/bin/decide' }), { mayStart: () => {}, settings: () => settings, files: () => ['a.rb'], attachments: join(dir, 'att'), host, copies: new TranscriptCopies(join(dir, 'copies'), () => settings.keepTranscriptCopies), ...agyDeps(db) }, terms)
     settings.keepSessionsOnQuit = true
-    const kept = chat.create('/tmp')
+    const kept = chat.create(ANY_FOLDER)
     await ready(kept)
     chat.closeForQuit()
     expect([host.has(kept), chat.status(kept).running]).toEqual([true, false])

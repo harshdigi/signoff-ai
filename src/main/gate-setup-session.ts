@@ -1,6 +1,6 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { basename } from 'path'
+import { basename } from '../shared/path'
 import type { GateCommand } from '../shared/gate'
 import { openGateSetup } from '../shared/gate-setup'
 import { AREA_NAMES, rulesFor } from '../shared/sensitive'

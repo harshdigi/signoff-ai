@@ -1,8 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { closeSync, existsSync, fstatSync, openSync, readdirSync, readSync, realpathSync, statSync } from 'fs'
-import { homedir } from 'os'
-import { join } from 'path'
+import { homedir, join, realpathSync } from '../shared/path'
+import { closeSync, existsSync, fstatSync, openSync, readdirSync, readSync, statSync } from 'fs'
 import { BoundedMap } from '../shared/bounded-map'
 import { writtenDirs } from './shell-writes'
 import { newTally, tallyLine, tallyReply, type CostTally } from '../shared/session-cost'

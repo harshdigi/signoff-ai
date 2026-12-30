@@ -1,8 +1,8 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { basename, dirname, isAbsolute, join, realpathSync, resolve, slashed, workingFolder } from '../shared/path'
 import { execFileSync, spawnSync } from 'child_process'
-import { existsSync, readFileSync, realpathSync } from 'fs'
-import { basename, dirname, join, relative, resolve } from 'path'
+import { existsSync, readFileSync } from 'fs'
 import { parseArgs } from 'util'
 import { openStore, type Store } from '../main/store'
 import { addonsDir, dataDir, dbPath } from './db-path'
@@ -16,6 +16,8 @@ import { search } from '../shared/memory'
 import { syncBoard } from '../main/store/import-board'
 import { getSettings } from '../main/settings'
 import { addedLines, labelledPoints, match, rulesFor, unlabelled, type Hit } from '../shared/sensitive'
+import { processList, programOf } from '../shared/process-list'
+import { isInside, namePathPlainly, relativePath } from '../shared/system-paths'
 import { GRAPH_FILE, graphBrief, graphifyBin, hasGraph, impactOf, refresh, safeEnv } from '../shared/graph'
 import { acceptByClaude, autonomyBrief, delegate, DISCUSS_BRIEF, getAutonomy, getDiscuss, CHAT_SETTLED_NEEDS_CARD, latestPlan, PLAN_ITEM, whyNotSelfAnswer, type Signed, kindsOf, LOCKED, NO_KIND, PHASES } from '../shared/autonomy'
 import { allowedHere } from '../shared/standing'
@@ -260,6 +262,17 @@ function claudePid(): string | null {
   if (process.env.CLAUDE_PID) return process.env.CLAUDE_PID
   // Run by the app for a client (main/cli-server.ts): the walk starts at the client, not at the app.
   let cur = process.env.SIGNOFF_CLIENT_PID || String(process.ppid)
+  if (process.platform === 'win32') {
+    const listing = processList()
+    const all = new Map(run(listing.command, listing.args).split(/\r?\n/).map((l) => /^\s*(\d+)\s+(\d+)(?:\s+\S+){3}\s+(.*)$/.exec(l)).flatMap((m) => (m ? [[m[1], { parent: m[2], command: m[3] }]] : [])))
+    for (let i = 0; i < 8; i++) {
+      const at = all.get(cur)
+      if (!at) return null
+      if (programOf(at.command) === 'claude') return cur
+      cur = at.parent
+    }
+    return null
+  }
   for (let i = 0; i < 6; i++) {
     const row = run('ps', ['-o', 'ppid=,comm=', '-p', cur]).trim().split(/\s+(.*)/)
     if (row.length < 2 || !row[0]) return null
@@ -270,6 +283,7 @@ function claudePid(): string | null {
 }
 
 const ttyOf = (pid: string | null): string | null => {
+  if (process.platform === 'win32') return null // no terminal devices there
   const t = pid ? run('ps', ['-o', 'tty=', '-p', pid]) : ''
   return t && t !== '??' && t !== '?' ? '/dev/' + t : null
 }
@@ -373,7 +387,7 @@ const PERMISSION_WAIT = Number(process.env.DECISION_IDE_PERMISSION_WAIT_MS || PE
 // Sessions list of its folder.
 function register(db: Store, s: string, o: { ticket?: string; title?: string; description?: string }, where?: string): Record<string, unknown> {
   const prev = db.prepare('SELECT state, cwd FROM sessions WHERE id = ?').get(s) as { state: string; cwd: string | null } | undefined
-  const folder = folderFields(where || prev?.cwd || process.cwd(), o.ticket)
+  const folder = folderFields(where || prev?.cwd || workingFolder(), o.ticket)
   // The Claude process here belongs to the env session: never attach its pid/tty to another session id.
   const env = process.env.CLAUDE_CODE_SESSION_ID
   const pid = !env || env === s ? claudePid() : null
@@ -415,9 +429,9 @@ async function hook(db: Store, event: string | undefined, terminal = false): Pro
   if (event === 'session-start') {
     if (input.cwd) process.chdir(input.cwd)
     // A folder moved with register --cwd survives restarts while it is inside the folder Claude runs in (SIGNOFF-29/D2).
-    const here = process.cwd()
+    const here = workingFolder()
     const kept = (db.prepare('SELECT cwd FROM sessions WHERE id = ?').get(input.session_id) as { cwd: string | null } | undefined)?.cwd
-    const inside = !!kept && existsSync(kept) && realpathSync(kept).startsWith(here + '/')
+    const inside = !!kept && existsSync(kept) && isInside(here, realpathSync(kept))
     // $HOME or a folder outside git: Claude Code started away from the session's folder (it was gone). The recorded
     // folder and transcript stay, so the session is not moved to the stand-in.
     const fallback = isFallbackFolder(kept ?? null, here)
@@ -865,7 +879,7 @@ ${LOCKED.map((i) => `  ${i.id}: ${i.label}`).join('\n')}
       return 0
     }
     case 'run': {
-      let root = resolve(o.folder ?? process.cwd())
+      let root = resolve(o.folder ?? workingFolder())
       if (o.group && !GROUPS.includes(o.group as TaskGroup)) throw new Usage(`--group is one of ${GROUPS.join(', ')}`)
       // A gate command belongs to the repo, not to one worktree of it: kept under the main checkout, where the app
       // looks when it runs the gate.
@@ -891,7 +905,7 @@ ${LOCKED.map((i) => `  ${i.id}: ${i.label}`).join('\n')}
     }
     case 'gate': {
       // A repo's gate is proposed, never set, by a session (shared/gate-setup.ts). Both read the repo's files only.
-      const folder = resolve(o.folder ?? process.cwd())
+      const folder = resolve(o.folder ?? workingFolder())
       const repo = await repoRootOf(folder).catch(() => { throw new b.BoardError(`${folder} is not inside a git repository: a gate belongs to a repo`) })
       const set = gateCommands(db, repo)
       if (sub === 'suggest') {
@@ -985,7 +999,7 @@ ${LOCKED.map((i) => `  ${i.id}: ${i.label}`).join('\n')}
       if (bare.length) throw new b.BoardError(`each summary point starts with [verified <file:line or test>] or [inferred]; not labelled:\n${bare.map((l) => '  ' + l).join('\n')}`)
       const patch = readFileSync(req('patch'), 'utf8')
       // Sensitive (D1): the folder's rules on the patch, plus Claude's own reasons. Claude can add, never remove.
-      const cwd = (db.prepare('SELECT cwd FROM sessions WHERE id = ?').get(sid()) as { cwd: string | null } | undefined)?.cwd ?? process.cwd()
+      const cwd = (db.prepare('SELECT cwd FROM sessions WHERE id = ?').get(sid()) as { cwd: string | null } | undefined)?.cwd ?? workingFolder()
       const hits = match(rulesFor(getSettings(db).sensitiveRules, cwd), b.splitPatch(patch, o.file).map((c) => c.file), addedLines(patch))
       const mine = (o.sensitive ?? []).map((x) => x.trim()).filter(Boolean)
       // Your own label must point at something you can look at: a sensitive review never leaves the user's list by itself.
@@ -1058,7 +1072,7 @@ ${LOCKED.map((i) => `  ${i.id}: ${i.label}`).join('\n')}
         if (!words[0]) throw new Usage('signoff docs for <file>')
         const abs = resolve(words[0])
         const top = run('git', ['-C', dirname(abs), 'rev-parse', '--show-toplevel'])
-        const file = top ? relative(top, existsSync(abs) ? realpathSync(abs) : abs) : words[0]  // git prints real paths
+        const file = top ? relativePath(top, existsSync(abs) ? realpathSync(abs) : abs) : words[0]  // git prints real paths
         const hits = anchorsFor(indexDocs(dir).anchors, file)
         if (!hits.length) { console.log(`No flow doc is anchored on ${file}. Try: signoff docs find <words>`); return 0 }
         for (const a of hits) console.log(`${a.doc}:${a.docLine}  [${a.heading || 'top'}]  -> ${a.file}${a.start ? `:${a.start}${a.end && a.end !== a.start ? `-${a.end}` : ''}` : ''}`)
@@ -1099,7 +1113,7 @@ ${LOCKED.map((i) => `  ${i.id}: ${i.label}`).join('\n')}
       const line = (s: tk.Subtask): string => `${s.ticket} #${s.idx} [${s.status}] ${s.title}` + (s.jira_key ? ` (${s.jira_key})` : '') + (s.decisions.length ? `  implements ${s.decisions.join(', ')}` : '') + (s.branch ? `  on ${s.branch}` : '')
       if (sub === 'add') {
         // A plan can start in any session: the ticket is set up here (in this folder) when the app has not seen it yet.
-        if (!db.prepare('SELECT 1 FROM tickets WHERE key = ?').get(req('ticket').toUpperCase())) tk.createTicket(db, { key: req('ticket'), folder: process.cwd(), strategy: getSettings(db).branching })
+        if (!db.prepare('SELECT 1 FROM tickets WHERE key = ?').get(req('ticket').toUpperCase())) tk.createTicket(db, { key: req('ticket'), folder: workingFolder(), strategy: getSettings(db).branching })
         console.log(line(tk.addSubtask(db, req('ticket'), { title: req('title'), decisions: o.decision, jira: o.jira })))
       }
       else if (sub === 'set') {
@@ -1130,10 +1144,10 @@ function mapCmd(db: Store, sub: string | undefined, o: MapOpts, sid: () => strin
   // that holds several repos, then cd'd into one).
   const sessionFolder = (db.prepare('SELECT cwd FROM sessions WHERE id = ?').get(sid()) as { cwd: string | null } | undefined)?.cwd ?? null
   const topOf = (folder: string | null): string | null => (folder && existsSync(folder) ? run('git', ['-C', folder, 'rev-parse', '--show-toplevel']) || null : null)
-  const top = o.repo ? topOf(resolve(o.repo)) : topOf(sessionFolder) ?? topOf(process.cwd())
+  const top = o.repo ? topOf(resolve(o.repo)) : topOf(sessionFolder) ?? topOf(workingFolder())
   if (!top) {
     if (o.repo) throw new b.BoardError(`not a git repo: ${o.repo}`)
-    throw new b.BoardError(`not in a git repo: ${sessionFolder ?? process.cwd()} (run it inside the repo, or pass --repo <path>)`)
+    throw new b.BoardError(`not in a git repo: ${sessionFolder ?? workingFolder()} (run it inside the repo, or pass --repo <path>)`)
   }
   const repo = repoKey(top, run('git', ['-C', top, 'rev-parse', '--path-format=absolute', '--git-common-dir']))
   if (sub === 'add') {
@@ -1142,7 +1156,7 @@ function mapCmd(db: Store, sub: string | undefined, o: MapOpts, sid: () => strin
     const line = Number(need('line'))
     if (!Number.isInteger(line) || line < 1) throw new Usage('--line is a line number')
     const given = need('file')
-    const file = given.startsWith('/') ? relative(top, given) : given.replace(/^\.\//, '')
+    const file = isAbsolute(given) ? relativePath(top, given) : slashed(given).replace(/^\.\//, '')
     if (o.reason !== undefined && !o.suggested) throw new Usage('--reason goes with --suggested')
     const suggested = o.suggested ? { reason: need('reason') } : undefined
     const verified = foundAt(top, file, line, need('name'))
@@ -1283,6 +1297,7 @@ function printReview(db: Store, rid: string): void {
 // Ends the process itself, once what it printed is out. Run by the app (an Electron utility process, main/cli-child.ts)
 // the command would otherwise never end: the link to the app keeps such a process alive after its work is done.
 const end = (code: number): void => void process.stdout.write('', () => process.stderr.write('', () => process.exit(code)))
+namePathPlainly()
 main(process.argv.slice(2)).then(end, (e: unknown) => {
   const parseError = String((e as { code?: string }).code || '').startsWith('ERR_PARSE_ARGS')
   if (e instanceof b.BoardError || e instanceof Usage || parseError) {

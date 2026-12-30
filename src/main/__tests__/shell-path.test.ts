@@ -1,14 +1,13 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { join } from '../../shared/path'
 import { execFileSync } from 'child_process'
-import { mkdtempSync, realpathSync, rmSync } from 'fs'
-import { tmpdir } from 'os'
-import { join } from 'path'
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 import { runGit } from '../git-run'
 import { holdIpcUntilShellPath, READS_BEFORE_PATH } from '../ipc-shell-path'
 import { userShell } from '../user-shell'
 import { loadShellPath, shellPathKnown, withShellPath } from '../shell-env'
+import { clear, folderFor } from './any-system'
 
 // SIGNOFF-60: the login shell's PATH is read while the window opens; only what starts a program waits for it.
 type Done = (error: Error | null, stdout: string) => void
@@ -23,14 +22,14 @@ const settled = async (p: Promise<unknown>): Promise<boolean> => {
   for (let i = 0; i < 20; i++) await Promise.resolve()
   return yes
 }
-const dir = realpathSync(mkdtempSync(join(tmpdir(), 'shell-path-')))
+const dir = folderFor('shell-path-')
 const realPath = process.env.PATH
 afterEach(async () => {
   process.env.PATH = realPath
   await loadShellPath(() => {}, {}, (_s, done) => done(null, '')) // nothing waits in the next test
   vi.restoreAllMocks()
 })
-afterAll(() => rmSync(dir, { recursive: true, force: true }))
+afterAll(() => clear(dir))
 
 describe('the login shell PATH', () => {
   it('is read without blocking, set when the shell answers, and followed by the step given', async () => {

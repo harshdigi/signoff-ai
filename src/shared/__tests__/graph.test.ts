@@ -1,10 +1,9 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { join, tmpdir } from '../path'
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'fs'
-import { tmpdir } from 'os'
-import { join } from 'path'
 import { describe, expect, it } from 'vitest'
-import { buildArgs, dependents, excludeOut, graphFor, MAX_FILES, MAX_NEIGHBOURS, MAX_RELATED, neighbourhood, readGraph, related, safeEnv, unsetModelKeys } from '../graph'
+import { buildArgs, dependents, excludeOut, graphFor, MAX_FILES, MAX_NEIGHBOURS, MAX_RELATED, neighbourhood, readGraph, related, safeEnv } from '../graph'
 
 // SIGNOFF-46-GRAPH. The fixture has the shape graphify 0.9.103 writes (checked on a real run): node-link data under
 // "edges", repo-relative source_file, relations contains / imports / imports_from / calls.
@@ -117,7 +116,6 @@ describe('code graph', () => {
     expect([buildArgs('/r', 'build'), buildArgs('/r', 'update')]).toEqual([['extract', '/r', '--code-only', '--no-cluster'], ['update', '/r', '--no-cluster']])
     const env = { PATH: '/bin', HOME: '/h', ANTHROPIC_API_KEY: 'x', OPENAI_API_KEY: 'y', GEMINI_API_KEY: 'z', GRAPHIFY_BACKEND: 'kimi', AWS_PROFILE: 'p' }
     expect(safeEnv(env)).toEqual({ PATH: '/bin', HOME: '/h', GRAPHIFY_QUERY_LOG_DISABLE: '1' })
-    expect(unsetModelKeys(env)).toEqual(['-u', 'ANTHROPIC_API_KEY', '-u', 'OPENAI_API_KEY', '-u', 'GEMINI_API_KEY', '-u', 'GRAPHIFY_BACKEND', '-u', 'AWS_PROFILE'])
   })
 
   it('hides graphify-out from git through the local exclude file, once', () => {

@@ -1,8 +1,9 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { join } from '../shared/path'
 import { connect } from 'net'
-import { join } from 'path'
 import { FRAME, FrameReader, SOCKET_NAME, type Request } from '../shared/cli-wire'
+import { socketAddress } from '../shared/local-socket'
 import { dataDir } from './db-path'
 
 // Asks the running app something only it can answer (shared/cli-wire.ts): whose answer a card carries, a permission
@@ -13,7 +14,7 @@ export const socketPath = (): string => process.env.SIGNOFF_SOCK || join(dataDir
 // An error the app reported is thrown.
 export function askApp<T>(request: Request): Promise<T | null> {
   return new Promise((resolve, reject) => {
-    const socket = connect(socketPath())
+    const socket = connect(socketAddress(socketPath()))
     const frames = new FrameReader()
     let reply: T | null = null
     let error = ''
@@ -24,7 +25,8 @@ export function askApp<T>(request: Request): Promise<T | null> {
       socket.destroy()
       fn()
     }
-    socket.on('connect', () => socket.end(JSON.stringify(request) + '\n'))
+    // Not ended after it: a Windows pipe closes both ways at once, and the reply would be lost.
+    socket.on('connect', () => socket.write(JSON.stringify(request) + '\n'))
     socket.on('data', (d: Buffer) => {
       for (const f of frames.push(d)) {
         if (f.kind === FRAME.json) reply = JSON.parse(f.payload.toString('utf8')) as T

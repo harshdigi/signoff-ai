@@ -1,13 +1,13 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { mkdtempSync, rmSync } from 'fs'
-import { tmpdir } from 'os'
-import { join } from 'path'
+import { join, tmpdir } from '../../shared/path'
+import { mkdtempSync } from 'fs'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { openStore, type Store } from '../store'
 import { deleteSession, setRemoved, touchSession } from '../../shared/board'
 import { getSettings } from '../settings'
 import { CUSTOMIZE_TITLE, openCustomizeSession, type CreateChat } from '../customize-session'
+import { clear } from './any-system'
 
 // SIGNOFF-59 step 3: one Customize Signoff session, made on first use and opened after that.
 let tmp: string
@@ -26,7 +26,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   db.close()
-  rmSync(tmp, { recursive: true, force: true })
+  clear(tmp)
 })
 
 describe('Customize Signoff session', () => {

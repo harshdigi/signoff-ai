@@ -1,7 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { dirname, join, resolve, slashed } from '../../shared/path'
 import { existsSync, readFileSync } from 'fs'
-import { dirname, join, resolve } from 'path'
 import { describe, expect, it } from 'vitest'
 
 // The window's entry chunk must not hold the editor platform or the map (SIGNOFF-60: 16.8 MB became about 1 MB).
@@ -55,7 +55,7 @@ describe('the window entry chunk', () => {
     expect(readFileSync(join(SRC, 'visuals/Mermaid.tsx'), 'utf8')).toContain("await import('mermaid')")
     // What the entry does reach of the blocks: the shell, the picture, the Markdown upgrades, and two small shared files.
     const reached = (entry: string): string[] => { const seen = new Set<string>(); const visit = (file: string): void => { if (seen.has(file)) return; seen.add(file); for (const m of readFileSync(file, 'utf8').matchAll(STATIC)) { const next = m[1] ? null : fileOf(file, m[2].replace(/\?.*$/, '')) ?? (m[2].startsWith('.') ? [resolve(dirname(file), m[2]) + '.ts', resolve(dirname(file), m[2]) + '.tsx'].find((p) => existsSync(p)) ?? null : null); if (next) visit(next) } }; visit(entry); return [...seen] }
-    const fromEntry = reached(join(SRC, 'main.tsx')).filter((f) => f.includes('/visuals/') || /shared\/(visual|live|markdown)/.test(f)).map((f) => f.slice(resolve(SRC, '../..').length + 1)).sort()
+    const fromEntry = reached(join(SRC, 'main.tsx')).map((f) => slashed(f)).filter((f) => f.includes('/visuals/') || /shared\/(visual|live|markdown)/.test(f)).map((f) => f.slice(resolve(SRC, '../..').length + 1)).sort()
     expect(fromEntry).toEqual(['renderer/src/visuals/LocalImage.tsx', 'renderer/src/visuals/MdUpgrades.tsx', 'renderer/src/visuals/VisualBlock.tsx', 'renderer/src/visuals/scope.ts', 'shared/markdown-upgrades.ts', 'shared/visual-comments.ts', 'shared/visual-kinds.ts'])
   })
 })

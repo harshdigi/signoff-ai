@@ -1,14 +1,15 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { join, slashed } from '../../shared/path'
 import { execFileSync } from 'child_process'
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from 'fs'
-import { tmpdir } from 'os'
-import { join } from 'path'
+import { existsSync, mkdirSync, symlinkSync, writeFileSync } from 'fs'
+
 import { describe, expect, it } from 'vitest'
 import { TerminalManager } from '../terminals'
-import { command, detectFramework, KEEP_TEST_RUNS_PER_FOLDER, listSpecs, parseReport, relatedSpecs, TestRunner, type TestRun } from '../testing'
+import { command, detectFramework, KEEP_TEST_RUNS_PER_FOLDER, listSpecs, parseReport, reportText, relatedSpecs, TestRunner, type TestRun } from '../testing'
+import { folderFor } from './any-system'
 
-const tmp = (): string => realpathSync(mkdtempSync(join(tmpdir(), 'tests-')))
+const tmp = (): string => folderFor('tests-')
 const write = (root: string, p: string, s: string): void => {
   mkdirSync(join(root, p, '..'), { recursive: true })
   writeFileSync(join(root, p), s)
@@ -33,8 +34,11 @@ describe('finding specs', () => {
   })
 
   it('builds commands with a JSON report and safe quoting', () => {
-    expect(command('rspec', "spec/a_spec.rb:12", '/t/r.json')).toBe("bundle exec rspec 'spec/a_spec.rb:12' --format progress --format json --out '/t/r.json'")
-    expect(command('vitest', "src/it's.test.ts:4", '/t/r.json')).toBe("npx --no vitest run 'src/it'\\''s.test.ts' --reporter=default --reporter=json --outputFile='/t/r.json'")
+    expect(command('rspec', "spec/a_spec.rb:12", '/t/r.json', false)).toBe("bundle exec rspec 'spec/a_spec.rb:12' --format progress --format json --out '/t/r.json'")
+    expect(command('vitest', "src/it's.test.ts:4", '/t/r.json', false)).toBe("npx --no vitest run 'src/it'\\''s.test.ts' --reporter=default --reporter=json --outputFile='/t/r.json'")
+    // Windows: PowerShell runs it.
+    expect(command('vitest', "src/it's.test.ts:4", 'C:/t/r.json', true)).toBe("npx.cmd --no vitest run 'src/it''s.test.ts' --reporter=default --reporter=json --outputFile='C:/t/r.json'")
+    expect([Buffer.from('\ufeff{"a":1}', 'utf16le'), Buffer.from('{"a":1}')].map(reportText)).toEqual(['{"a":1}', '{"a":1}'])
   })
 
   it('reads RSpec and Jest-style reports', () => {
@@ -59,7 +63,7 @@ describe('TestRunner', () => {
     const root = tmp()
     execFileSync('git', ['init', '-q'], { cwd: root })
     write(root, 'package.json', JSON.stringify({ name: 't', type: 'module', devDependencies: { vitest: '*' } }))
-    symlinkSync(join(__dirname, '../../../node_modules'), join(root, 'node_modules'))
+    symlinkSync(join(slashed(__dirname), '../../../node_modules'), join(root, 'node_modules'))
     write(root, 'math.test.js', "import { it, expect } from 'vitest'\nit('adds', () => expect(1 + 1).toBe(2))\nit('fails on purpose', () => expect(1 + 1).toBe(3))\n")
     const terms = new TerminalManager()
     const runner = new TestRunner(terms)
@@ -90,7 +94,7 @@ describe('TestRunner', () => {
     let n = 0
     return { spawn: () => ({ id: `t${n++}` }), onExit: () => () => {}, replay: () => '' } as unknown as TerminalManager
   }
-  const reportDir = (r: TestRun): string => /'([^']*decision-ide-test-[^/']+)\/report\.json'/.exec(r.command)![1]
+  const reportDir = (r: TestRun): string => /'([^']*decision-ide-test-[^/\\']+)[\\/]report\.json'/.exec(r.command)![1]
 
   it(`keeps the last ${KEEP_TEST_RUNS_PER_FOLDER} runs per folder and deletes the report folders of runs it forgets`, () => {
     const runner = new TestRunner(fakeTerms())

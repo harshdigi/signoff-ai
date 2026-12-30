@@ -22,7 +22,8 @@ Open **Settings → Look** to see the looks as small drawings of the app.
 | **Paste a look** | Takes that text. It is checked the same way as a file, then **Add**. |
 | **Remove** | Deletes one of your looks (it asks once). The looks the app ships cannot be removed. |
 
-Your looks are files in the app's data folder, under `looks/` (on macOS: `~/Library/Application Support/decision-ide/looks/`).
+Your looks are files in the app's data folder, under `looks/` (on macOS `~/Library/Application Support/decision-ide/looks/`, on Windows `%APPDATA%\signoff-ai\looks`, on Linux
+`~/.config/signoff-ai/looks/`).
 
 - A file name there is lowercase letters, digits and dashes, ending in `.signoff-look.json`.
 - Only plain files directly in that folder are read. A link is never followed. At most 200 files are read.

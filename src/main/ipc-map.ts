@@ -1,10 +1,10 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { basename, join } from '../shared/path'
 import { BoundedMap } from '../shared/bounded-map'
 import { app, ipcMain } from 'electron'
 import { existsSync } from 'fs'
 import { readdir, readFile, stat } from 'fs/promises'
-import { basename, join } from 'path'
 import { fileLinks, GRAPH_FILE, graphFor, graphifyBin, neighbourhood, readGraph, refreshAsync, type Graph, type WeightedLink } from '../shared/graph'
 import { anchorsOfRepo, nearFiles, placeFiles, taskMap, zoomView, type Zoom, type ZoomView } from '../shared/map-zoom'
 import {

@@ -1,14 +1,15 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'fs'
-import { tmpdir } from 'os'
-import { join } from 'path'
+import { join, tmpdir } from '../../shared/path'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'fs'
 import { afterEach, describe, expect, it } from 'vitest'
 import { ensureInstallDirOnPath, gitInstall, installCommand, parseAuth } from '../setup'
+import { pathWith, runnable, WINDOWS } from './any-system'
 
-const env = { HOME: process.env.HOME, PATH: process.env.PATH }
+const env = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, PATH: process.env.PATH }
 afterEach(() => {
   process.env.HOME = env.HOME
+  if (WINDOWS) process.env.USERPROFILE = env.USERPROFILE
   process.env.PATH = env.PATH
 })
 
@@ -34,13 +35,14 @@ describe('setup', () => {
   it('adds ~/.local/bin to PATH only when claude is there and PATH lacks it', () => {
     const home = mkdtempSync(join(tmpdir(), 'home-'))
     process.env.HOME = home
+    if (WINDOWS) process.env.USERPROFILE = home
     process.env.PATH = '/usr/bin'
     expect(ensureInstallDirOnPath()).toBe(false)
     mkdirSync(join(home, '.local/bin'), { recursive: true })
     writeFileSync(join(home, '.local/bin/claude'), '#!/bin/sh\n')
-    chmodSync(join(home, '.local/bin/claude'), 0o755)
+    runnable(join(home, '.local/bin/claude'))
     expect(ensureInstallDirOnPath()).toBe(true)
-    expect(process.env.PATH).toBe(`${join(home, '.local/bin')}:/usr/bin`)
+    expect(process.env.PATH).toBe(pathWith(join(home, '.local/bin'), '/usr/bin'))
     expect(ensureInstallDirOnPath()).toBe(false)
   })
 })

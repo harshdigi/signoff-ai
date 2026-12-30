@@ -1,7 +1,11 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { basename, forExplorer, homedir, join, slashed } from '../shared/path'
+import { BoardError } from '../shared/board'
+import type { Failures } from './failures'
+import { recording } from './failure-watch'
 import { terminalFor } from './linux-terminal'
-import { userShell } from './user-shell'
+import { shellCommandArgs, userShell } from './user-shell'
 import { signerGateSeal } from './gate-runner'
 import { ticketCostOf } from './cost-facts'
 import { costReportLines } from '../shared/session-cost'
@@ -10,8 +14,6 @@ import { execFile, spawn } from 'child_process'
 import { runGit } from './git-run'
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { chmodSync, existsSync, mkdirSync, rmSync, statSync, writeFileSync } from 'fs'
-import { homedir } from 'os'
-import { basename, join } from 'path'
 import { leaveToTerminal, type Answer } from '../shared/approvals'
 import type { ApprovalDesk } from './approval-desk'
 import type { Signer } from './signer'
@@ -22,8 +24,10 @@ import { isAppWorktree } from '../shared/worktree-place'
 import { moveSession, removeSessionWorktree, restoreSessionFolder, sessionWorktree, unsavedWords } from './session-folder'
 import { readCatalog } from './catalog'
 import { AREA_NAMES, SUGGESTED } from '../shared/sensitive'
-import { buildArgs, excludeOut, GRAPH_FILE, graphifyBin, unsetModelKeys } from '../shared/graph'
+import { buildArgs, excludeOut, GRAPH_FILE, graphifyBin, safeEnv } from '../shared/graph'
 import { agyBin } from './agy'
+import { isInside } from '../shared/system-paths'
+import { sessionHostKind } from './session-hosts'
 import { onBack, onScreen, setOnScreen, setViewing } from './visibility'
 import { defineCheck } from './checks'
 import { RepoWatch } from './repo-watch'
@@ -88,7 +92,7 @@ const nearbySkillDirs = (db: Store): string[] => {
 // Whether the catalog of the open folder has a skill for a role (start-ticket, create-pr).
 export const hasCatalogRole = (db: Store, role: string): boolean => readCatalog(getWorkspace(db).current, undefined, nearbySkillDirs(db)).some((c) => c.role === role)
 
-export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalManager, tests: TestRunner, pipeline: Pipeline, teams: Teams, copies: TranscriptCopies, window: () => BrowserWindow | null, proof: { signer: Signer; desk: ApprovalDesk }, reportsFor: (report: ReportFor) => void = () => {}): () => void {
+export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalManager, tests: TestRunner, pipeline: Pipeline, teams: Teams, copies: TranscriptCopies, window: () => BrowserWindow | null, proof: { signer: Signer; desk: ApprovalDesk }, reportsFor: (report: ReportFor) => void = () => {}, failures?: Failures): () => void {
   const folder = (): string => {
     const w = getWorkspace(db)
     if (!w.current) throw new Error('open a folder first')
@@ -99,6 +103,9 @@ export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalMana
     if (!isTrusted(db, f)) throw new Error(TRUST_FIRST)
     return f
   }
+  // A chat that cannot start or take a message goes into the maker's failure reports; a refusal you are told about does not.
+  const told = (e: unknown): boolean => e instanceof BoardError || (e instanceof Error && [TRUST_FIRST, 'open a folder first'].includes(e.message))
+  const chatCall = <A extends unknown[], R>(run: (...a: A) => R): ((...a: A) => R) => (failures ? recording(failures, run, told) : run)
   // The open folder for git, or null while it is not trusted: no git runs in it then (workspace.ts gitAllowed).
   // - Lists and searches answer empty instead of failing, so an untrusted folder shows nothing and no error.
   // - Something you clicked on a file (open, save, diff) says "trust this folder first" (trusted()).
@@ -289,7 +296,7 @@ export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalMana
   ipcMain.handle('ws:pickDir', async () => {
     const w = window()
     const r = w ? await dialog.showOpenDialog(w, { properties: ['openDirectory'] }) : null
-    return r && !r.canceled ? r.filePaths[0] ?? null : null
+    return r && !r.canceled && r.filePaths[0] ? slashed(r.filePaths[0]) : null
   })
 
   // Tasks of the open folder and each repo inside it, plus run commands added for them (runs.ts).
@@ -333,6 +340,7 @@ export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalMana
   }
   ipcMain.handle('integration:plan', () => integrationPlan(homedir(), integrationState(), where()))
   ipcMain.handle('integration:enable', () => {
+    if (process.platform === 'win32') throw new Error('Using Signoff from your own terminal does not work on Windows yet. Sessions you start in the app do.')
     // The board is found from the prototype's hooks, so read it before they are replaced; copy only once that worked.
     const board = integrationPlan(homedir(), integrationState(), where()).prototypeBoard
     const plan = enableIntegration(homedir(), integrationState(), where())
@@ -342,7 +350,7 @@ export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalMana
   // Tests run in a worktree git lists for the open folder (IDE/D16 E), or in a git repo inside the open folder
   // (a session's files may live in one when the folder itself is not a repo). Nothing outside the folder.
   const worktree = async (root: string): Promise<{ root: string; changed: string[] }> => {
-    const inside = root.startsWith(folder() + '/')
+    const inside = isInside(folder(), root)
     // Only this worktree is read: the spec list asks once per repo, and reading all 79 worktrees each time was the
     // main source of git bursts (SIGNOFF-55).
     const set = (await worktreeChanges(folder(), root, 'branch', sessionBase)) ??
@@ -460,7 +468,7 @@ export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalMana
     const f = gitFolder()
     return f ? listDir(f, root, dir) : []
   })
-  ipcMain.handle('code:reveal', async (_e, root: string, path: string) => shell.showItemInFolder(await repoPath(trusted(), root, path)))
+  ipcMain.handle('code:reveal', async (_e, root: string, path: string) => shell.showItemInFolder(forExplorer(await repoPath(trusted(), root, path))))
   // A code reference in a message: looked up in the session's own repo or worktree first, then the folder's repos.
   const cwdOf = (session: string | null): string | null =>
     (session ? (db.prepare('SELECT cwd FROM sessions WHERE id = ?').get(session) as { cwd: string | null } | undefined)?.cwd : null) ?? null
@@ -479,7 +487,7 @@ export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalMana
   // Visual blocks: the file:line they cite and the local pictures they show, from the same roots.
   registerVisualsIpc({ folder: gitFolder, cwdOf, roots: async (session) => { const open = gitFolder(); return open ? sessionRoots(open, session) : [] } })
   // First-run setup (IDE/D16 H). Each action runs in a visible terminal tab, only when the user clicks.
-  ipcMain.handle('setup:check', () => checkSetup(getSettings(db).sessionHost === 'own'))
+  ipcMain.handle('setup:check', () => checkSetup(sessionHostKind(getSettings(db).sessionHost) === 'own'))
   ipcMain.handle('setup:installClaude', () => {
     const c = installCommand(process.platform)
     return { ...terms.spawn({ command: c.shell, args: c.args, closeAfterExit: true }), title: 'Install Claude Code' }
@@ -559,7 +567,7 @@ export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalMana
     return { installed: !!bin, repo: top, built: file && existsSync(file) ? statSync(file).mtime.toISOString() : null }
   })
   ipcMain.handle('graph:install', () => ({
-    ...terms.spawn({ command: userShell(), args: ['-lc', `${process.platform === 'darwin' ? 'brew install uv && ' : ''}uv tool install graphifyy && ~/.local/bin/graphify --version`], closeAfterExit: true }), title: 'Install Graphify'
+    ...terms.spawn({ command: userShell(), args: process.platform === 'win32' ? shellCommandArgs('uv tool install graphifyy; ~/.local/bin/graphify --version') : ['-lc', `${process.platform === 'darwin' ? 'brew install uv && ' : ''}uv tool install graphifyy && ~/.local/bin/graphify --version`], closeAfterExit: true }), title: 'Install Graphify'
   }))
   ipcMain.handle('graph:build', async (_e, folder?: string | null) => {
     const bin = graphifyBin()
@@ -569,7 +577,7 @@ export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalMana
     if (!bin) throw new Error('graphify is not installed')
     if (!top) throw new Error(folder ? `not a git repo: ${folder}` : 'open a git repo first')
     excludeOut(top)
-    return { ...terms.spawn({ command: '/usr/bin/env', args: [...unsetModelKeys(process.env), 'GRAPHIFY_QUERY_LOG_DISABLE=1', bin, ...buildArgs(top, 'build')], cwd: top, closeAfterExit: true }), title: 'Build code graph' }
+    return { ...terms.spawn({ command: bin, args: buildArgs(top, 'build'), cwd: top, cleanEnv: safeEnv(process.env), closeAfterExit: true }), title: 'Build code graph' }
   })
   ipcMain.handle('integrations:remove', (_e, name: string, scope: Scope) => {
     if (!/^[A-Za-z0-9_-]{1,64}$/.test(name) || !SCOPES.includes(scope)) throw new Error('bad server name or scope')
@@ -594,20 +602,20 @@ export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalMana
   ipcMain.handle('chat:agents', async (_e, session: string) => agentEvents(await chat.historyInTurns(session)))
   ipcMain.handle('chat:points', async (_e, session: string) => chatPoints(await chat.historyInTurns(session)))
   ipcMain.handle('chat:status', (_e, session: string) => chat.status(session))
-  ipcMain.handle('chat:send', (_e, session: string | null, text: string, images: ChatImage[] = [], choice?: RouteChoice, files: string[] = [], engine?: 'claude' | 'antigravity') => chat.routeAndSend(session, text, trusted(), images, choice, files, engine))
+  ipcMain.handle('chat:send', chatCall((_e, session: string | null, text: string, images: ChatImage[] = [], choice?: RouteChoice, files: string[] = [], engine?: 'claude' | 'antigravity') => chat.routeAndSend(session, text, trusted(), images, choice, files, engine)))
   ipcMain.handle('chat:setEngine', (_e, session: string, engine: 'claude' | 'antigravity') => chat.setEngine(session, engine))
   // A new session with a team setup (IDE/D21); its Claude terminal starts with the first message, like any chat.
-  ipcMain.handle('chat:create', (_e, workflow: string, engine?: 'claude' | 'antigravity') => {
+  ipcMain.handle('chat:create', chatCall((_e, workflow: string, engine?: 'claude' | 'antigravity') => {
     const w = getWorkflow(db, workflow)
     return chat.create(trusted(), { workflow: w.id === 'solo' ? null : w.id, engine })
-  })
+  }))
   // Row +: a new chat nested under a session, in its folder and on its ticket and branch (no worktree, no team role).
-  ipcMain.handle('chat:createChild', (_e, parent: string) => {
+  ipcMain.handle('chat:createChild', chatCall((_e, parent: string) => {
     const p = db.prepare('SELECT id, cwd, ticket, branch FROM sessions WHERE id = ?').get(parent) as { id: string; cwd: string | null; ticket: string | null; branch: string | null } | undefined
     if (!p?.cwd) throw new Error('That session has no folder to start a session in.')
     needFolder(p.cwd)
     return chat.create(p.cwd, { parent: p.id, ticket: p.ticket, branch: p.branch })
-  })
+  }))
   // Your approval in the app: recorded by teams.start (or adoptTeam below), then signed (signer.ts).
   ipcMain.handle('split:start', async (_e, decision: string, keep: number[]) => {
     chat.needAccess()
@@ -625,7 +633,7 @@ export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalMana
     const f = getWorkspace(db).current
     return f ? listConversations(f) : []
   })
-  ipcMain.handle('chat:resume', (_e, id: string, title: string) => chat.resume(id, trusted(), title))
+  ipcMain.handle('chat:resume', chatCall((_e, id: string, title: string) => chat.resume(id, trusted(), title)))
   // Reset (Settings): ends the app's sessions, empties the store (a backup copy is kept), deletes pasted images,
   // then restarts the app. Claude Code's own conversations, your code and terminal integration are not touched.
   ipcMain.on('app:visible', (_e, v: boolean) => setOnScreen(v))
@@ -645,6 +653,14 @@ export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalMana
     mkdirSync(dir, { recursive: true })
     const file = join(dir, `${session}.command`)
     const attach = chat.attachCommand(session)
+    if (process.platform === 'win32') {
+      // A .cmd file opens in the user's terminal the same way. % is doubled: cmd would read it as a variable.
+      const script = join(dir, `${session}.cmd`)
+      writeFileSync(script, `@chcp 65001 >nul\r\n@${[attach.command, ...attach.args].map((a) => `"${a.replace(/%/g, '%%')}"`).join(' ')}\r\n`)
+      const failed = await shell.openPath(script)
+      if (failed) throw new Error(failed)
+      return
+    }
     writeFileSync(file, `#!/bin/sh\nexec ${[attach.command, ...attach.args].map((a) => `'${a.replace(/'/g, `'\\''`)}'`).join(' ')}\n`)
     chmodSync(file, 0o755)
     if (process.platform === 'linux') {
@@ -654,7 +670,7 @@ export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalMana
       await new Promise<void>((ok, failed) => { opened.once('spawn', ok); opened.once('error', failed) })
       return opened.unref()
     }
-    const err = await shell.openPath(file)
+    const err = await shell.openPath(forExplorer(file))
     if (err) throw new Error(err)
   })
   ipcMain.handle('workflows:list', () => listWorkflows(db).map((w) => ({ ...w, line: teamLine(w) })))

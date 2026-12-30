@@ -1,7 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { join } from '../../shared/path'
 import { readFileSync } from 'fs'
-import { join } from 'path'
 import { describe, expect, it } from 'vitest'
 import { diffCounts, hasDetails, LIMITS, MAX_PROBLEMS, MAX_SOURCE, parseBlock, parseRef, partsOf, problemText, STATUSES, type Parsed, type Specs } from '../../shared/visual-blocks'
 import { aboutAsk, fenceClosed, fixAsk, hasVisual, interactiveAsk, isVisualKind, KIND_NAME, redrawAsk, VISUAL_KINDS, visualId, visualizeAsk, type VisualKind } from '../../shared/visual-kinds'

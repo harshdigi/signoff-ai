@@ -1,11 +1,12 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { mkdirSync, rmSync, symlinkSync, writeFileSync } from 'fs'
-import { dirname, join } from 'path'
+import { dirname, join } from '../../shared/path'
+import { mkdirSync, symlinkSync, writeFileSync } from 'fs'
 import { afterEach, describe, expect, it } from 'vitest'
 import { addonUrl, BOOTSTRAP_FILE, FRAME_FILE, FRAME_HTML, frameCsp, frameUrl, resolveAddonFile, serveAddonFile } from '../addon-scheme'
 import { folderHash } from '../addon-manifest'
 import { tempAddonsDir, writeAddon } from './addon-fixtures'
+import { clear } from './any-system'
 
 // SIGNOFF-59 step 1: signoff-addon:// serves an add-on's own files and nothing else.
 // Developer tools on; the frame's script is whatever the app hands the scheme (addon-frame/bootstrap.js in the app).
@@ -13,7 +14,7 @@ const ON = { developerOn: true, bootstrap: 'BOOT' }
 let dir = ''
 // The add-on's content hash now: an address is served only while it names that.
 const at = (id: string): string => folderHash(join(dir, id))
-afterEach(() => rmSync(dirname(dir), { recursive: true, force: true }))
+afterEach(() => clear(dirname(dir)))
 const setup = (): void => {
   dir = tempAddonsDir()
   writeAddon(dir, 'hello', 'export function activate() {}')

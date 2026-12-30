@@ -17,7 +17,15 @@ const A = { email: 'mona@shop.test', version: '1.0.8' }, D = { sessions: 1, card
 await put('owner', 'policy/current', { mode: 'open' }); await put('owner', 'people/mona@shop.test', { free: true })
 const day = Math.floor(Date.now() / 86400000), F = { email: 'mona@shop.test', kind: 'review', text: 'Good', stars: 5, quote: true, version: '1.0.8' }
 const say = (who, id, f = F) => () => put(who, `feedback/${id}`, f, 'at')
+const B = { email: 'mona@shop.test', kind: 'chat-start', error: 'Error: spawn failed', where: 'main/index.js:1:2', version: '1.1.0', system: 'darwin 15.1 arm64', count: 2, first: '2027-01-30', last: '2027-01-31' }
+const broke = (who, id, f = B) => () => put(who, `failures/${id}`, f, 'at')
 const cases = [
+  ['mona: a failure report', 200, broke(mona, `u1_${day}_0`)], ['mona: the twentieth', 200, broke(mona, `u1_${day}_19`)], ['mona: a twenty-first', 403, broke(mona, `u1_${day}_20`)],
+  ['mona: changes a report', 403, broke(mona, `u1_${day}_0`, { ...B, count: 3 })], ['mona: reads a report', 403, () => get(mona, `failures/u1_${day}_0`)], ['mona: lists reports', 403, () => get(mona, 'failures')],
+  ['mona: a report for tomorrow', 403, broke(mona, `u1_${day + 1}_0`)], ['mona: a report of another kind', 403, broke(mona, `u1_${day}_1`, { ...B, kind: 'chat' })],
+  ['mona: a long error', 403, broke(mona, `u1_${day}_1`, { ...B, error: 'x'.repeat(241) })], ['mona: an extra field in a report', 403, broke(mona, `u1_${day}_1`, { ...B, prompt: 'x' })],
+  ["eve: a report under mona's name", 403, broke(eve, `u1_${day}_2`, { ...B, email: 'eve@shop.test' })], ['eve: a report as mona', 403, broke(eve, `u2_${day}_0`)],
+  ['unconfirmed: a report', 403, broke(fake, `u3_${day}_0`)], ['nobody: a report', 403, broke(null, `u1_${day}_3`)],
   ['mona: sends feedback', 200, say(mona, `u1_${day}_0`)], ['mona: a second one', 200, say(mona, `u1_${day}_1`, { ...F, kind: 'suggestion', stars: 0 })],
   ['mona: changes what she sent', 403, say(mona, `u1_${day}_0`, { ...F, text: 'Bad' })], ['mona: reads it', 403, () => get(mona, `feedback/u1_${day}_0`)], ['mona: lists feedback', 403, () => get(mona, 'feedback')], ['mona: deletes it', 403, () => del(mona, `feedback/u1_${day}_0`)],
   ['mona: an eleventh name', 403, say(mona, `u1_${day}_10`)], ["mona: tomorrow's name", 403, say(mona, `u1_${day + 1}_0`)], ['mona: any name', 403, say(mona, 'hello')], ['mona: 6 stars', 403, say(mona, `u1_${day}_2`, { ...F, stars: 6 })], ['mona: too long', 403, say(mona, `u1_${day}_2`, { ...F, text: 'x'.repeat(2001) })], ['mona: another kind', 403, say(mona, `u1_${day}_2`, { ...F, kind: 'spam' })], ['mona: an extra field', 403, say(mona, `u1_${day}_2`, { ...F, free: true })],

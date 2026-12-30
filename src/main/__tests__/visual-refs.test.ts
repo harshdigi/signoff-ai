@@ -1,12 +1,13 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'fs'
-import { tmpdir } from 'os'
-import { join } from 'path'
+import { join } from '../../shared/path'
+import { mkdirSync, symlinkSync, writeFileSync } from 'fs'
+
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { looksLikeSymbol, symbolsIn } from '../../shared/code-symbol'
 import { looksLikeRef } from '../../renderer/src/ide/code-ref'
 import { checkRef, checkRefs, MAX_REFS } from '../visual-refs'
+import { clear, folderFor } from './any-system'
 
 // The file:line a visual block cites is checked by the app (SIGNOFF-61/D4): inside the open folder's repos only,
 // the line must exist, and a name on the box must be near it.
@@ -17,7 +18,7 @@ let web: string
 const RUBY = ['# Pays a refund back the way the customer paid.', 'class RefundService', '  MIN_EMAIL_AMOUNT = 1.00', '', '  def call(order)', '    payment = order.payments.captured.last', '  end', 'end', ...Array.from({ length: 12 }, () => ''), '  def notify(order)', '  end'].join('\n')
 
 beforeAll(() => {
-  top = realpathSync(mkdtempSync(join(tmpdir(), 'visual-refs-')))
+  top = folderFor('visual-refs-')
   folder = join(top, 'work')
   shop = join(folder, 'shop_service')
   web = join(folder, 'shop_web')
@@ -30,7 +31,7 @@ beforeAll(() => {
   writeFileSync(join(top, 'secret.rb'), 'TOKEN = 1\n')
   symlinkSync(join(top, 'secret.rb'), join(shop, 'app/link.rb'))
 })
-afterAll(() => rmSync(top, { recursive: true, force: true }))
+afterAll(() => clear(top))
 const check = (ref: string, label: string | null = null, roots = [shop, web]): ReturnType<typeof checkRef> => checkRef(roots, folder, ref, label)
 
 describe('a ref inside the open folder', () => {

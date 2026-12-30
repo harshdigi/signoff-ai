@@ -1,14 +1,15 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { join, slashed } from '../../shared/path'
 import { execFileSync } from 'child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, symlinkSync, utimesSync, writeFileSync } from 'fs'
-import { tmpdir } from 'os'
-import { join } from 'path'
+import { existsSync, mkdirSync, symlinkSync, utimesSync, writeFileSync } from 'fs'
+
 import { describe, expect, it } from 'vitest'
 import { readCatalog } from '../catalog'
 import { protocolLaunch } from '../protocol'
 import { DEFAULTS } from '../settings'
 import { forgetSkillDirs, repoRoot, skillDirs, trustedIn } from '../skilldirs'
+import { folderFor, pathWith, runnable } from './any-system'
 
 const skill = (dir: string, name: string): void => {
   mkdirSync(join(dir, '.claude/skills', name), { recursive: true })
@@ -19,7 +20,7 @@ const skill = (dir: string, name: string): void => {
 const all = (): boolean => true // these tests are about which folders are found, not trust
 
 function tree(): { home: string; project: string } {
-  const home = realpathSync(mkdtempSync(join(tmpdir(), 'home-')))
+  const home = folderFor('home-')
   const project = join(home, 'Project')
   skill(home, 'personal')                              // ~/.claude: loads anyway, never added
   skill(project, 'workspace-skill')
@@ -52,7 +53,7 @@ describe('nearby skill folders', () => {
   it('goes on the claude command line, and into the skills list with the folder name', () => {
     const { home, project } = tree()
     const { dirs } = skillDirs(project, home, all)
-    const l = protocolLaunch({ resources: join(__dirname, '../../../resources'), db: 'd', settings: DEFAULTS, promptFile: join(project, 'session-prompt.md'), addDirs: dirs })
+    const l = protocolLaunch({ resources: join(slashed(__dirname), '../../../resources'), db: 'd', settings: DEFAULTS, promptFile: join(project, 'session-prompt.md'), addDirs: dirs })
     // After them: the status line setting (protocol.test.ts).
     expect(l.args.slice(4, 8)).toEqual(['--add-dir', join(project, 'svc'), '--add-dir', join(project, 'web/packages/ui')])
     expect(readCatalog(project, home, dirs).map((c) => [c.name, c.source])).toEqual([
@@ -63,7 +64,7 @@ describe('nearby skill folders', () => {
 
 describe('copies', () => {
   it('keeps the most complete copy of a repo and skips older copies with fewer skills', () => {
-    const home = realpathSync(mkdtempSync(join(tmpdir(), 'home-')))
+    const home = folderFor('home-')
     const project = join(home, 'Project')
     skill(join(project, 'old-clone'), 'clean-design')
     skill(join(project, 'service'), 'clean-design')
@@ -83,7 +84,7 @@ describe('copies', () => {
   })
 
   it('trust comes from ~/.claude.json: the folder itself or its repo root; no file trusts nothing', () => {
-    const home = realpathSync(mkdtempSync(join(tmpdir(), 'home-')))
+    const home = folderFor('home-')
     const repo = join(home, 'repo')
     mkdirSync(join(repo, 'sub'), { recursive: true })
     execFileSync('git', ['init', '-q'], { cwd: repo })
@@ -105,7 +106,7 @@ describe('without git', () => {
   }
 
   it('finds the repo root as git does: root, subfolder, worktree, through a symlink, a stray .git folder, no repo', () => {
-    const base = realpathSync(mkdtempSync(join(tmpdir(), 'roots-')))
+    const base = folderFor('roots-')
     const repo = join(base, 'repo')
     mkdirSync(join(repo, 'app/models'), { recursive: true })
     execFileSync('git', ['init', '-q'], { cwd: repo })
@@ -127,9 +128,9 @@ describe('without git', () => {
     const bin = join(home, 'bin')
     mkdirSync(bin)
     writeFileSync(join(bin, 'git'), `#!/bin/sh\ntouch '${join(home, 'git-ran')}'\n`)
-    chmodSync(join(bin, 'git'), 0o755)
+    runnable(join(bin, 'git'))
     const path = process.env.PATH
-    process.env.PATH = `${bin}:${path}`
+    process.env.PATH = pathWith(bin, path)
     try {
       expect(skillDirs(join(project, 'svc'), home).untrusted).toEqual([project])
       expect(skillDirs(project, home).dirs).toEqual([join(project, 'svc')])

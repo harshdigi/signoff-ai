@@ -1,9 +1,8 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { join, realpathSync, tmpdir } from '../../shared/path'
 import { execFileSync, spawnSync } from 'child_process'
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'fs'
-import { tmpdir } from 'os'
-import { join } from 'path'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { runAsync, startTestApp, type TestApp } from '../../main/__tests__/test-app'
 import { openStore } from '../../main/store'
@@ -11,6 +10,7 @@ import { answer, postDecision, queueMessage, submitReview } from '../../shared/b
 import { saveSettings } from '../../main/settings'
 import { REQUIREMENT_ITEM, RESULT_ITEM, setAutonomy } from '../../shared/autonomy'
 import { GOD_MODE_BRIEF, setGodMode } from '../../shared/project-map'
+import { pathWith, runnable, sh, WINDOWS } from '../../main/__tests__/any-system'
 
 // Runs the bundled CLI (npm run build:cli first; `npm test` does it) against a throwaway store.
 const CLI = join(__dirname, '../../../out/cli/decide.cjs')
@@ -384,8 +384,9 @@ describe('decide CLI', () => {
     }))
     const bin = join(repo, 'bin')
     mkdirSync(bin)
-    writeFileSync(join(bin, 'graphify'), '#!/bin/sh\necho "$@" >> "$GRAPHIFY_LOG"\n[ -n "$GRAPHIFY_FAIL" ] && { echo "graph broke" >&2; exit 1; }\nexit 0\n', { mode: 0o755 })
-    const env = { PATH: `${bin}:${process.env.PATH}`, GRAPHIFY_LOG: join(repo, 'g.log') }
+    writeFileSync(join(bin, 'graphify'), '#!/bin/sh\necho "$@" >> "$GRAPHIFY_LOG"\n[ -n "$GRAPHIFY_FAIL" ] && { echo "graph broke" >&2; exit 1; }\nexit 0\n')
+    runnable(join(bin, 'graphify'))
+    const env = { PATH: pathWith(bin, process.env.PATH), GRAPHIFY_LOG: join(repo, 'g.log') }
     decide([...S, 'register', '--cwd', repo], env)
     writeFileSync(join(repo, 'm.diff'), '# db/migrate/x.rb  (new)\n+add_column :x, :y\n')
     expect(decide([...S, 'propose', '--ticket', 'ABC-1', '--title', 'Mig', '--patch', 'm.diff'], env).out)
@@ -397,7 +398,7 @@ describe('decide CLI', () => {
     expect(JSON.parse(row.impact).files).toEqual([{ file: 'app/svc.rb', via: ['migrate() (calls)'] }])
     expect(row.checks).toBeNull()
     const failed = decide([...S, 'propose', '--ticket', 'ABC-2', '--title', 'Mig 2', '--patch', 'm.diff'], { ...env, GRAPHIFY_FAIL: '1' })
-    expect(failed.out.split('\n').slice(0, 3)).toEqual(['R-2', '  C1 db/migrate/x.rb', expect.stringMatching(/^code graph not used: Command failed: .*graphify update/)])
+    expect(failed.out.split('\n').slice(0, 3)).toEqual(['R-2', '  C1 db/migrate/x.rb', expect.stringMatching(/^code graph not used: Command failed: .*graphify(\.exe)? update/)])
   })
 
   it('propose: lists related paths not changed, the other callers of what the diff calls (SIGNOFF-51)', () => {
@@ -410,8 +411,9 @@ describe('decide CLI', () => {
     }))
     const bin = join(repo, 'bin')
     mkdirSync(bin)
-    writeFileSync(join(bin, 'graphify'), '#!/bin/sh\nexit 0\n', { mode: 0o755 })
-    const env = { PATH: `${bin}:${process.env.PATH}` }
+    writeFileSync(join(bin, 'graphify'), '#!/bin/sh\nexit 0\n')
+    runnable(join(bin, 'graphify'))
+    const env = { PATH: pathWith(bin, process.env.PATH) }
     decide([...S, 'register', '--cwd', repo], env)
     writeFileSync(join(repo, 'p.diff'), '# app/pay.rb\n@@ -1 +1 @@\n-a\n+b\n')
     expect(decide([...S, 'propose', '--ticket', 'ABC-1', '--title', 'Pay', '--patch', 'p.diff'], env).out)
@@ -495,8 +497,9 @@ describe('decide CLI', () => {
     execFileSync('git', ['init', '-q'], { cwd: dir })
     const bin = join(dir, 'bin')
     mkdirSync(bin)
-    writeFileSync(join(bin, 'graphify'), '#!/bin/sh\necho "ran: $@"\n', { mode: 0o755 })
-    const env = { PATH: `${bin}:${process.env.PATH}` }
+    writeFileSync(join(bin, 'graphify'), '#!/bin/sh\necho "ran: $@"\n')
+    runnable(join(bin, 'graphify'))
+    const env = { PATH: pathWith(bin, process.env.PATH) }
     expect(decide(['graph', 'query', 'refund'], env).err).toBe('signoff: no code graph for this repo yet (the user builds it in Settings → Code graph)')
     mkdirSync(join(dir, 'graphify-out'))
     writeFileSync(join(dir, 'graphify-out', 'graph.json'), '{"nodes":[],"edges":[]}')
@@ -709,20 +712,22 @@ describe('decide CLI', () => {
   it('the plugin wrappers (signoff, and decide, its old name) run the app\'s client beside them, never the app binary as Node', async () => {
     const db = openStore(join(dir, 'board.db'))
     await running()
-    const env = { PATH: '/usr/bin:/bin', DECISION_IDE_DB: join(dir, 'board.db'), CLAUDE_CODE_SESSION_ID: 'test-runner' }
+    const env = { PATH: '/usr/bin:/bin', SystemRoot: process.env.SystemRoot ?? '', DECISION_IDE_DB: join(dir, 'board.db'), CLAUDE_CODE_SESSION_ID: 'test-runner' }
     const bin = join(__dirname, '../../../resources/decision-protocol/bin')
+    // Windows: Claude Code runs them in Git Bash.
+    const runWrapper = (name: string, args: string[], o: Parameters<typeof runAsync>[2]): ReturnType<typeof runAsync> => (WINDOWS ? runAsync(sh(), [join(bin, name), ...args], { ...o, env: { ...o.env, PATH: process.env.PATH! } }) : runAsync(join(bin, name), args, o))
     for (const name of ['signoff', 'decide']) {
       expect(readFileSync(join(bin, name), 'utf8')).not.toContain('ELECTRON_RUN_AS_NODE')
-      expect(await runAsync(join(bin, name), ['hook', 'activity', 'UserPromptSubmit'], { cwd: dir, env, input: JSON.stringify({ session_id: name, prompt: 'hi' }) })).toEqual({ code: 0, out: '', err: '' })
-      expect(await runAsync(join(bin, name), ['list'], { cwd: dir, env })).toEqual({ code: 0, out: '', err: '' })
+      expect(await runWrapper(name, ['hook', 'activity', 'UserPromptSubmit'], { cwd: dir, env, input: JSON.stringify({ session_id: name, prompt: 'hi' }) })).toEqual({ code: 0, out: '', err: '' })
+      expect(await runWrapper(name, ['list'], { cwd: dir, env })).toEqual({ code: 0, out: '', err: '' })
     }
     expect(db.prepare('SELECT session_id, status, detail FROM session_activity ORDER BY session_id').all()).toEqual([{ session_id: 'decide', status: 'working', detail: null }, { session_id: 'signoff', status: 'working', detail: null }])
     db.close()
     // With the app closed a hook does nothing and does not fail; a command says why.
     app!.stop()
     app = null
-    expect(await runAsync(join(bin, 'signoff'), ['hook', 'stop'], { cwd: dir, env, input: '{}' })).toEqual({ code: 0, out: '', err: '' })
-    expect(await runAsync(join(bin, 'signoff'), ['list'], { cwd: dir, env })).toEqual({ code: 1, out: '', err: 'signoff: Signoff AI is not running, or was updated and needs a restart. Open or restart the app, then run this again.' })
+    expect(await runWrapper('signoff', ['hook', 'stop'], { cwd: dir, env, input: '{}' })).toEqual({ code: 0, out: '', err: '' })
+    expect(await runWrapper('signoff', ['list'], { cwd: dir, env })).toEqual({ code: 1, out: '', err: 'signoff: Signoff AI is not running, or was updated and needs a restart. Open or restart the app, then run this again.' })
   })
 })
 

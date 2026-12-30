@@ -1,8 +1,8 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { dirname, join } from '../shared/path'
 import { lstatSync, readdirSync } from 'fs'
 import { rm } from 'fs/promises'
-import { dirname, join } from 'path'
 import { APP_BUNDLE } from './core-state'
 
 // Old install backups and staged builds (SIGNOFF-60). Each swap left a backup folder (the app before it and a copy

@@ -1,7 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { basename, join } from '../shared/path'
 import { existsSync, readdirSync, readFileSync, statSync } from 'fs'
-import { basename, join } from 'path'
 
 // Tasks for the toolbar buttons and the task menu (IDE/D13). Detected from the folder; nothing is written to it.
 // - Each task runs in a visible terminal tab, so the user sees the exact command.

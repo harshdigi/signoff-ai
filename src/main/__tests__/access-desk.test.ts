@@ -1,8 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { join, tmpdir } from '../../shared/path'
 import { mkdtempSync, readFileSync } from 'fs'
-import { tmpdir } from 'os'
-import { join } from 'path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { readPerson, readPolicy } from '../../shared/access'
 import { accessCard, hiddenForNow, LATER_MS, noticeLine, type AccessOn } from '../../shared/access-view'
@@ -18,7 +17,7 @@ const vault = { available: () => true, encrypt: (t: string) => Buffer.from(t), d
 let policy: Record<string, unknown>, opened: string[], keeper: AccessKeeper
 const desk = (over: Partial<DeskParts> = {}): AccessDesk => {
   keeper = new AccessKeeper({ file: join(mkdtempSync(join(tmpdir(), 'desk-')), 'a'), vault, version: '1.0.0', checkIn: async (w) => ({ answer: { policy: readPolicy(policy), person: readPerson(null, null), at: Date.now() }, refreshToken: w.refreshToken }) })
-  return accessDesk({ keeper, waitForBrowser: async () => wait(), whoSignedIn: async () => WHO, requestAccess: async () => {}, sendFeedback: async () => {}, openUrl: (u) => void opened.push(u), openUpdate: () => void opened.push('releases'), changed: () => {}, counts: () => [], usage: () => ({ answers: 0, days: 0 }), ...over })
+  return accessDesk({ keeper, waitForBrowser: async () => wait(), whoSignedIn: async () => WHO, requestAccess: async () => {}, sendFeedback: async () => {}, failures: () => ({ on: true, waiting: [], sent: [] }), sendFailures: async () => {}, openUrl: (u) => void opened.push(u), openUpdate: () => void opened.push('releases'), changed: () => {}, counts: () => [], usage: () => ({ answers: 0, days: 0 }), ...over })
 }
 const on = (d: AccessDesk): AccessOn => d.view() as AccessOn
 beforeEach(() => { policy = { mode: 'open' }; opened = []; vi.spyOn(console, 'warn').mockImplementation(() => {}) })
@@ -93,7 +92,7 @@ describe('signing in from the window', () => {
 })
 
 describe('what the window says', () => {
-  const view = (over: Partial<AccessOn>): AccessOn => ({ on: true, state: 'ok', email: 'mona@shop.test', message: '', price: '', notice: null, releaseNotes: '', canPay: false, canContribute: false, requested: false, counts: [], usage: { answers: 0, days: 0 }, checkedAt: null, problem: null, signingIn: false, signInProblem: null, ...over })
+  const view = (over: Partial<AccessOn>): AccessOn => ({ on: true, state: 'ok', email: 'mona@shop.test', message: '', price: '', notice: null, releaseNotes: '', canPay: false, canContribute: false, requested: false, counts: [], failures: { on: true, waiting: [], sent: [] }, usage: { answers: 0, days: 0 }, checkedAt: null, problem: null, signingIn: false, signInProblem: null, ...over })
   it('your own words win over the built-in ones', () => {
     expect(accessCard(view({ state: 'locked', message: 'Back on Monday.' }))!.text).toBe('Back on Monday.')
     expect(accessCard(view({ state: 'payment-required', price: '₹499 a month', canPay: true }))).toEqual({ title: 'Subscribe to go on', text: 'Signoff AI now needs a subscription. ₹499 a month', act: { does: 'open-pay', label: 'Subscribe' } })

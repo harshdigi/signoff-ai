@@ -1,13 +1,14 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { join } from '../../shared/path'
 import { execFileSync } from 'child_process'
-import { mkdirSync, mkdtempSync, realpathSync } from 'fs'
-import { tmpdir } from 'os'
-import { join } from 'path'
+import { mkdirSync } from 'fs'
+
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { GhIn } from '../intake'
 import { openStore, type Store } from '../store'
 import { openFolder, setTrust, TRUST_FIRST } from '../workspace'
+import { folderFor } from './any-system'
 
 // SIGNOFF-62 step 4: what the window can ask of intake. Electron is stood in for: its handlers are called directly.
 const handlers = new Map<string, (...args: unknown[]) => unknown>()
@@ -28,7 +29,7 @@ const ISSUES = [{ number: 12, title: 'Gift cards at checkout', body: 'Pay with a
 const gh: GhIn = async (_cwd, args) => { ghCalls.push(args); return JSON.stringify(ISSUES) }
 
 beforeEach(async () => {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'ipc-intake-')))
+  const dir = folderFor('ipc-intake-')
   repo = join(dir, 'shop_service')
   mkdirSync(repo)
   execFileSync('git', ['init', '-q'], { cwd: repo })

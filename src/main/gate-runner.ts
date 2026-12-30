@@ -1,8 +1,8 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { basename, dirname, resolve } from '../shared/path'
 import { spawn, type ChildProcess } from 'child_process'
 import { existsSync, statSync } from 'fs'
-import { basename, dirname, resolve } from 'path'
 import { now } from '../shared/board'
 import type { GateReply } from '../shared/cli-wire'
 import { GATE_OUTPUT_LINES, GATE_TIMEOUT_MS, gateFactOf, gateRunFields, gateRuns, recordGateRun, type GateCommand, type GateFact, type GateRun, type GateStatus } from '../shared/gate'
@@ -18,7 +18,7 @@ import { gitAllowed } from './workspace'
 
 // The app's side of the gate (shared/gate.ts): it runs a repo's gate commands in a team member's worktree.
 // - Only the app runs them. A session asks through the signoff socket (cli-server.ts, op 'gate') and gets the result.
-// - Each command runs with /bin/sh -c in the worktree, with the app's environment (the login shell's PATH), one
+// - Each command runs with /bin/sh -c (Windows: cmd) in the worktree, with the app's environment (the login shell's PATH), one
 //   after the other. All of them run, so the implementer sees every failure at once.
 // - Each run is recorded and sealed with the app's signing key. Only sealed rows count afterwards.
 // - A run goes on when the asking command went away (Claude Code stops a command after a few minutes): asking
@@ -44,6 +44,7 @@ class Refused extends Error {}
 const ANSI = /\u001b\[[0-9;?]*[ -/]*[@-~]/g
 const KEPT_BYTES = 256 * 1024 // of a command's output, while it runs
 const LINE_MAX = 400
+const windows = process.platform === 'win32'
 export function lastLines(output: string): string {
   const lines = output.replace(ANSI, '').replace(/\r\n?/g, '\n').trimEnd().split('\n')
   return lines.slice(-GATE_OUTPUT_LINES).map((l) => (l.length > LINE_MAX ? `${l.slice(0, LINE_MAX)}…` : l)).join('\n')
@@ -51,6 +52,10 @@ export function lastLines(output: string): string {
 
 type Place = { cwd: string; head: string; repo: string; commands: GateCommand[] }
 export type ReviewLoopRow = { session: string; title: string; role: string; state: string; gate: GateFact | null; gateProblem: string | null; findings: FindingsFact }
+
+// Windows' cmd has no code of its own for a command that is not there: it ends with 1 and says this. In another language
+// than English it is not recognised, and the command counts as failed instead, with cmd's words shown.
+const NOT_A_COMMAND = /is not recognized as an internal or external command/
 
 export class GateRunner {
   private running = new Map<string, Promise<GateReply>>()
@@ -154,7 +159,8 @@ export class GateRunner {
   private runOne(cwd: string, command: string): Promise<{ status: GateStatus; output: string }> {
     return new Promise((done) => {
       // Its own process group, so a stop reaches what it started (npm starts node, make starts the compiler).
-      const child = spawn('/bin/sh', ['-c', command], { cwd, env: this.o.env(), stdio: ['ignore', 'pipe', 'pipe'], detached: true })
+      // Windows has no groups; there the whole tree is ended by taskkill.
+      const child = spawn(command, { cwd, env: this.o.env(), stdio: ['ignore', 'pipe', 'pipe'], shell: true, detached: !windows, windowsHide: true })
       this.children.add(child)
       let kept: Buffer = Buffer.alloc(0)
       const keep = (d: Buffer): void => {
@@ -175,7 +181,8 @@ export class GateRunner {
       child.once('close', (code, signal) => {
         if (late) return end('error', `Stopped: no result after ${this.limitWords()}, the limit for one gate command.`)
         if (signal) return end('error', `Stopped by ${signal}.`)
-        if (code === 126 || code === 127) return end('error', `The command could not be started (exit ${code}).`)
+        if (code === 126 || code === 127 || (windows && (code === 9009 || (code === 1 && NOT_A_COMMAND.test(kept.toString('utf8'))))))
+          return end('error', `The command could not be started (exit ${code}).`)
         end(code === 0 ? 'passed' : 'failed', code === 0 ? '' : `Exit ${code}.`)
       })
     })
@@ -187,6 +194,10 @@ export class GateRunner {
   }
 
   private kill(child: ChildProcess): void {
+    if (windows) {
+      spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }).once('error', () => child.kill())
+      return
+    }
     try {
       process.kill(-child.pid!, 'SIGKILL')
     } catch {

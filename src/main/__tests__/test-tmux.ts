@@ -1,8 +1,8 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { join } from '../../shared/path'
 import { execFileSync } from 'child_process'
 import { readdirSync, rmSync } from 'fs'
-import { join } from 'path'
 
 // tmux servers the tests start, one socket each: dide-test-<pid>, dide-chat-<pid>-<n>, dide-agy-<pid>-<n>.
 // - A run cut short (Ctrl+C, a timeout, a crash) skips afterEach, so its server and socket file stay behind.

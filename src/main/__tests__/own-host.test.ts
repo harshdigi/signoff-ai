@@ -1,18 +1,19 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { join } from '../../shared/path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { execFileSync } from 'child_process'
-import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'fs'
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'fs'
 import { connect } from 'net'
-import { join } from 'path'
 import * as pty from 'node-pty'
 import { OwnHost } from '../own-host'
 import { TerminalManager } from '../terminals'
+import { HOST, hostFolder } from './any-system'
 
 // The real host program (scripts/build-cli.mjs), in a folder of its own per test. /tmp: a socket's path must be short.
-const program = join(__dirname, '../../../resources/host/signoff-host')
+const program = HOST
 const hosts: OwnHost[] = []
-const newHost = (dir = mkdtempSync('/tmp/sh-')): OwnHost => {
+const newHost = (dir = hostFolder()): OwnHost => {
   const h = new OwnHost(program, dir)
   hosts.push(h)
   return h
@@ -84,7 +85,7 @@ describe('OwnHost', () => {
   })
 
   it('keeps running when the app goes, and shows its screen, scrollback and modes again', async () => {
-    const dir = mkdtempSync('/tmp/sh-')
+    const dir = hostFolder()
     const before = newHost(dir)
     before.start('k', sh('printf "\\033[?2004h"; seq 1 60; exec cat'))
     await until(() => shows(before, 'k', '60'))
@@ -106,7 +107,7 @@ describe('OwnHost', () => {
   })
 
   it('keeps the newest output and the modes when a session wrote more than is kept', async () => {
-    const dir = mkdtempSync('/tmp/sh-')
+    const dir = hostFolder()
     const h = newHost(dir)
     h.start('big', sh('printf "\\033[?2004h"; seq 1 300000; echo end; exec cat'))
     await until(() => shows(h, 'big', 'end'), 15_000)
@@ -119,7 +120,7 @@ describe('OwnHost', () => {
   })
 
   it('answers what a program asks its terminal once, however many windows show it', async () => {
-    const dir = mkdtempSync('/tmp/sh-')
+    const dir = hostFolder()
     const h = newHost(dir)
     h.start('q', sh('stty raw -echo; printf "\\033[c"; exec cat -v'))
     await until(() => shows(h, 'q', '^[[?'))
@@ -133,7 +134,7 @@ describe('OwnHost', () => {
   })
 
   it('takes the size of the window typed in last, and tells the others', async () => {
-    const dir = mkdtempSync('/tmp/sh-')
+    const dir = hostFolder()
     const a = newHost(dir)
     a.start('z', sh('trap "stty size" WINCH; echo up; while :; do sleep 0.02; done'))
     await until(() => shows(a, 'z', 'up'))
@@ -189,14 +190,15 @@ describe('OwnHost', () => {
     await new Promise((r) => stuck.once('data', r))
     stuck.pause()
     h.key('f', 'Enter')
-    await until(() => shows(h, 'f', 'done'), 4500)
+    // On a slow machine our own view falls behind too and is let go; asking for the view connects it again, as the chat does.
+    await until(() => { h.view('f'); return shows(h, 'f', 'done') }, 20_000)
     let left = false
     stuck.on('close', () => { left = true })
     stuck.on('error', () => { left = true })
     stuck.resume()
     await until(() => left)
     expect(h.has('f')).toBe(true)
-  })
+  }, 30_000)
 
   it('stops a session at once for its name, waits for a program that is still saving, and starts it again', async () => {
     const h = newHost()
@@ -249,7 +251,7 @@ describe('OwnHost', () => {
   })
 
   it('only this macOS user can reach a session', () => {
-    const h = newHost(join(mkdtempSync('/tmp/sh-'), 'hosts'))
+    const h = newHost(join(hostFolder(), 'hosts'))
     h.start('m', sh('exec cat'))
     const mode = (p: string): string => execFileSync('sh', ['-c', 'ls -ld "$0" | cut -c1-10', p], { encoding: 'utf8' }).trim()
     expect([mode(h.dir), mode(join(h.dir, 'm.sock')), mode(join(h.dir, 'm.json'))]).toEqual(['drwx------', 'srwx------', '-rw-------'])

@@ -1,8 +1,9 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'fs'
-import { basename, dirname, join, relative, sep } from 'path'
+import { basename, dirname, join, realpathSync, slashed } from '../shared/path'
+import { existsSync, readdirSync, readFileSync, statSync } from 'fs'
 import { realFolder } from '../shared/session-folder'
+import { isInside, relativePath } from '../shared/system-paths'
 import { worktreePlace } from '../shared/worktree-place'
 import { runGit, runGitBytes } from './git-run'
 import type { KeptChangeSets } from './kept-change-sets'
@@ -29,18 +30,20 @@ function save(db: Store, w: Workspace): Workspace {
   return w
 }
 
-export function openFolder(db: Store, path: string): Workspace {
+export function openFolder(db: Store, given: string): Workspace {
+  const path = slashed(given)
   if (!existsSync(path) || !statSync(path).isDirectory()) throw new Error(`not a folder: ${path}`)
   const w = getWorkspace(db)
   return save(db, { ...w, current: path, recent: [path, ...w.recent.filter((p) => p !== path)].slice(0, MAX_RECENT) })
 }
 
-export function setTrust(db: Store, path: string, trusted: boolean): Workspace {
+export function setTrust(db: Store, given: string, trusted: boolean): Workspace {
+  const path = slashed(given)
   const w = getWorkspace(db)
   return save(db, { ...w, trusted: trusted ? [...new Set([...w.trusted, path])] : w.trusted.filter((p) => p !== path) })
 }
 
-export const isTrusted = (db: Store, path: string): boolean => getWorkspace(db).trusted.includes(path)
+export const isTrusted = (db: Store, path: string): boolean => getWorkspace(db).trusted.includes(slashed(path))
 
 // What a caller answers instead of running git in a folder that is not trusted yet (SIGNOFF-61).
 export const TRUST_FIRST = 'trust this folder first'
@@ -54,7 +57,7 @@ export const TRUST_FIRST = 'trust this folder first'
 export function gitAllowed(db: Store, path: string): boolean {
   const w = getWorkspace(db)
   if (!w.current || w.trusted.includes(w.current)) return true
-  const inside = (p: string, dir: string): boolean => p === dir || p.startsWith(dir + sep)
+  const inside = (p: string, dir: string): boolean => p === dir || isInside(dir, p)
   return !inside(path, w.current) && !inside(realFolder(path), realFolder(w.current))
 }
 
@@ -209,8 +212,8 @@ export async function unpushedCommits(path: string, saved: string[]): Promise<nu
 
 // Other registered worktrees inside this one: `git worktree remove` would delete them with it, without a word.
 export async function nestedWorktrees(path: string): Promise<string[]> {
-  const inside = realpathSync(path) + '/'
-  return (await listWorktrees(path)).map((t) => t.path).filter((p) => p.startsWith(inside))
+  const inside = realpathSync(path)
+  return (await listWorktrees(path)).map((t) => t.path).filter((p) => isInside(inside, p))
 }
 
 // Folders git ignores that hold nothing of yours: dependencies, caches, logs, build output. A worktree may go with them.
@@ -302,7 +305,7 @@ export async function review(folder: string, mode: DiffMode, sessionBase: (root:
 // Worktrees kept inside the repo (Claude Code uses .claude/worktrees/) are not changes of the main folder.
 function withoutNested(g: ChangeSet, trees: { path: string }[]): ChangeSet {
   const inOther = (path: string): boolean =>
-    trees.some((t) => t.path.startsWith(g.root + '/') && (join(g.root, path) + '/').startsWith(t.path + '/'))
+    trees.some((t) => isInside(g.root, t.path) && isInside(t.path, `${g.root}/${path}/`))
   return { ...g, files: g.files.filter((f) => !inOther(f.path)) }
 }
 
@@ -326,8 +329,8 @@ export async function reposOf(files: string[]): Promise<{ byRoot: Map<string, Se
     while (!existsSync(dir) && dir !== dirname(dir)) dir = dirname(dir)
     const root = await tryGit(dir, ['rev-parse', '--show-toplevel'])
     if (!root) { outside.push(f); continue }
-    // git reports real paths (/private/var...), Claude Code may not (/var...).
-    const rel = relative(root, join(realpathSync(dir), f.slice(dir.length)))
+    // git reports real paths (/private/var..., C:/Users/longname), Claude Code may not (/var..., C:\Users\LONGNA~1).
+    const rel = relativePath(root, join(realpathSync.native(dir), f.slice(dir.length)))
     if (!byRoot.has(root)) byRoot.set(root, new Set())
     byRoot.get(root)!.add(rel)
   }

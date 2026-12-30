@@ -1,17 +1,18 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { existsSync, mkdirSync, readdirSync, rmSync, symlinkSync, utimesSync } from 'fs'
-import { join } from 'path'
+import { join } from '../../shared/path'
+import { existsSync, mkdirSync, readdirSync, symlinkSync, utimesSync } from 'fs'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { backupsToPrune, buildsToPrune, KEEP_LAST, prune } from '../core-prune'
 import { CoreManager } from '../core-manager'
 import { memoryCore } from '../core-state'
 import { fakeApp, tempDir, write } from './core-fixtures'
+import { clear } from './any-system'
 
 // SIGNOFF-60: swap backups and staged builds were never removed (26 GB, 65 folders on one Mac).
 const roots: string[] = []
 afterEach(() => {
-  for (const r of roots.splice(0)) rmSync(r, { recursive: true, force: true })
+  for (const r of roots.splice(0)) clear(r)
 })
 const temp = (): string => {
   const root = tempDir('core-prune-')

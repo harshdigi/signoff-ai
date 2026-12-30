@@ -1,8 +1,8 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { basename, dirname, join, tmpdir } from '../shared/path'
+import { isInside, relativePath } from '../shared/system-paths'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'fs'
-import { tmpdir } from 'os'
-import { basename, dirname, join } from 'path'
 import { runGit } from './git-run'
 import { inUserShell, type TerminalManager } from './terminals'
 
@@ -77,17 +77,23 @@ export function relatedSpecs(fw: Framework, changed: string[], all: string[]): s
 }
 
 // target: one spec (file, or file:line for one example) or several files. out: where the machine-readable report goes.
+// Windows: PowerShell runs it. A ' inside quotes is written twice, and npx is named npx.cmd: plain npx is a script there,
+// which Windows refuses to run unless you allowed scripts.
 // npx --no: never download a missing tool (it would stop and prompt); fail with a clear message instead.
-export function command(fw: Framework, target: string | string[], out: string): string {
-  const q = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`
+export function command(fw: Framework, target: string | string[], out: string, windows = process.platform === 'win32'): string {
+  const q = (s: string): string => `'${s.replace(/'/g, windows ? `''` : `'\\''`)}'`
+  const npx = windows ? 'npx.cmd' : 'npx'
   const targets = Array.isArray(target) ? target : [target]
   const files = targets.map((t) => q(t.replace(/:\d+$/, ''))).join(' ')
   if (fw === 'rspec') return `bundle exec rspec ${targets.map(q).join(' ')} --format progress --format json --out ${q(out)}`
-  if (fw === 'vitest') return `npx --no vitest run ${files} --reporter=default --reporter=json --outputFile=${q(out)}`
+  if (fw === 'vitest') return `${npx} --no vitest run ${files} --reporter=default --reporter=json --outputFile=${q(out)}`
   if (fw === 'pytest') return `python -m pytest ${files} --junitxml=${q(out)}`
   if (fw === 'go') return `go test -json ${[...new Set(targets.map((t) => './' + dirname(t.replace(/:\d+$/, ''))))].map(q).join(' ')} | tee ${q(out)}`
-  return `npx --no jest ${files} --json --outputFile=${q(out)}`
+  return `${npx} --no jest ${files} --json --outputFile=${q(out)}`
 }
+
+// PowerShell's tee (go's report) writes UTF-16, which starts with these two bytes.
+export const reportText = (bytes: Buffer): string => (bytes[0] === 0xff && bytes[1] === 0xfe ? bytes.subarray(2).toString('utf16le') : bytes.toString('utf8'))
 
 type RspecJson = { examples?: { full_description: string; status: string; file_path: string; line_number: number; exception?: { class: string; message: string } }[]; summary_line?: string }
 type JestJson = { testResults?: { name: string; assertionResults?: { fullName: string; status: string; failureMessages?: string[]; location?: { line: number } }[] }[]; numPassedTests?: number; numFailedTests?: number; numPendingTests?: number }
@@ -142,7 +148,7 @@ export function parseReport(fw: Framework, root: string, text: string): { exampl
   const j = data as JestJson
   const examples: Example[] = (j.testResults ?? []).flatMap((r) => (r.assertionResults ?? []).map((a) => ({
     name: a.fullName, status: a.status === 'passed' ? 'passed' : a.status === 'failed' ? 'failed' : 'pending',
-    file: r.name.startsWith(root + '/') ? r.name.slice(root.length + 1) : r.name, line: a.location?.line ?? null,
+    file: isInside(root, r.name) ? relativePath(root, r.name) : r.name, line: a.location?.line ?? null,
     message: a.failureMessages?.length ? a.failureMessages.join('\n').slice(0, 4000) : null
   } as Example)))
   return { examples, summary: `${j.numPassedTests ?? 0} passed, ${j.numFailedTests ?? 0} failed, ${j.numPendingTests ?? 0} pending` }
@@ -215,7 +221,7 @@ export class TestRunner {
     const out = this.reports.get(r.id)!
     r.finished_at = Date.now()
     try {
-      const rep = parseReport(r.framework, r.root, readFileSync(out, 'utf8'))
+      const rep = parseReport(r.framework, r.root, reportText(readFileSync(out)))
       r.examples = rep.examples
       r.summary = rep.summary
       r.status = rep.examples.some((e) => e.status === 'failed') ? 'failed' : rep.examples.length ? 'passed' : 'error'

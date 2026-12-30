@@ -1,6 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { existsSync, realpathSync } from 'fs'
+import { realpathSync, slashed } from '../shared/path'
+import { existsSync } from 'fs'
 import { GATE_GROUP, type GateCommand } from '../shared/gate'
 import type { Store } from './store'
 import type { Custom, TaskGroup } from './tasks'
@@ -37,7 +38,7 @@ export function removeRun(db: Store, root: string, label: string): void {
 // A repo's gate commands (shared/gate.ts): the ones added in the group 'gate', in the order they were added.
 // - None is a real answer: the gate is "not set". Nothing is guessed from the repo's files.
 // - The repo is matched as written and as a real path (/tmp and /private/tmp are the same folder).
-const real = (path: string): string => (existsSync(path) ? realpathSync(path) : path)
+const real = (path: string): string => slashed(existsSync(path) ? realpathSync(path) : path)
 export const sameRepo = (a: string, b: string): boolean => a === b || real(a) === real(b)
 export function gateCommands(db: Store, repo: string): GateCommand[] {
   return Object.entries(all(db)).filter(([root]) => sameRepo(root, repo))

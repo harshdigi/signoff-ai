@@ -1,10 +1,11 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { listenAt } from '../../shared/local-socket'
+import { join, slashed } from '../../shared/path'
 import { spawn } from 'child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs'
 import { createServer, type Server, type Socket } from 'net'
-import { tmpdir } from 'os'
-import { join } from 'path'
+
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { touchSession } from '../../shared/board'
 import { HELPERS_NOT_DOCUMENTED, NOT_YOUR_BILL } from '../../shared/session-usage'
@@ -15,6 +16,7 @@ import { openStore, type Store } from '../store'
 import { Tmux } from '../tmux'
 import { CLIENT, startTestApp, type TestApp } from './test-app'
 import { endTestServer } from './test-tmux'
+import { folderFor, runnable, WINDOWS } from './any-system'
 
 // SIGNOFF-62/D4: signoff hook statusline, the real client (native/cli/signoff-cli.c, built by npm run build:cli)
 // against the app's real socket server. Claude Code shows whatever it prints, so it must print a line whatever
@@ -53,7 +55,7 @@ const own = (place: keyof typeof PLACES, statusLine: unknown, more: Record<strin
 const command = (c: string): { type: string; command: string } => ({ type: 'command', command: c })
 
 beforeEach(async () => {
-  dir = realpathSync(mkdtempSync(join(tmpdir(), 'statusline-')))
+  dir = folderFor('statusline-')
   home = join(dir, 'home')
   project = join(dir, 'shop_service')
   for (const d of [join(home, '.claude'), join(project, '.claude')]) mkdirSync(d, { recursive: true })
@@ -107,7 +109,7 @@ describe('signoff hook statusline, no status line of your own', () => {
       // Takes the connection and the request, and never answers (half-open, so it does not close when the client
       // has sent everything).
       slow = createServer({ allowHalfOpen: true }, (s) => { s.on('data', () => {}); s.on('error', () => {}); held.push(s) })
-      await new Promise<void>((res) => slow.listen(sock(), res))
+      await listenAt(slow, sock())
     })
     afterEach(() => { for (const s of held.splice(0)) s.destroy(); slow.close() })
 
@@ -118,7 +120,7 @@ describe('signoff hook statusline, no status line of your own', () => {
       expect(r.ms).toBeLessThan(APP_WAIT_MS + 1200)
     })
 
-    it('your own status line is still shown', async () => {
+    it.skipIf(WINDOWS)('your own status line is still shown', async () => {
       own('user', command("printf 'mine'"))
       expect(await hook(json(), { env: { SIGNOFF_SOCK: sock() } })).toMatchObject({ code: 0, out: 'mine', err: '' })
     })
@@ -131,7 +133,8 @@ describe('signoff hook statusline, no status line of your own', () => {
   })
 })
 
-describe('a status line of your own', () => {
+// Windows: the signoff command does not run it there; it prints the app's line (signoff-cli-win.c).
+describe.skipIf(WINDOWS)('a status line of your own', () => {
   it('found in ~/.claude/settings.json, run with the same stdin, and its output printed unchanged', async () => {
     const input = json()
     // cat: what it prints is exactly what it was given.
@@ -162,7 +165,7 @@ describe('a status line of your own', () => {
 
   it('it is run as you set it: your environment, nothing added to the command, its stderr not shown', async () => {
     writeFileSync(join(home, 'line.sh'), '#!/bin/sh\nprintf \'%s|%s|%s\' "$#" "$MY_OWN" "$(basename "$PWD")"\necho "to stderr" >&2\n')
-    chmodSync(join(home, 'line.sh'), 0o755)
+    runnable(join(home, 'line.sh'))
     own('user', command('~/line.sh'))
     expect(await hook(json(), { env: { MY_OWN: 'kept' }, cwd: project })).toMatchObject({ code: 0, out: '0|kept|shop_service', err: '' })
   })
@@ -246,10 +249,10 @@ describe('signoff cost, after the status line recorded a reading', () => {
   })
 })
 
-describe('the command the app sets as a session\'s status line', () => {
+describe.skipIf(WINDOWS)('the command the app sets as a session\'s status line', () => {
   it('runs the plugin\'s own launcher, also from a folder with a space and a quote in its name', async () => {
     // The launcher as shipped (resources/decision-protocol/bin/signoff runs signoff-cli beside it).
-    const shipped = join(__dirname, '../../../resources')
+    const shipped = join(slashed(__dirname), '../../../resources')
     const settings = JSON.parse(sessionSettings(shipped)) as { statusLine: { type: string; command: string } }
     expect(settings).toEqual({ statusLine: { type: 'command', command: `'${shipped}/decision-protocol/bin/signoff' hook statusline` } })
     expect(await run('/bin/sh', ['-c', settings.statusLine.command], { input: json() })).toMatchObject({ code: 0, out: 'est. $0.84 · 5-hour limit 34%\n', err: '' })
@@ -257,7 +260,7 @@ describe('the command the app sets as a session\'s status line', () => {
     const odd = join(dir, "Signoff AI's copy", 'resources')
     mkdirSync(join(odd, 'decision-protocol', 'bin'), { recursive: true })
     writeFileSync(join(odd, 'decision-protocol', 'bin', 'signoff'), `#!/bin/sh\necho "launcher got: $*"\n`)
-    chmodSync(join(odd, 'decision-protocol', 'bin', 'signoff'), 0o755)
+    runnable(join(odd, 'decision-protocol', 'bin', 'signoff'))
     const oddCommand = (JSON.parse(sessionSettings(odd)) as { statusLine: { command: string } }).statusLine.command
     expect((await run('/bin/sh', ['-c', oddCommand], { input: '' })).out).toBe('launcher got: hook statusline\n')
     expect(readFileSync(join(shipped, 'decision-protocol/bin/signoff'), 'utf8')).toContain('exec "$(dirname "$0")/signoff-cli" "$@"')
@@ -266,7 +269,7 @@ describe('the command the app sets as a session\'s status line', () => {
   // The app starts claude in tmux (tmux.ts): the JSON, with its quotes and braces, must arrive as one argument.
   it('reaches the program whole through tmux, as the one value after --settings', async () => {
     const socket = `dide-test-${process.pid}-62` // a name test-tmux.ts cleans up after a run cut short
-    const tmux = new Tmux(join(__dirname, '../../../resources/tmux.conf'), socket)
+    const tmux = new Tmux(join(slashed(__dirname), '../../../resources/tmux.conf'), socket)
     const value = sessionSettings(join(dir, "Signoff AI's copy", 'resources'))
     const got = join(dir, 'args.txt')
     try {

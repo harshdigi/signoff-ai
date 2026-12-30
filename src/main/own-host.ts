@@ -1,10 +1,10 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { join, normalize } from '../shared/path'
 import { execFileSync } from 'child_process'
 import { mkdirSync, readdirSync, readFileSync, unlinkSync } from 'fs'
 import { connect, type Socket } from 'net'
 import { uptime } from 'os'
-import { join } from 'path'
 import { StringDecoder } from 'string_decoder'
 import { SerializeAddon } from '@xterm/addon-serialize'
 import { Terminal } from '@xterm/headless'
@@ -12,12 +12,13 @@ import type { AttachCommand, HostedPane, SessionHost, SessionKey, SessionStart }
 import { terminalEnv, type TerminalProcess } from './terminals'
 
 // Signoff's own session host (SIGNOFF-70), used instead of tmux when Settings says so.
-// - Each session is one small program (native/host/signoff-host.c) that holds the terminal and outlives the app.
+// - Each session is one small program (native/host/signoff-host.c, on Windows signoff-host-win.c) that holds the terminal and outlives the app.
 // - The app is connected to it by a socket and keeps the session's screen in memory, so reading the screen or typing
 //   starts no program and never waits.
 
 // One per session, written by the host program; gone when the session ends.
-type HostFile = { host: number; child: number; startedAt: number }
+// pipe: where it listens on Windows; elsewhere that is the socket beside the file.
+type HostFile = { host: number; child: number; startedAt: number; pipe?: string }
 
 const SCROLLBACK = 5000 // lines kept in memory per session, and given to a view that opens (tmux.conf's history-limit)
 const REPLAY_PIECE = 64 * 1024 // kept output is read in pieces, so a long one does not hold the app up
@@ -75,7 +76,8 @@ class SessionLink implements TerminalProcess {
     let refused = false
     this.socket.on('data', (d) => this.read(d))
     this.socket.on('error', (e: NodeJS.ErrnoException) => {
-      refused = e.code === 'ECONNREFUSED'
+      // Windows says a pipe is not there where others refuse: its host is gone.
+      refused = e.code === 'ECONNREFUSED' || (process.platform === 'win32' && e.code === 'ENOENT')
       // The other two: it ended while we were connecting or writing. Every one is followed by 'close', which says so.
       if (!refused && !['ENOENT', 'EPIPE', 'ECONNRESET'].includes(e.code ?? '')) console.error(`session host connection ${path}:`, e)
     })
@@ -214,11 +216,11 @@ export class OwnHost implements SessionHost {
 
   private run(args: string[], o: { env?: Record<string, string> } = {}): void {
     try {
-      execFileSync(this.program, args, { env: o.env, stdio: ['ignore', 'ignore', 'pipe'], encoding: 'utf8' })
+      execFileSync(this.program, args, { env: o.env, stdio: ['ignore', 'ignore', 'pipe'], encoding: 'utf8', windowsHide: true })
     } catch (e) {
       const said = (e as { stderr?: string }).stderr?.trim().replace(/^signoff-host: /, '')
       const why = said || (e as Error).message
-      throw new Error(args[0] === 'start' ? `Signoff's own session host could not start this session: ${why}. It was not started in tmux instead; Settings → Where sessions run lets you pick tmux.` : `Signoff's session host: ${why}`)
+      throw new Error(args[0] === 'start' ? `Signoff's own session host could not start this session: ${why}.${process.platform === 'win32' ? '' : ' It was not started in tmux instead; Settings → Where sessions run lets you pick tmux.'}` : `Signoff's session host: ${why}`)
     }
   }
 
@@ -244,7 +246,7 @@ export class OwnHost implements SessionHost {
   private connect(name: string, justStarted: boolean): SessionLink {
     const f = this.read(name)
     if (!f) throw new Error(`the session ${name} is not running`)
-    const l: SessionLink = new SessionLink(join(this.dir, `${name}.sock`), f.child, justStarted, (refused) => {
+    const l: SessionLink = new SessionLink(f.pipe ?? join(this.dir, `${name}.sock`), f.child, justStarted, (refused) => {
       if (this.links.get(name) === l) this.links.delete(name)
       // Nobody listens there: the host was killed and left its files.
       if (refused) for (const end of ['sock', 'json']) try { unlinkSync(join(this.dir, `${name}.${end}`)) } catch { /* already gone */ }
@@ -257,7 +259,7 @@ export class OwnHost implements SessionHost {
     mkdirSync(this.dir, { recursive: true, mode: 0o700 })
     const env = terminalEnv(process.env, { COLORTERM: 'truecolor', ...o.env })
     for (const k of o.unset) if (!(k in o.env)) delete env[k]
-    this.run(['start', this.dir, name, String(o.cols), String(o.rows), o.cwd, '--', ...o.command], { env })
+    this.run(['start', this.dir, name, String(o.cols), String(o.rows), process.platform === 'win32' ? normalize(o.cwd) : o.cwd, '--', ...o.command], { env })
     this.connect(name, true)
   }
 

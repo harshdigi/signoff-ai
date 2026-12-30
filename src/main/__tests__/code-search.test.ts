@@ -1,11 +1,12 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { join } from '../../shared/path'
 import { execFileSync } from 'child_process'
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'fs'
-import { tmpdir } from 'os'
-import { join } from 'path'
+import { mkdirSync, writeFileSync } from 'fs'
+
 import { beforeAll, describe, expect, it } from 'vitest'
 import { findFiles, grep, readCode, reposIn } from '../code-search'
+import { folderFor } from './any-system'
 
 // A folder of repos (like ~/Documents/Project): two repos and a plain folder that is not searched.
 let folder: string
@@ -22,7 +23,7 @@ const repo = (name: string, files: Record<string, string>): string => {
 let api: string
 let web: string
 beforeAll(() => {
-  folder = realpathSync(mkdtempSync(join(tmpdir(), 'code-search-')))
+  folder = folderFor('code-search-')
   api = repo('api', { 'app/models/invite_link.rb': 'class InviteLink\n  def expired?\n    false\n  end\nend\n', '.gitignore': 'log/\n', 'log/dev.log': 'InviteLink in a log\n' })
   web = repo('web', { 'src/link.ts': 'export const inviteLink = 1\n' })
   mkdirSync(join(folder, 'notes'))

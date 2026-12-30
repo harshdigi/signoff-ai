@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { FINISHED_TERMINAL_GRACE_MS, OutputRing, PrivateModes, REPLAY_LIMIT, TerminalManager, terminalEnv } from '../terminals'
+import { sh, WINDOWS } from './any-system'
 
 const collect = (t: TerminalManager, id: string): Promise<{ out: string; code: number }> =>
   new Promise((resolve) => {
@@ -10,20 +11,22 @@ const collect = (t: TerminalManager, id: string): Promise<{ out: string; code: n
     t.onExit((e) => { if (e.id === id) resolve({ out, code: e.exitCode }) })
   })
 
+// What a program printed. Windows' console sends its own modes and title around it.
+const words = (out: string): string => (WINDOWS ? out.replace(/\x1b\][^\x07]*\x07|\x1b\[[0-9;?]*[A-Za-z]/g, '') : out).trim()
 describe('TerminalManager', () => {
   it('runs a command in a pty and reports its output and exit', async () => {
     const t = new TerminalManager()
-    const info = t.spawn({ command: '/bin/sh', args: ['-c', 'echo hello; exit 3'] })
+    const info = t.spawn({ command: sh(), args: ['-c', 'echo hello; exit 3'] })
     const r = await collect(t, info.id)
-    expect(r.out.trim()).toBe('hello')
+    expect(words(r.out)).toBe('hello')
     expect(r.code).toBe(3)
-    expect(t.replay(info.id).trim()).toBe('hello')
+    expect(words(t.replay(info.id))).toBe('hello')
     expect(t.list()[0]).toMatchObject({ id: info.id, exited: true, exitCode: 3 })
   })
 
   it('takes input and resizes', async () => {
     const t = new TerminalManager()
-    const info = t.spawn({ command: '/bin/sh', args: ['-c', 'read x; stty size; echo got $x'], cols: 80, rows: 24 })
+    const info = t.spawn({ command: sh(), args: ['-c', 'read x; stty size; echo got $x'], cols: 80, rows: 24 })
     const done = collect(t, info.id)
     t.resize(info.id, 120, 40)
     t.write(info.id, 'abc\r')
@@ -34,7 +37,7 @@ describe('TerminalManager', () => {
 
   it('closing a tab ends its process and forgets it', async () => {
     const t = new TerminalManager()
-    const info = t.spawn({ command: '/bin/sh', args: ['-c', 'sleep 30'] })
+    const info = t.spawn({ command: sh(), args: ['-c', 'sleep 30'] })
     const done = collect(t, info.id)
     t.close(info.id)
     await done
@@ -54,15 +57,15 @@ describe('TerminalManager', () => {
 
   it('keeps the session a terminal belongs to, so the window can group it after a reload', () => {
     const t = new TerminalManager()
-    const a = t.spawn({ command: '/bin/sh', args: ['-c', 'sleep 5'], session: 's1' })
-    const b = t.spawn({ command: '/bin/sh', args: ['-c', 'sleep 5'] })
+    const a = t.spawn({ command: sh(), args: ['-c', 'sleep 5'], session: 's1' })
+    const b = t.spawn({ command: sh(), args: ['-c', 'sleep 5'] })
     expect(t.list().map((x) => [x.id, x.session])).toEqual([[a.id, 's1'], [b.id, null]])
     t.closeAll()
   })
 
   it('closing a terminal twice, or one it never had, does nothing (quitting must not fail on it)', () => {
     const t = new TerminalManager()
-    const a = t.spawn({ command: '/bin/sh', args: ['-c', 'sleep 5'] })
+    const a = t.spawn({ command: sh(), args: ['-c', 'sleep 5'] })
     t.close(a.id)
     expect(() => t.close(a.id)).not.toThrow()
     expect(() => t.close('no-such-terminal')).not.toThrow()
@@ -70,7 +73,7 @@ describe('TerminalManager', () => {
 
   it('sends output to the window only while a view shows the terminal; main listeners get all of it', async () => {
     const t = new TerminalManager()
-    const info = t.spawn({ command: '/bin/sh', args: ['-c', 'read a; echo one; read b; echo two; read c; echo three'] })
+    const info = t.spawn({ command: sh(), args: ['-c', 'read a; echo one; read b; echo two; read c; echo three'] })
     const all: string[] = []
     const shown: string[] = []
     t.onData((e) => all.push(e.data))
@@ -96,7 +99,7 @@ describe('TerminalManager', () => {
 
   it('counts views: hidden only when the last one hides; hideAll forgets a reloaded page', () => {
     const t = new TerminalManager()
-    const a = t.spawn({ command: '/bin/sh', args: ['-c', 'sleep 5'] })
+    const a = t.spawn({ command: sh(), args: ['-c', 'sleep 5'] })
     t.show(a.id)
     t.show(a.id)
     t.hide(a.id)
@@ -112,16 +115,19 @@ describe('TerminalManager', () => {
   it('a repaintable terminal shown again: the program repaints (given the pid) and the view gets its modes first', async () => {
     const t = new TerminalManager()
     const pids: number[] = []
-    const info = t.spawn({ command: '/bin/sh', args: ['-c', "printf '\\033[?1049h\\033[?1000;1006h\\033[?25lscreen'; sleep 5"], repaint: (pid) => pids.push(pid) })
+    const info = t.spawn({ command: sh(), args: ['-c', "printf '\\033[?1049h\\033[?1000;1006h\\033[?25lscreen'; sleep 5"], repaint: (pid) => pids.push(pid) })
     for (let i = 0; i < 100 && !t.replay(info.id).includes('screen'); i++) await new Promise((r) => setTimeout(r, 20))
-    expect(t.show(info.id)).toBe('\x1b[?1049h\x1b[?1000h\x1b[?1006h\x1b[?25l')
+    const modes = ['\x1b[?1049h', '\x1b[?1000h', '\x1b[?1006h', '\x1b[?25l']
+    const shown = t.show(info.id)
+    if (WINDOWS) expect(modes.filter((m) => !shown.includes(m))).toEqual([]) // the console adds modes of its own
+    else expect(shown).toBe(modes.join(''))
     expect(pids).toEqual([info.pid])
     t.closeAll()
   })
 
   it('a repaint that fails falls back to the kept output', async () => {
     const t = new TerminalManager()
-    const info = t.spawn({ command: '/bin/sh', args: ['-c', 'echo kept; sleep 5'], repaint: () => { throw new Error('client gone') } })
+    const info = t.spawn({ command: sh(), args: ['-c', 'echo kept; sleep 5'], repaint: () => { throw new Error('client gone') } })
     for (let i = 0; i < 100 && !t.replay(info.id).includes('kept'); i++) await new Promise((r) => setTimeout(r, 20))
     const err = console.error
     console.error = () => {}
@@ -142,7 +148,10 @@ describe('finished jobs are let go after a grace period', () => {
     const t = new TerminalManager()
     const closed: string[] = []
     t.onClose((e) => closed.push(e.id))
-    const info = t.spawn({ command: '/bin/sh', args: ['-c', 'echo done'], closeAfterExit })
+    const info = t.spawn({ command: sh(), args: ['-c', 'echo done'], closeAfterExit })
+    // Windows: node-pty itself waits on a timer before it says a program ended, so the faked clock has to move until then.
+    const clock = WINDOWS ? setInterval(() => vi.advanceTimersByTime(50), 5) : undefined
+    t.onExit(() => clearInterval(clock))
     await collect(t, info.id)
     return { t, id: info.id, closed }
   }

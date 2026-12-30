@@ -1,7 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { join } from '../../shared/path'
 import { readFileSync } from 'fs'
-import { join } from 'path'
 import { describe, expect, it } from 'vitest'
 import { ASK_AGAIN, askNow, ENOUGH_USE, FEEDBACK_KINDS, feedbackProblem, quietUntil, type Feedback } from '../../shared/feedback'
 import { NO_ACCESS_SERVICE } from '../access-desk'
@@ -47,7 +47,7 @@ describe('sending feedback', () => {
   })
   it('the rules allow the same fields and kinds, and nobody to read or change them', () => {
     const rules = readFileSync(join(__dirname, '../../../firebase/firestore.rules'), 'utf8')
-    const block = rules.slice(rules.indexOf('match /feedback/'), rules.indexOf('match /requests/'))
+    const block = rules.slice(rules.indexOf('match /feedback/'), rules.indexOf('match /failures/'))
     expect(block).toContain(`hasOnly([${FEEDBACK_FIELDS.map((f) => `'${f}'`).join(', ')}])`)
     expect(block).toContain(`in [${FEEDBACK_KINDS.map((k) => `'${k.id}'`).join(', ')}]`)
     expect(block.match(/allow (\w+)/g)).toEqual(['allow create'])

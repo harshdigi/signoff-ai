@@ -1,6 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { Component, Suspense, type ReactNode } from 'react'
+import { reportFailure } from '../failure-report'
 
 // A part of the window whose code is its own chunk (the editor, the map), loaded the first time it is shown.
 // - Until the chunk arrives: "Loading…", the line these parts show while they read their own data.
@@ -13,6 +14,7 @@ export class LazyPart extends Component<{ name: string; children: ReactNode }, {
   }
   componentDidCatch(e: unknown): void {
     console.error(`${this.props.name} could not be shown`, e)
+    reportFailure(e)
   }
   render(): ReactNode {
     if (this.state.failed) return <p className="err pad">{this.props.name} could not be shown: {this.state.failed}</p>

@@ -13,7 +13,7 @@ type Loaded = { phase: 'shown'; url: string } | { phase: 'refused'; why: string 
 export function MdImage({ src, alt }: { src?: string | Blob; alt?: string }): React.JSX.Element | null {
   const { session } = useVisualScope()
   const path = typeof src === 'string' ? src : ''
-  const remote = /^([a-z][a-z0-9+.-]*:|\/\/)/i.test(path)
+  const remote = /^([a-z][a-z0-9+.-]+:|\/\/)/i.test(path)
   const [read, setRead] = useState<{ path: string; got: Loaded } | null>(null) // what main answered, for which path
   const [large, setLarge] = useState(false)
   const close = useRef<HTMLButtonElement>(null)

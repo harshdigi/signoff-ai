@@ -1,12 +1,12 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { join } from '../../shared/path'
 import { readFileSync } from 'fs'
-import { join } from 'path'
 import { pathToFileURL } from 'url'
 import { describe, expect, it } from 'vitest'
 import { waitForBrowserSignIn } from '../browser-sign-in'
 
-const SITE = join(__dirname, '../../../firebase/site')
+const SITE = join(__dirname, '../../../firebase/site/sign-in')
 const PAGE = 'https://shop.web.app'
 type Methods = {
   enabledMethods(key: string, ask: (url: string, init: { body: string }) => Promise<unknown>): Promise<{ password: boolean; providers: [string, string][] }>
@@ -67,7 +67,7 @@ describe('the sign-in page', () => {
   // from https to 127.0.0.1 under a stricter policy. The code is after the #, so no referrer ever carries it.
   it('lets the browser say which site the sign-in comes from', () => {
     expect(readFileSync(join(SITE, 'index.html'), 'utf8')).toContain('<meta name="referrer" content="origin">')
-    expect(readFileSync(join(SITE, '../firebase.json'), 'utf8')).toContain('{ "key": "Referrer-Policy", "value": "origin" }')
+    expect(readFileSync(join(SITE, '../../firebase.json'), 'utf8')).toContain('{ "key": "Referrer-Policy", "value": "origin" }')
   })
   it('an unconfirmed email is never handed over, and no project setting is written into the page', () => {
     const js = readFileSync(join(SITE, 'page.js'), 'utf8')

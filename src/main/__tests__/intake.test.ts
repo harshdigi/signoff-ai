@@ -1,9 +1,9 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { dirname, join, realpathSync, slashed } from '../../shared/path'
 import { execFileSync } from 'child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from 'fs'
-import { tmpdir } from 'os'
-import { join } from 'path'
+import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync, symlinkSync } from 'fs'
+
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as b from '../../shared/board'
 import * as tk from '../../shared/tickets'
@@ -17,6 +17,7 @@ import { Pipeline, type ChatPort } from '../pipeline'
 import { DEFAULTS } from '../settings'
 import { openStore, type Store } from '../store'
 import { setOnScreen } from '../visibility'
+import { folderFor, gitProgram, pathWith, runnable, sh, WINDOWS } from './any-system'
 
 // SIGNOFF-62 step 4: issues labelled for Signoff are listed with gh, and one starts as a ticket only on a click.
 // gh here is a stand-in script on PATH: it writes down how it was called and answers as its `mode` file says.
@@ -31,6 +32,8 @@ let made: { cwd: string; o: Record<string, unknown> }[]
 let sent: { session: string; text: string }[]
 let pipeline: Pipeline
 const realPath = process.env.PATH
+// Where git and sh are, and no gh of yours before the stand-in.
+const SYSTEM_PATH = WINDOWS ? pathWith(dirname(gitProgram()), dirname(sh())) : '/usr/bin:/bin'
 const REPO = 'shop/shop_service'
 const gh: GhIn = (cwd, args) => ghIn(cwd, args, 3000)
 const port: ChatPort = {
@@ -57,7 +60,7 @@ const calls = (): string[][] => (existsSync(join(bin, 'log')) ? readFileSync(joi
 const issue = (number: number, title: string, body: string | null = 'Text'): Record<string, unknown> =>
   ({ number, title, body, labels: [{ name: 'signoff' }], url: `https://github.com/${REPO}/issues/${number}`, updatedAt: '2026-12-28T09:00:00Z' })
 const GH_SCRIPT = (at: string): string => `#!/bin/sh
-{ printf '%s\\037' "$(pwd)"; for a in "$@"; do printf '%s\\037' "$a"; done; printf '\\036'; } >> "${at}/log"
+{ printf '%s\\037' "$(${WINDOWS ? 'pwd -W' : 'pwd'})"; for a in "$@"; do printf '%s\\037' "$a"; done; printf '\\036'; } >> "${at}/log"
 m=$(cat "${at}/mode")
 case "$1 $2" in
   "issue list")
@@ -74,15 +77,15 @@ esac
 `
 
 beforeEach(() => {
-  dir = realpathSync(mkdtempSync(join(tmpdir(), 'intake-')))
+  dir = folderFor('intake-')
   bin = join(dir, 'bin')
   mkdirSync(bin)
   writeFileSync(join(bin, 'gh'), GH_SCRIPT(bin))
-  chmodSync(join(bin, 'gh'), 0o755)
+  runnable(join(bin, 'gh'))
   mode('ok')
   issues([])
   // Only the stand-in gh, and the system's git: the real gh of this Mac is never run.
-  process.env.PATH = `${bin}:/usr/bin:/bin`
+  process.env.PATH = pathWith(bin, SYSTEM_PATH)
   repo = newRepo(join(dir, 'shop_service'), `git@github.com:${REPO}.git`)
   db = openStore(join(dir, 'board.db'))
   list = new IntakeList(db, { gh, repos: intakeRepos })
@@ -178,7 +181,10 @@ describe('listing', () => {
 
   it('gh is not installed', async () => {
     saveRepoIntake(db, REPO, { label: 'signoff' })
-    unlinkSync(join(bin, 'gh'))
+    for (const f of WINDOWS ? ['gh', 'gh.exe'] : ['gh']) unlinkSync(join(bin, f))
+    // Some systems have a real gh next to git, so only git and sh stay reachable.
+    if (!WINDOWS) for (const name of ['git', 'sh']) symlinkSync(execFileSync('/bin/sh', ['-c', `command -v ${name}`]).toString().trim(), join(bin, name))
+    process.env.PATH = WINDOWS ? pathWith(bin, SYSTEM_PATH) : bin
     expect(await list.refresh(repo)).toMatchObject([{ state: 'gh missing', problem: GH_MISSING, issues: [] }])
   })
 
@@ -437,7 +443,7 @@ describe('the background check', () => {
 })
 
 describe('what this code can do, read from its source', () => {
-  const src = (f: string): string => readFileSync(join(__dirname, '..', f), 'utf8')
+  const src = (f: string): string => readFileSync(join(slashed(__dirname), '..', f), 'utf8')
   const intake = src('intake.ts')
   const ipc = src('ipc-intake.ts')
 

@@ -1,18 +1,19 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { join } from '../../shared/path'
 import { execFileSync } from 'child_process'
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'fs'
-import { tmpdir } from 'os'
-import { join } from 'path'
+import { mkdirSync, writeFileSync } from 'fs'
+
 import { describe, expect, it } from 'vitest'
 import { ensureUtf8Locale } from '../shell-env'
 import { addWorktree } from '../workspace'
+import { folderFor } from './any-system'
 
 const git = (cwd: string, ...args: string[]): string => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim()
 
 describe('worktrees and locale', () => {
   it('reuses a worktree an earlier failed start left on the same branch; refuses any other folder', async () => {
-    const parent = realpathSync(mkdtempSync(join(tmpdir(), 'wt-')))
+    const parent = folderFor('wt-')
     const root = join(parent, 'api-service')
     mkdirSync(root)
     git(root, 'init', '-q', '-b', 'main')

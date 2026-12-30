@@ -6,10 +6,18 @@ Built since 1.0.8 and not released yet. This list covers the editor's languages 
 the rest of the work since 1.0.8 is described in the pull request and will be written up here at release.
 
 ### New
+- **A website with documentation**, at https://signoff-ai.web.app: short clips of the app, a sample ticket to sign, an
+  honest comparison with a terminal, a step-by-step install guide and sixteen pages of documentation. The page the app opens to sign you in moved to /sign-in/; older versions still reach it.
 - **Signoff's own session host, now the default.** New sessions run in a small program that comes with the app instead of
   tmux: nothing to install, faster typing and screen updates, a crash can only touch one session, and a session opened in
   Terminal scrolls, selects and copies as usual, with no status bar. Running sessions stay where they are. tmux is still
   there: Settings → General → Where sessions run.
+- **Windows.** Signoff AI installs on Windows 10 (1809 or newer) and 11. Sessions run in Signoff's own host and go on when
+  the app closes. The installer has no paid certificate yet, so Windows asks once. Not on Windows yet: voice input,
+  Shortcuts links, one shared funes, Signoff from your own terminal, tmux, and Claude Code installed with npm.
+- **The old name goes.** On Windows and Linux the app keeps its data in a folder called `signoff-ai`. What it writes into your
+  shell file now says Signoff AI; the older text is found and replaced. On macOS the folder moves in a later version.
+- **Tests on macOS, Windows and Linux** run at GitHub for every pull request.
 - **Linux.** Signoff AI builds as a `.deb` and an AppImage, for Intel and ARM (Ubuntu 22.04, Debian 12 or newer).
   Build it on Linux with `npm run build:linux`. Shortcuts use Ctrl. Voice input, Siri and building your own copy stay
   on macOS. With no password store (GNOME Keyring or KWallet) the app says so and keeps no sign-in or signing key.
@@ -45,6 +53,10 @@ the rest of the work since 1.0.8 is described in the pull request and will be wr
 - **It learns what you do not need to be asked.** After you approve the same kind of go-ahead (commit, push, a build on this
   computer) 10 times in a row in a project, the app offers to stop asking for it there. Settings → Working with Claude →
   Stopped asking lists them, with "Ask me again". Deploys, merges, deletes, messages, money and secrets always ask.
+
+- **The maker hears about crashes.** When the app crashes, a window freezes or a chat cannot start, a short report goes out:
+  the error, where in the app it happened, your system and how often. Never your code, prompts, paths or names. Settings →
+  General → Account shows each one word for word, and turns them off.
 
 ### Better
 - Every go-ahead says what kind it is, so Full auto recognises "commit and push" and builds, and asks less.

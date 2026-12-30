@@ -1,15 +1,16 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { join } from '../../shared/path'
 import { existsSync, readFileSync, rmSync } from 'fs'
-import { join } from 'path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { buildEnv, CoreBuild, spawnRunner, TAIL_LINES, type BuildProgress } from '../core-build'
 import { commitFile, fakeCommand, git, newRepo, tempDir, write } from './core-fixtures'
+import { clear, pathWith } from './any-system'
 
 // SIGNOFF-59 step 6: the build pipeline of your private copy, with fake npm, electron-builder and codesign.
 const roots: string[] = []
 afterEach(() => {
-  for (const r of roots.splice(0)) rmSync(r, { recursive: true, force: true })
+  for (const r of roots.splice(0)) clear(r)
 })
 
 type Env = { FAIL_ON?: string; SLOW_ON?: string }
@@ -39,7 +40,7 @@ mkdir -p "$out/mac-arm64/Signoff AI.app/Contents" && echo built > "$out/mac-arm6
   const make = (env: Env = {}): { b: CoreBuild; progress: BuildProgress[]; lock: { hash: string | null } } => {
     const progress: BuildProgress[] = []
     const lock = { hash: null as string | null }
-    const run = spawnRunner({ ...process.env, PATH: `${bin}:${process.env.PATH}`, CALLS: calls, ...env })
+    const run = spawnRunner({ ...process.env, PATH: pathWith(bin, process.env.PATH), CALLS: calls, ...env })
     const b = new CoreBuild({ dir: repo, builds, log: join(builds, 'build.log'), run, lockHash: () => lock.hash, saveLockHash: (h) => { lock.hash = h }, onProgress: (p) => progress.push(p) })
     return { b, progress, lock }
   }

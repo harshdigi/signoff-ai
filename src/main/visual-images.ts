@@ -1,7 +1,8 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from 'fs'
-import { extname, isAbsolute, join, relative, sep } from 'path'
+import { extname, isAbsolute, join, realpathSync, relative, sep, slashed } from '../shared/path'
+import { existsSync, lstatSync, readFileSync, statSync } from 'fs'
+import { isInside } from '../shared/system-paths'
 
 // A local picture in a message (![chart](out/chart.png)), shown inline (SIGNOFF-61).
 // - Read here, in main, and handed to the window as a data: URL. The window's CSP stays as it is; remote images stay blocked.
@@ -17,7 +18,7 @@ export type ImageAnswer = { ok: true; url: string } | { ok: false; why: string }
 export type ImagePlaces = { folders: string[]; bases: string[]; scratch: string | null }
 
 const TYPES: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml' }
-const within = (top: string, path: string): boolean => path === top || path.startsWith(top + sep)
+const within = (top: string, path: string): boolean => slashed(path) === slashed(top) || isInside(top, path)
 
 // Whether the bytes are what the name says.
 export function isImage(type: string, bytes: Buffer): boolean {
@@ -47,7 +48,8 @@ const inScratch = (scratch: string | null, real: string): boolean =>
 // A file named in a message, when it is one the session may show: of one of these types (by its name), inside the
 // allowed folders once symlinks are followed. Its real path, or why not.
 export function allowedFile(src: string, places: ImagePlaces, types: Record<string, string>, what: string): { real: string; type: string; path: string } | { why: string } {
-  if (/^[a-z][a-z0-9+.-]*:/i.test(src)) return { why: 'Only local files are shown; remote images stay blocked' }
+  // Two letters or more: "C:" is a drive.
+  if (/^[a-z][a-z0-9+.-]+:/i.test(src)) return { why: 'Only local files are shown; remote images stay blocked' }
   let path = src
   try { path = decodeURIComponent(src) } catch { /* not percent-encoded: used as written */ }
   const type = types[extname(path).toLowerCase()]

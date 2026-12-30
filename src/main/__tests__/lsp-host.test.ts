@@ -1,21 +1,23 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { join, slashed } from '../../shared/path'
 import { spawn, type ChildProcessWithoutNullStreams } from 'child_process'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'fs'
-import { tmpdir } from 'os'
-import { join } from 'path'
+import { mkdirSync, writeFileSync } from 'fs'
+
 import { pathToFileURL } from 'url'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { commandOnPath, LspHost, MAX_EXITS, serverFor, spotsOf, type ServerRef } from '../lsp-host'
-import { chmodSync } from 'fs'
+
 import { serveAddonFile } from '../addon-scheme'
 import { folderHash } from '../addon-manifest'
 import { sha256File, type AddonApproval } from '../addon-approvals'
 import type { AddonInfo, AddonsState } from '../../shared/addon-api'
 import type { LspEvent } from '../../shared/lsp'
+import { clear, folderFor, runnable, pathWith } from './any-system'
+import { programName } from '../../shared/system-paths'
 
 // SIGNOFF-59 step 4: the language-server host, against a tiny fake server (fixtures/fake-lsp.mjs).
-const FAKE = join(__dirname, 'fixtures', 'fake-lsp.mjs')
+const FAKE = join(slashed(__dirname), 'fixtures', 'fake-lsp.mjs')
 const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 // program: what you approved, by absolute path (addon-approvals.ts). The tests start the fake server instead.
 const ref: ServerRef = { addonId: 'servers', hash: 'h1', spec: { id: 'fake', languages: ['ruby'], command: 'fake-lsp', args: ['--stdio'] }, program: { path: '/approved/bin/fake-lsp', args: ['--stdio'] } }
@@ -40,7 +42,7 @@ const makeHost = (idleMs = 60_000): LspHost => {
 const exited = (p: ChildProcessWithoutNullStreams): boolean => p.exitCode !== null || p.signalCode !== null
 
 beforeEach(() => {
-  dir = realpathSync(mkdtempSync(join(tmpdir(), 'lsp-host-')))
+  dir = folderFor('lsp-host-')
   roots = [join(dir, 'a'), join(dir, 'b')]
   for (const r of roots) { mkdirSync(join(r, 'lib'), { recursive: true }); writeFileSync(join(r, 'lib/a.rb'), 'class A\n  def go; end\nend\n') }
   events = []
@@ -51,7 +53,7 @@ afterEach(async () => {
   host?.killAll()
   host = null
   await wait(50)
-  rmSync(dir, { recursive: true, force: true })
+  clear(dir)
 })
 
 describe('language-server host', () => {
@@ -132,14 +134,14 @@ describe('who may run a server', () => {
     const bin = join(dir, 'bin')
     mkdirSync(bin)
     writeFileSync(join(bin, 'fake-lsp'), '#!/bin/sh\n')
-    chmodSync(join(bin, 'fake-lsp'), 0o755)
-    const program = { server: 'fake', command: 'fake-lsp', path: join(bin, 'fake-lsp'), args: ['--stdio'], sha256: sha256File(join(bin, 'fake-lsp')), addonHash: 'h1' }
+    runnable(join(bin, 'fake-lsp'))
+    const program = { server: 'fake', command: 'fake-lsp', path: join(bin, programName('fake-lsp')), args: ['--stdio'], sha256: sha256File(join(bin, programName('fake-lsp'))), addonHash: 'h1' }
     return { bin, approval: { hashes: ['h1'], manifestKey: 'k', permissions: ['process.spawn'], programs: [program], trustChanges: false, at: '' } }
   }
 
   it('a ready add-on with process.spawn and that server: the approved path is what starts', () => {
     const { bin, approval } = approved()
-    expect(serverFor(state(info({})), 'servers', 'fake', approval, bin)).toEqual({ ...ref, program: { path: join(bin, 'fake-lsp'), args: ['--stdio'] } })
+    expect(serverFor(state(info({})), 'servers', 'fake', approval, bin)).toEqual({ ...ref, program: { path: join(bin, programName('fake-lsp')), args: ['--stdio'] } })
   })
 
   it('refuses safe mode, a missing or not-ready add-on, no process.spawn, an unknown server, a program not approved', () => {
@@ -160,7 +162,7 @@ describe('who may run a server', () => {
 
 describe('LSP places', () => {
   it('Location, Location[] and LocationLink[]; outside the roots or unreadable left out', () => {
-    const r = realpathSync(mkdtempSync(join(tmpdir(), 'spots-')))
+    const r = folderFor('spots-')
     mkdirSync(join(r, 'x'))
     writeFileSync(join(r, 'x/a.ts'), 'one\n  two\n')
     const u = pathToFileURL(join(r, 'x/a.ts')).href
@@ -168,7 +170,7 @@ describe('LSP places', () => {
     expect(spotsOf([{ targetUri: u, targetSelectionRange: { start: { line: 0 } } }, { uri: 'file:///etc/hosts', range: { start: { line: 0 } } }, { uri: pathToFileURL(join(r, 'gone.ts')).href, range: { start: { line: 0 } } }], [r]).hits)
       .toEqual([{ root: r, path: 'x/a.ts', line: 1, text: 'one' }])
     expect(spotsOf(null, [r])).toEqual({ hits: [], truncated: false })
-    rmSync(r, { recursive: true, force: true })
+    clear(r)
   })
 })
 
@@ -177,10 +179,10 @@ describe('is a server installed', () => {
     const bin = join(dir, 'bin')
     mkdirSync(bin)
     writeFileSync(join(bin, 'srv'), '#!/bin/sh\n')
-    chmodSync(join(bin, 'srv'), 0o755)
+    runnable(join(bin, 'srv'))
     writeFileSync(join(bin, 'plain'), 'x')
-    expect([commandOnPath('srv', `/nowhere:${bin}`), commandOnPath('plain', bin), commandOnPath('srv', '/nowhere'), commandOnPath(join(bin, 'srv'), ''), commandOnPath('bin/srv', bin)])
-      .toEqual([join(bin, 'srv'), null, null, join(bin, 'srv'), null])
+    expect([commandOnPath('srv', pathWith('/nowhere', bin)), commandOnPath('plain', bin), commandOnPath('srv', '/nowhere'), commandOnPath(join(bin, 'srv'), ''), commandOnPath('bin/srv', bin)])
+      .toEqual([join(bin, programName('srv')), null, null, join(bin, programName('srv')), null])
   })
 
   it('icon theme fonts are served from an add-on folder', async () => {

@@ -1,13 +1,14 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { join } from '../../shared/path'
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { mkdtempSync } from 'fs'
-import { join } from 'path'
+
 import { OwnHost } from '../own-host'
 import { SessionHosts } from '../session-hosts'
 import { DEFAULTS, type HostKind } from '../settings'
 import { Tmux } from '../tmux'
 import { endLeftoverTestServers, endTestServer } from './test-tmux'
+import { HOST, hostFolder } from './any-system'
 
 beforeAll(endLeftoverTestServers)
 
@@ -19,7 +20,7 @@ let own: OwnHost
 let hosts: SessionHosts
 beforeEach(() => {
   kind = 'tmux'
-  own = new OwnHost(join(__dirname, '../../../resources/host/signoff-host'), mkdtempSync('/tmp/sh-'))
+  own = new OwnHost(HOST, hostFolder())
   hosts = new SessionHosts(new Tmux(join(__dirname, '../../../resources/tmux.conf'), socket), own, () => kind)
 })
 afterEach(() => {

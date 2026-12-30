@@ -1,16 +1,16 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { chmodSync, mkdtempSync, writeFileSync } from 'fs'
-import { tmpdir } from 'os'
-import { join } from 'path'
+import { join, tmpdir } from '../../shared/path'
+import { mkdtempSync, writeFileSync } from 'fs'
 import { describe, expect, it } from 'vitest'
 import { SpeechInput, type SpeechEvent } from '../speech'
+import { runnable } from './any-system'
 
 // A stand-in for resources/speech/signoff-speech: a shell script that prints the helper's JSON lines.
 const helper = (body: string): string => {
   const p = join(mkdtempSync(join(tmpdir(), 'speech-')), 'signoff-speech')
   writeFileSync(p, `#!/bin/sh\n${body}\n`)
-  chmodSync(p, 0o755)
+  runnable(p)
   return p
 }
 const run = (path: string, act: (s: SpeechInput) => void = () => {}): Promise<SpeechEvent[]> => new Promise((resolve) => {

@@ -1,9 +1,9 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { delimiter, homedir, join } from '../shared/path'
+import { programName } from '../shared/system-paths'
 import { execFile } from 'child_process'
 import { existsSync } from 'fs'
-import { homedir } from 'os'
-import { delimiter, join } from 'path'
 import { shellPathKnown } from './shell-env'
 
 // One-shot headless Claude runs (claude -p): Siri's `signoff ask`, the monitor's setup check and error checks.
@@ -13,7 +13,7 @@ import { shellPathKnown } from './shell-env'
 // A program from PATH; Shortcuts runs scripts with a short PATH, so also try where installers put programs.
 export function findOnPath(name: string, path = process.env.PATH ?? '', home = homedir()): string | null {
   for (const d of [...path.split(delimiter), join(home, '.local', 'bin'), '/opt/homebrew/bin', '/usr/local/bin'])
-    if (d && existsSync(join(d, name))) return join(d, name)
+    if (d && existsSync(join(d, programName(name)))) return join(d, programName(name))
   return null
 }
 export const findClaude = (path = process.env.PATH ?? '', home = homedir()): string | null => findOnPath('claude', path, home)

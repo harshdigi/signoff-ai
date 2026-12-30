@@ -24,37 +24,14 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "cli-common.h"
+
 #define SOCKET_NAME "signoff.sock"
+#ifdef __APPLE__
 #define DATA_DIR "/Library/Application Support/decision-ide/"
-
-// The variables the app accepts from a client (CLIENT_ENV in src/shared/cli-wire.ts).
-static const char *CLIENT_ENV[] = {"CLAUDE_CODE_SESSION_ID", "CLAUDECODE", "CLAUDE_PID", "DECISION_IDE_SESSION", "DECISION_IDE_APP", "DECISION_IDE_TMUX", NULL};
-
-typedef struct { char *p; size_t n, cap; } Buf;
-
-static void put(Buf *b, const char *s, size_t n) {
-  if (b->n + n + 1 > b->cap) {
-    b->cap = (b->n + n + 1) * 2;
-    b->p = realloc(b->p, b->cap);
-    if (!b->p) { fputs("signoff: out of memory\n", stderr); exit(1); }
-  }
-  memcpy(b->p + b->n, s, n);
-  b->n += n;
-  b->p[b->n] = 0;
-}
-static void puts_(Buf *b, const char *s) { put(b, s, strlen(s)); }
-
-// A JSON string. Bytes pass as they are (UTF-8); control characters, quotes and backslashes are escaped.
-static void put_json(Buf *b, const char *s) {
-  puts_(b, "\"");
-  for (const unsigned char *c = (const unsigned char *)s; *c; c++) {
-    char esc[8];
-    if (*c == '"' || *c == '\\') { esc[0] = '\\'; esc[1] = (char)*c; put(b, esc, 2); }
-    else if (*c < 0x20) { snprintf(esc, sizeof esc, "\\u%04x", *c); put(b, esc, 6); }
-    else put(b, (const char *)c, 1);
-  }
-  puts_(b, "\"");
-}
+#else
+#define DATA_DIR "/.config/signoff-ai/"
+#endif
 
 static int write_all(int fd, const char *p, size_t n) {
   while (n) {
@@ -74,31 +51,19 @@ static int socket_path(char *out, size_t cap) {
     if (snprintf(copy, sizeof copy, "%s", db) >= (int)sizeof copy) return -1;
     return snprintf(out, cap, "%s/%s", dirname(copy), SOCKET_NAME) < (int)cap ? 0 : -1;
   }
+#ifndef __APPLE__
+  const char *config = getenv("XDG_CONFIG_HOME"); // Electron keeps the app's data there too
+  if (config && *config) return snprintf(out, cap, "%s/signoff-ai/%s", config, SOCKET_NAME) < (int)cap ? 0 : -1;
+#endif
   const char *home = getenv("HOME");
   if (!home || !*home) return -1;
   return snprintf(out, cap, "%s%s%s", home, DATA_DIR, SOCKET_NAME) < (int)cap ? 0 : -1;
 }
 
-// The request line: what was typed, the folder it ran in, CLIENT_ENV, and this process's id.
 static void request_line(Buf *b, int argc, char **argv) {
   char cwd[4096];
   if (!getcwd(cwd, sizeof cwd)) cwd[0] = 0;
-  puts_(b, "{\"op\":\"run\",\"argv\":[");
-  for (int i = 1; i < argc; i++) { if (i > 1) puts_(b, ","); put_json(b, argv[i]); }
-  puts_(b, "],\"cwd\":");
-  put_json(b, cwd);
-  puts_(b, ",\"env\":{");
-  int first = 1;
-  for (const char **k = CLIENT_ENV; *k; k++) {
-    const char *v = getenv(*k);
-    if (!v) continue;
-    if (!first) puts_(b, ",");
-    first = 0;
-    put_json(b, *k); puts_(b, ":"); put_json(b, v);
-  }
-  char pid[64];
-  snprintf(pid, sizeof pid, "},\"pid\":%d}\n", (int)getpid());
-  puts_(b, pid);
+  put_request(b, argc, argv, cwd, (int)getpid(), -1);
 }
 
 // ---- hook statusline -------------------------------------------------------------------------------------------------
@@ -117,8 +82,6 @@ static void request_line(Buf *b, int argc, char **argv) {
 #define STATUSLINE_MAX_OUT (64 * 1024)    // what a status line prints
 #define SETTINGS_MAX (2 * 1024 * 1024)    // a settings file
 #define JSON_MAX_DEPTH 64
-// Closed: nothing was recorded. Slow: the reading may still have been recorded, so the line does not say it was not.
-#define NO_ANSWER_LINE "Signoff AI did not answer (closed or busy)\n"
 // Set for your own command, so a status line that calls this one again prints the app's line instead of looping.
 #define STATUSLINE_ENV "SIGNOFF_STATUSLINE"
 

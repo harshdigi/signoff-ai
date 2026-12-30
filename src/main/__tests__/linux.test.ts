@@ -1,8 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { join, tmpdir } from '../../shared/path'
 import { chmodSync, mkdtempSync, writeFileSync } from 'fs'
-import { tmpdir } from 'os'
-import { join } from 'path'
 import { describe, expect, it } from 'vitest'
 import { rowsIn, searchRows } from '../../renderer/src/ide/settings-sections'
 import { tmuxNote } from '../../renderer/src/ide/setup-copy'
@@ -12,6 +11,7 @@ import { sandboxOff } from '../linux-sandbox'
 import { terminalFor } from '../linux-terminal'
 import { loadKey } from '../signer'
 import { userShell } from '../user-shell'
+import { runnable } from './any-system'
 
 describe('on Linux', () => {
   it('shortcuts read as they are pressed there; a Mac keeps its signs', () => {
@@ -38,7 +38,7 @@ describe('on Linux', () => {
   it('Open in Terminal takes the first terminal installed, or says there is none', () => {
     const dir = mkdtempSync(join(tmpdir(), 'bin-'))
     expect(terminalFor('/s.command', dir)).toBeNull()
-    for (const n of ['xterm', 'gnome-terminal']) { writeFileSync(join(dir, n), ''); chmodSync(join(dir, n), 0o755) }
+    for (const n of ['xterm', 'gnome-terminal']) { writeFileSync(join(dir, n), ''); runnable(join(dir, n)) }
     expect(terminalFor('/s.command', `/nowhere:${dir}`)).toEqual({ command: 'gnome-terminal', args: ['--', '/s.command'] })
   })
   it('voice typing and Siri are hidden in Settings, also from its search', () => {

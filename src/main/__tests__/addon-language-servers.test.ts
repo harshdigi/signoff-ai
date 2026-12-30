@@ -1,7 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { dirname, join } from '../../shared/path'
 import { chmodSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'fs'
-import { dirname, join } from 'path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { AddonHost, type ConfirmApproval } from '../addon-host'
 import { checkManifest, manifestKey } from '../addon-manifest'
@@ -11,21 +11,24 @@ import { listAddons } from '../addon-check'
 import { serverFor } from '../lsp-host'
 import { tempAddonsDir, testSeal, writeAddon } from './addon-fixtures'
 import type { AddonManifest, LanguageServerSpec } from '../../shared/addon-api'
+import { clear, pathWith } from './any-system'
+import { programName } from '../../shared/system-paths'
 
 // SIGNOFF-59 step 4 and SIGNOFF-61 (audit M8): languageServers in addon.json, and each program allowed only as the
 // exact file, arguments and add-on content that the macOS dialog showed.
 const ts: LanguageServerSpec = { id: 'ts', languages: ['typescript'], command: 'typescript-language-server', args: ['--stdio'] }
 let dirs: string[] = []
-afterEach(() => { for (const d of dirs) rmSync(dirname(d), { recursive: true, force: true }); dirs = [] })
+afterEach(() => { for (const d of dirs) clear(dirname(d)); dirs = [] })
 const base = { id: 'srv', name: 'S', version: '1', api: 1, entry: 'main.js', description: '' }
 
+const SERVER = programName('typescript-language-server')
 // An add-ons folder, and a bin folder with a program in it that stands in for the language server.
 function setup(): { dir: string; bin: string; program: string; path: string; h: AddonHost; approvals: ApprovalStore; asked: ApprovalQuestion[]; answer: { ok: boolean; trust: boolean; then?: () => void }; confirm: ConfirmApproval } {
   const dir = tempAddonsDir()
   dirs.push(dir)
   const bin = join(dirname(dir), 'bin')
   mkdirSync(bin)
-  const program = join(bin, 'typescript-language-server')
+  const program = join(bin, SERVER)
   writeFileSync(program, '#!/bin/sh\necho v1\n')
   chmodSync(program, 0o755)
   const approvals = memoryApprovals()
@@ -107,14 +110,14 @@ describe('allowing a program', () => {
     // 2. Another program of that name comes first on PATH: refused, the approved one is not silently swapped.
     const other = join(dirname(bin), 'other')
     mkdirSync(other)
-    writeFileSync(join(other, 'typescript-language-server'), '#!/bin/sh\necho v2\n')
-    chmodSync(join(other, 'typescript-language-server'), 0o755)
-    await expect(start(`${other}:${bin}`)).rejects.toThrow(`typescript-language-server is now ${join(other, 'typescript-language-server')}, not the ${program} you approved.`)
+    writeFileSync(join(other, SERVER), '#!/bin/sh\necho v2\n')
+    chmodSync(join(other, SERVER), 0o755)
+    await expect(start(pathWith(other, bin))).rejects.toThrow(`typescript-language-server is now ${join(other, SERVER)}, not the ${program} you approved.`)
     // A symlink put in its place: the path is the same, the file it leads to is not.
     rmSync(program)
-    symlinkSync(join(other, 'typescript-language-server'), program)
+    symlinkSync(join(other, SERVER), program)
     expect(await start()).toEqual({ path: program, args: ['--stdio'] }) // same bytes as approved in step 1's review: still that program
-    writeFileSync(join(other, 'typescript-language-server'), '#!/bin/sh\necho v3\n')
+    writeFileSync(join(other, SERVER), '#!/bin/sh\necho v3\n')
     await expect(start()).rejects.toThrow('changed since you approved it')
     await h.review('srv', confirm)
 

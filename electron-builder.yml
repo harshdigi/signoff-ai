@@ -9,18 +9,25 @@ files:
   - '!**/.vscode/*'
   - '!src/*'
   - '!electron.vite.config.{js,ts,mjs,cjs}'
+  - '!vitest.config.ts'
   - '!{.eslintcache,eslint.config.mjs,.prettierignore,.prettierrc.yaml,dev-app-update.yml,CHANGELOG.md,README.md}'
   - '!{.env,.env.*,.npmrc,pnpm-lock.yaml}'
   - '!{tsconfig.json,tsconfig.node.json,tsconfig.web.json}'
   - '!*.tsbuildinfo'
   - '!scripts/**'
-  - '!out/linux-native/**'
-  # better-sqlite3: only the prebuilt binaries for this platform are needed at run time, not its C sources.
+  - '!out/{linux-native,windows-native}/**'
+  # Sources, the website and notes: the app does not read them. Logs: one written here while packaging damages the archive.
+  - '!{native,firebase,docs,.github,dist}/**'
+  - '!**/*.log'
+  - '!release-access.json'
+  # better-sqlite3 and node-pty: not their C sources, local builds or debug files. Their prebuilt binaries: the target
+  # system's own. ${os} is mac, linux or win; the files say darwin, linux and win32, so the Mac's are named as well.
+  # - One list for all systems: a second one under mac, linux or win makes electron-builder pack everything again.
+  - '!node_modules/better-sqlite3/prebuilds/!(${os}-*|${os}32-x64|darwin-*).node'
+  - '!node_modules/node-pty/prebuilds/!(${os}-*|${os}32-x64|darwin-*)/**'
+  - '!node_modules/node-pty/**/*.pdb'
   - '!node_modules/better-sqlite3/{deps,src,build}/**'
-  - '!node_modules/better-sqlite3/prebuilds/!(${platform}-*).node'
-  # node-pty: use its prebuilt binary for each architecture, not the local arm64-only build.
   - '!node_modules/node-pty/build/**'
-  - '!node_modules/node-pty/prebuilds/!(${platform}-*)/**'
 # Run as ordinary files: by Claude Code (the plugin and its signoff client), by the app's utility process (out/cli),
 # or loaded by it (SQLite).
 asarUnpack:
@@ -28,13 +35,16 @@ asarUnpack:
   - out/cli/**
   - node_modules/better-sqlite3/**
   - node_modules/node-pty/**
+# Windows: npm run build:win, on Windows or on any system with mingw-w64. Not signed: Windows asks before the first start.
 win:
-  executableName: decision-ide
+  executableName: signoff-ai
+  target:
+    - nsis
 nsis:
   artifactName: ${name}-${version}-setup.${ext}
   shortcutName: ${productName}
   uninstallDisplayName: ${productName}
-  createDesktopShortcut: always
+  createDesktopShortcut: true
 # Electron's built-in switches, set at package time (see SECURITY.md):
 # - runAsNode is off (SIGNOFF-61): the app's binary cannot be run as plain Node (ELECTRON_RUN_AS_NODE). The signoff
 #   command, every Claude Code hook, Terminal integration and the Shortcuts command go through signoff-cli, a small
