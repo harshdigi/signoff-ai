@@ -73,7 +73,7 @@ main() {
 
   say ""
   say "Installed Signoff AI $(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$TARGET/Contents/Info.plist") in $dir."
-  say "To update later, run the same command. To remove it, drag the app to the Trash."
+  say "To update later, run the same command. To remove it: https://signoff-ai.web.app/install/#remove"
   [ -n "${SIGNOFF_NO_OPEN:-}" ] || open "$TARGET"
 }
 
