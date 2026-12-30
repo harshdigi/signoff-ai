@@ -41,7 +41,7 @@
 <pre class="output" tabindex="0">Downloading Signoff AI (about 230 MB)...
 Checksum matches.
 Installed Signoff AI in /Applications.
-To update later, run the same command. To remove it, drag the app to the Trash.</pre>
+To update later, run the same command. To remove it: https://signoff-ai.web.app/install/#remove</pre>
 <p>The command downloads the latest release from GitHub, checks that it is the published file, and puts it in Applications. It never asks for your password. <a href="https://github.com/harshdigi/signoff-ai/blob/main/firebase/site/install.sh">Read the script</a> first if you like.</p></li>
 <li><h3>Open the app</h3><p>Press ⌘ Space, type <b>Signoff AI</b>, press Return. macOS does not stop an app installed this way. Go on with <a href="#first">the first start</a>.</p></li>
 </ol>
@@ -103,8 +103,14 @@ To update later, run the same command. To remove it, drag the app to the Trash.<
 <ol><li>Let running sessions finish. Updating quits the app and stops them. Their conversations are kept.</li><li>Install the new version the same way as the first time.</li><li>Open the app.<span data-os="mac"> If macOS asks again for access to a folder, press <b>Allow</b>.</span></li></ol>
 
 <h2 id="remove">Remove</h2>
-<ol><li data-os="mac linux">If you turned on <b>Use Signoff from your own terminal</b>, undo it first in <b>Settings → Claude's toolbox</b>. If you share the memory tool between sessions, set it back there too.</li><li data-os="mac">Quit the app and drag it from Applications to the Trash.</li><li data-os="windows">Quit the app, then Settings → Apps → <b>Installed apps</b> → Signoff AI → <b>Uninstall</b>.</li><li data-os="linux">Quit the app, then <code>sudo apt remove signoff-ai</code>, or delete the AppImage.</li>
-<li>To delete its data as well, remove <code data-os="mac">~/Library/Application Support/decision-ide/</code><code data-os="windows">%APPDATA%\signoff-ai</code><code data-os="linux">~/.config/signoff-ai/</code>.<span data-os="mac"> The folder still has the app's first name, Decision IDE. It belongs to Signoff AI.</span> This deletes the saved conversations, questions and answers in the app.</li></ol>
+<div data-os="mac">
+<p>Open the Terminal app, paste this and press Return. It shows everything it will remove, and waits until you type <b>remove</b>.</p>
+<div class="command plain"><code>curl -fsSL https://signoff-ai.web.app/remove.sh | bash</code><button type="button" data-copy>Copy</button></div>
+<ul><li>It ends the app's sessions, undoes what the app changed for Claude Code, and deletes the app and its data.</li><li>This deletes the saved conversations, questions and answers in the app. To keep them, end the command with <code>bash -s -- --keep-data</code> instead of <code>bash</code>.</li></ul>
+<p>It never asks for your password. <a href="/remove.sh">Read the script</a> first if you like.</p>
+</div>
+<ol data-os="windows linux"><li data-os="linux">If you turned on <b>Use Signoff from your own terminal</b>, undo it first in <b>Settings → Claude's toolbox</b>. If you share the memory tool between sessions, set it back there too.</li><li data-os="windows">Quit the app, then Settings → Apps → <b>Installed apps</b> → Signoff AI → <b>Uninstall</b>.</li><li data-os="linux">Quit the app, then <code>sudo apt remove signoff-ai</code>, or delete the AppImage.</li>
+<li>To delete its data as well, remove <code data-os="windows">%APPDATA%\signoff-ai</code><code data-os="linux">~/.config/signoff-ai/</code>. This deletes the saved conversations, questions and answers in the app.</li></ol>
 <p>Your projects, branches and Claude Code are not touched. To delete your account, see <a href="/docs/privacy/">Privacy</a>.</p>
 
 <h2 id="problems">When it does not work</h2>

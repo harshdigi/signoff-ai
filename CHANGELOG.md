@@ -14,6 +14,8 @@ A calmer first start. The downloads of 1.1.0 were replaced with this build; the 
   lose without it. Notifications and the microphone are asked for only after you press Allow.
 - **Claude suggests a team when the work calls for it.** It judges each piece of work itself and offers a setup such as Feature or
   Bug fix once, with the reason and the cost. Nothing starts unless you say yes, and small work is never interrupted.
+- **One command removes the app from a Mac**, with its data and its changes to Claude Code. It shows everything first and waits
+  until you type `remove`: https://signoff-ai.web.app/install/#remove
 - **Claude Code's first questions** have their own step in Setup, so the first chat starts without them.
 
 ### Better

@@ -106,6 +106,17 @@ When a new version also updates the board's format, the app first saves a copy n
 
 ## Uninstall
 
+**On a Mac**, run this in the Terminal app. It shows everything it will remove, waits until you type `remove`, and does all
+the steps below. [Read the script](firebase/site/remove.sh).
+
+```
+curl -fsSL https://signoff-ai.web.app/remove.sh | bash
+```
+
+To keep your conversations, questions and answers, end it with `| bash -s -- --keep-data`.
+
+**By hand**, or on Windows and Linux:
+
 1. If "Use Signoff from your own terminal" is on: Settings → Claude's toolbox → Undo. Otherwise its hooks, the launcher and the
    `claude` wrapper stay behind and point at an app that is gone.
 2. If funes is shared: Settings → Claude's toolbox → Memory tool → "One per session again". Otherwise the `funes` entry in `~/.claude.json`
