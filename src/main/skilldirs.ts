@@ -66,11 +66,12 @@ function children(dir: string, depth: number, out: string[]): void {
 export function trustedIn(home: string): (dir: string) => boolean {
   let projects: Record<string, { hasTrustDialogAccepted?: boolean }> = {}
   try {
-    projects = (JSON.parse(readFileSync(join(home, '.claude.json'), 'utf8')) as { projects?: typeof projects }).projects ?? {}
+    const kept = (JSON.parse(readFileSync(join(home, '.claude.json'), 'utf8')) as { projects?: typeof projects }).projects ?? {}
+    projects = Object.fromEntries(Object.entries(kept).map(([dir, p]) => [slashed(dir), p]))
   } catch {
     projects = {}
   }
-  return (dir) => projects[dir]?.hasTrustDialogAccepted === true || projects[repoRoot(dir) ?? '']?.hasTrustDialogAccepted === true
+  return (dir) => projects[slashed(dir)]?.hasTrustDialogAccepted === true || projects[repoRoot(dir) ?? '']?.hasTrustDialogAccepted === true
 }
 
 // The answer for a start folder is kept for KEEP_MS, while ~/.claude.json (the trust list) is unchanged, and until a

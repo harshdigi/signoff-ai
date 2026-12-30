@@ -30,6 +30,11 @@ export function appDataFolder(env: NodeJS.ProcessEnv = process.env, platform: No
   return env.XDG_CONFIG_HOME || join(home, '.config')
 }
 
+// The app's own folder in there.
+// - macOS keeps the app's first name, so nobody's questions and answers stay behind; it moves in a later version (SIGNOFF-75).
+// - The same names are in native/cli/signoff-cli.c and signoff-cli-win.c.
+export const dataFolderName = (platform: NodeJS.Platform = process.platform): string => (platform === 'darwin' ? 'decision-ide' : 'signoff-ai')
+
 // Windows calls it Path. Node reads it under any capitals from its own environment, but not from a copy, and copies are
 // what programs are started with. So it is renamed once, at the start of the app and of the signoff command.
 export function namePathPlainly(env: NodeJS.ProcessEnv = process.env, win = windows): void {

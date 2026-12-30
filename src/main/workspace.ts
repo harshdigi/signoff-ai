@@ -37,12 +37,13 @@ export function openFolder(db: Store, given: string): Workspace {
   return save(db, { ...w, current: path, recent: [path, ...w.recent.filter((p) => p !== path)].slice(0, MAX_RECENT) })
 }
 
-export function setTrust(db: Store, path: string, trusted: boolean): Workspace {
+export function setTrust(db: Store, given: string, trusted: boolean): Workspace {
+  const path = slashed(given)
   const w = getWorkspace(db)
   return save(db, { ...w, trusted: trusted ? [...new Set([...w.trusted, path])] : w.trusted.filter((p) => p !== path) })
 }
 
-export const isTrusted = (db: Store, path: string): boolean => getWorkspace(db).trusted.includes(path)
+export const isTrusted = (db: Store, path: string): boolean => getWorkspace(db).trusted.includes(slashed(path))
 
 // What a caller answers instead of running git in a folder that is not trusted yet (SIGNOFF-61).
 export const TRUST_FIRST = 'trust this folder first'

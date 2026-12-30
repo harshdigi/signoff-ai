@@ -43,7 +43,7 @@ jobs:
       - run: git config --global user.name test && git config --global user.email test@example.invalid && git config --global init.defaultBranch main
       # Electron's own window sandbox on Linux needs its helper to belong to root.
       - if: runner.os == 'Linux'
-        run: sudo chown root node_modules/electron/dist/chrome-sandbox && sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
+        run: node node_modules/electron/install.js && sudo chown root node_modules/electron/dist/chrome-sandbox && sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
       - run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}npx vitest run --shard=${{ matrix.part }}/3
   package:
     strategy:

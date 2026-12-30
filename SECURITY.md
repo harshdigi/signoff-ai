@@ -20,7 +20,7 @@ SIGNOFF-60.
 5. The window gets no OS permissions except writing to the clipboard.
 6. The app never starts Claude with a permission-skipping flag or mode. A Claude terminal opened from the window may
    only name its conversation; it cannot add other flags.
-7. Links from outside (`decision-ide://`) only fill the chat box; they never run anything.
+7. Links from outside (`signoff://`, and the older `decision-ide://`) only fill the chat box; they never run anything.
 8. Your data folder is readable by you only.
 9. When Claude Code asks for permission, the request is shown in the app. Anything that sends data outside
    (messages, tickets, pushes, PRs) is then approved one at a time, never "for this chat". See the limits below.
@@ -155,7 +155,8 @@ Only these, each after the step named:
 
 ## Your data
 
-Everything is in `~/Library/Application Support/decision-ide/`, readable by you only:
+Everything is in `~/Library/Application Support/decision-ide/` (macOS), `%APPDATA%\signoff-ai` (Windows) or
+`~/.config/signoff-ai/` (Linux), readable by you only:
 
 - `board.db`: decisions, reviews with their diffs, permission requests with the full tool input, messages, settings,
   and a search index of your chats.

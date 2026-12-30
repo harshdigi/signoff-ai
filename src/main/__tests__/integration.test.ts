@@ -70,7 +70,7 @@ describe('terminal integration', () => {
     // Enabling again adds nothing twice.
     enableIntegration(home, state, app)
     expect(settings().hooks.SessionStart).toHaveLength(2)
-    expect(readFileSync(join(home, '.zshrc'), 'utf8').split('>>> Decision IDE') /* internal marker kept on purpose: existing installs are found by it */).toHaveLength(2)
+    expect(readFileSync(join(home, '.zshrc'), 'utf8').split('>>> Signoff AI')).toHaveLength(2)
 
     disableIntegration(home, state, app)
     expect(settings()).toEqual({
@@ -122,6 +122,21 @@ describe('terminal integration', () => {
     expect(readFileSync(rc, 'utf8')).toContain('tmux -L')
     writeFileSync(rc, 'export EDITOR=vim\n')
     expect(repairIntegration(home, state, own)).toBe(false)
+  })
+
+  it('files written while the app was called Decision IDE are still ours: repaired to the new name, and undone', () => {
+    enableIntegration(home, state, app)
+    const rc = join(home, '.zshrc'), launcher = join(home, '.local/bin/decide'), alias = join(home, '.local/bin/signoff')
+    const old = (text: string): string => text.replace('# Signoff AI terminal integration', '# Decision IDE terminal integration')
+      .replace('# >>> Signoff AI: claude runs in a shared session', '# >>> Decision IDE: claude runs in a shared tmux session').replace('# <<< Signoff AI <<<', '# <<< Decision IDE <<<')
+    const age = (): void => { for (const f of [rc, launcher, alias]) { const now = readFileSync(f, 'utf8'); writeFileSync(f, old(now)); expect(old(now)).not.toBe(now) } }
+    age()
+    expect(repairIntegration(home, state, app)).toBe(true)
+    for (const f of [rc, launcher, alias]) expect(readFileSync(f, 'utf8')).not.toContain('Decision IDE')
+    expect(readFileSync(rc, 'utf8').split('claude() {')).toHaveLength(2)
+    age()
+    disableIntegration(home, state, app)
+    expect([existsSync(launcher), existsSync(alias), readFileSync(rc, 'utf8').includes('claude() {')]).toEqual([false, false, false])
   })
 
   it.each(['zsh', 'bash'])('in %s, claude runs on the own host at the window\'s size and outlives it; when it cannot, it says so and runs on its own', async (shell) => {
