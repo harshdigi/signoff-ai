@@ -1,8 +1,9 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'fs'
-import { basename, dirname, join, relative, sep } from 'path'
+import { basename, dirname, join } from 'path'
 import { realFolder } from '../shared/session-folder'
+import { isInside, relativePath, slashed } from '../shared/system-paths'
 import { worktreePlace } from '../shared/worktree-place'
 import { runGit, runGitBytes } from './git-run'
 import type { KeptChangeSets } from './kept-change-sets'
@@ -29,7 +30,8 @@ function save(db: Store, w: Workspace): Workspace {
   return w
 }
 
-export function openFolder(db: Store, path: string): Workspace {
+export function openFolder(db: Store, given: string): Workspace {
+  const path = slashed(given)
   if (!existsSync(path) || !statSync(path).isDirectory()) throw new Error(`not a folder: ${path}`)
   const w = getWorkspace(db)
   return save(db, { ...w, current: path, recent: [path, ...w.recent.filter((p) => p !== path)].slice(0, MAX_RECENT) })
@@ -54,7 +56,7 @@ export const TRUST_FIRST = 'trust this folder first'
 export function gitAllowed(db: Store, path: string): boolean {
   const w = getWorkspace(db)
   if (!w.current || w.trusted.includes(w.current)) return true
-  const inside = (p: string, dir: string): boolean => p === dir || p.startsWith(dir + sep)
+  const inside = (p: string, dir: string): boolean => p === dir || isInside(dir, p)
   return !inside(path, w.current) && !inside(realFolder(path), realFolder(w.current))
 }
 
@@ -209,8 +211,8 @@ export async function unpushedCommits(path: string, saved: string[]): Promise<nu
 
 // Other registered worktrees inside this one: `git worktree remove` would delete them with it, without a word.
 export async function nestedWorktrees(path: string): Promise<string[]> {
-  const inside = realpathSync(path) + '/'
-  return (await listWorktrees(path)).map((t) => t.path).filter((p) => p.startsWith(inside))
+  const inside = realpathSync(path)
+  return (await listWorktrees(path)).map((t) => t.path).filter((p) => isInside(inside, p))
 }
 
 // Folders git ignores that hold nothing of yours: dependencies, caches, logs, build output. A worktree may go with them.
@@ -327,7 +329,7 @@ export async function reposOf(files: string[]): Promise<{ byRoot: Map<string, Se
     const root = await tryGit(dir, ['rev-parse', '--show-toplevel'])
     if (!root) { outside.push(f); continue }
     // git reports real paths (/private/var...), Claude Code may not (/var...).
-    const rel = relative(root, join(realpathSync(dir), f.slice(dir.length)))
+    const rel = relativePath(root, join(realpathSync(dir), f.slice(dir.length)))
     if (!byRoot.has(root)) byRoot.set(root, new Set())
     byRoot.get(root)!.add(rel)
   }

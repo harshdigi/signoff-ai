@@ -7,8 +7,10 @@ out
 resources/speech/signoff-speech
 # Built from native/cli by scripts/build-cli.mjs
 resources/decision-protocol/bin/signoff-cli
+resources/decision-protocol/bin/*.exe
 # Built from native/host by scripts/build-cli.mjs
 resources/host/signoff-host
+resources/host/*.exe
 *.tsbuildinfo
 .eslintcache
 *.log*

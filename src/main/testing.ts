@@ -1,5 +1,6 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { isInside, relativePath } from '../shared/system-paths'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'fs'
 import { tmpdir } from 'os'
 import { basename, dirname, join } from 'path'
@@ -142,7 +143,7 @@ export function parseReport(fw: Framework, root: string, text: string): { exampl
   const j = data as JestJson
   const examples: Example[] = (j.testResults ?? []).flatMap((r) => (r.assertionResults ?? []).map((a) => ({
     name: a.fullName, status: a.status === 'passed' ? 'passed' : a.status === 'failed' ? 'failed' : 'pending',
-    file: r.name.startsWith(root + '/') ? r.name.slice(root.length + 1) : r.name, line: a.location?.line ?? null,
+    file: isInside(root, r.name) ? relativePath(root, r.name) : r.name, line: a.location?.line ?? null,
     message: a.failureMessages?.length ? a.failureMessages.join('\n').slice(0, 4000) : null
   } as Example)))
   return { examples, summary: `${j.numPassedTests ?? 0} passed, ${j.numFailedTests ?? 0} failed, ${j.numPendingTests ?? 0} pending` }

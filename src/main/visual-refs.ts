@@ -1,7 +1,8 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { relativePath } from '../shared/system-paths'
 import { existsSync, statSync } from 'fs'
-import { isAbsolute, join, normalize, relative, sep } from 'path'
+import { isAbsolute, join, normalize, sep } from 'path'
 import { symbolsIn } from '../shared/code-symbol'
 import { foundAt, NEAR } from '../shared/project-map'
 import { parseRef, type RefCheck } from '../shared/visual-blocks'
@@ -25,7 +26,7 @@ function locate(roots: string[], folder: string, path: string): Found | 'outside
   const isFile = (p: string): boolean => existsSync(p) && statSync(p).isFile()
   const inRoots = (abs: string): Found | 'outside' | null => {
     const root = roots.find((r) => within(r, abs))
-    return !root ? 'outside' : isFile(abs) ? { root, path: relative(root, abs) } : null
+    return !root ? 'outside' : isFile(abs) ? { root, path: relativePath(root, abs) } : null
   }
   if (isAbsolute(path)) return inRoots(normalize(path))
   const root = roots.find((r) => isFile(join(r, path)))

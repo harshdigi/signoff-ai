@@ -4,7 +4,7 @@ import { BoardError } from '../shared/board'
 import type { Failures } from './failures'
 import { recording } from './failure-watch'
 import { terminalFor } from './linux-terminal'
-import { userShell } from './user-shell'
+import { shellCommandArgs, userShell } from './user-shell'
 import { signerGateSeal } from './gate-runner'
 import { ticketCostOf } from './cost-facts'
 import { costReportLines } from '../shared/session-cost'
@@ -25,8 +25,10 @@ import { isAppWorktree } from '../shared/worktree-place'
 import { moveSession, removeSessionWorktree, restoreSessionFolder, sessionWorktree, unsavedWords } from './session-folder'
 import { readCatalog } from './catalog'
 import { AREA_NAMES, SUGGESTED } from '../shared/sensitive'
-import { buildArgs, excludeOut, GRAPH_FILE, graphifyBin, unsetModelKeys } from '../shared/graph'
+import { buildArgs, excludeOut, GRAPH_FILE, graphifyBin, safeEnv } from '../shared/graph'
 import { agyBin } from './agy'
+import { isInside, slashed } from '../shared/system-paths'
+import { sessionHostKind } from './session-hosts'
 import { onBack, onScreen, setOnScreen, setViewing } from './visibility'
 import { defineCheck } from './checks'
 import { RepoWatch } from './repo-watch'
@@ -295,7 +297,7 @@ export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalMana
   ipcMain.handle('ws:pickDir', async () => {
     const w = window()
     const r = w ? await dialog.showOpenDialog(w, { properties: ['openDirectory'] }) : null
-    return r && !r.canceled ? r.filePaths[0] ?? null : null
+    return r && !r.canceled && r.filePaths[0] ? slashed(r.filePaths[0]) : null
   })
 
   // Tasks of the open folder and each repo inside it, plus run commands added for them (runs.ts).
@@ -339,6 +341,7 @@ export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalMana
   }
   ipcMain.handle('integration:plan', () => integrationPlan(homedir(), integrationState(), where()))
   ipcMain.handle('integration:enable', () => {
+    if (process.platform === 'win32') throw new Error('Using Signoff from your own terminal does not work on Windows yet. Sessions you start in the app do.')
     // The board is found from the prototype's hooks, so read it before they are replaced; copy only once that worked.
     const board = integrationPlan(homedir(), integrationState(), where()).prototypeBoard
     const plan = enableIntegration(homedir(), integrationState(), where())
@@ -348,7 +351,7 @@ export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalMana
   // Tests run in a worktree git lists for the open folder (IDE/D16 E), or in a git repo inside the open folder
   // (a session's files may live in one when the folder itself is not a repo). Nothing outside the folder.
   const worktree = async (root: string): Promise<{ root: string; changed: string[] }> => {
-    const inside = root.startsWith(folder() + '/')
+    const inside = isInside(folder(), root)
     // Only this worktree is read: the spec list asks once per repo, and reading all 79 worktrees each time was the
     // main source of git bursts (SIGNOFF-55).
     const set = (await worktreeChanges(folder(), root, 'branch', sessionBase)) ??
@@ -485,7 +488,7 @@ export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalMana
   // Visual blocks: the file:line they cite and the local pictures they show, from the same roots.
   registerVisualsIpc({ folder: gitFolder, cwdOf, roots: async (session) => { const open = gitFolder(); return open ? sessionRoots(open, session) : [] } })
   // First-run setup (IDE/D16 H). Each action runs in a visible terminal tab, only when the user clicks.
-  ipcMain.handle('setup:check', () => checkSetup(getSettings(db).sessionHost === 'own'))
+  ipcMain.handle('setup:check', () => checkSetup(sessionHostKind(getSettings(db).sessionHost) === 'own'))
   ipcMain.handle('setup:installClaude', () => {
     const c = installCommand(process.platform)
     return { ...terms.spawn({ command: c.shell, args: c.args, closeAfterExit: true }), title: 'Install Claude Code' }
@@ -565,7 +568,7 @@ export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalMana
     return { installed: !!bin, repo: top, built: file && existsSync(file) ? statSync(file).mtime.toISOString() : null }
   })
   ipcMain.handle('graph:install', () => ({
-    ...terms.spawn({ command: userShell(), args: ['-lc', `${process.platform === 'darwin' ? 'brew install uv && ' : ''}uv tool install graphifyy && ~/.local/bin/graphify --version`], closeAfterExit: true }), title: 'Install Graphify'
+    ...terms.spawn({ command: userShell(), args: process.platform === 'win32' ? shellCommandArgs('uv tool install graphifyy; ~/.local/bin/graphify --version') : ['-lc', `${process.platform === 'darwin' ? 'brew install uv && ' : ''}uv tool install graphifyy && ~/.local/bin/graphify --version`], closeAfterExit: true }), title: 'Install Graphify'
   }))
   ipcMain.handle('graph:build', async (_e, folder?: string | null) => {
     const bin = graphifyBin()
@@ -575,7 +578,7 @@ export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalMana
     if (!bin) throw new Error('graphify is not installed')
     if (!top) throw new Error(folder ? `not a git repo: ${folder}` : 'open a git repo first')
     excludeOut(top)
-    return { ...terms.spawn({ command: '/usr/bin/env', args: [...unsetModelKeys(process.env), 'GRAPHIFY_QUERY_LOG_DISABLE=1', bin, ...buildArgs(top, 'build')], cwd: top, closeAfterExit: true }), title: 'Build code graph' }
+    return { ...terms.spawn({ command: bin, args: buildArgs(top, 'build'), cwd: top, cleanEnv: safeEnv(process.env), closeAfterExit: true }), title: 'Build code graph' }
   })
   ipcMain.handle('integrations:remove', (_e, name: string, scope: Scope) => {
     if (!/^[A-Za-z0-9_-]{1,64}$/.test(name) || !SCOPES.includes(scope)) throw new Error('bad server name or scope')
@@ -651,6 +654,14 @@ export function registerIdeIpc(db: Store, chat: ChatManager, terms: TerminalMana
     mkdirSync(dir, { recursive: true })
     const file = join(dir, `${session}.command`)
     const attach = chat.attachCommand(session)
+    if (process.platform === 'win32') {
+      // A .cmd file opens in the user's terminal the same way. % is doubled: cmd would read it as a variable.
+      const script = join(dir, `${session}.cmd`)
+      writeFileSync(script, `@chcp 65001 >nul\r\n@${[attach.command, ...attach.args].map((a) => `"${a.replace(/%/g, '%%')}"`).join(' ')}\r\n`)
+      const failed = await shell.openPath(script)
+      if (failed) throw new Error(failed)
+      return
+    }
     writeFileSync(file, `#!/bin/sh\nexec ${[attach.command, ...attach.args].map((a) => `'${a.replace(/'/g, `'\\''`)}'`).join(' ')}\n`)
     chmodSync(file, 0o755)
     if (process.platform === 'linux') {

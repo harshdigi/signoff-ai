@@ -1,6 +1,7 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import type { HostedPane } from './session-host'
+import { programOf } from '../shared/process-list'
 import { basename } from 'path'
 
 // The processes the app runs, for the Background view (SIGNOFF-39-PROCS/D1, D3).
@@ -23,7 +24,7 @@ export type Context = {
   session: (id: string) => { title: string | null; live: boolean } | null
 }
 
-// `ps -A -o pid=,ppid=,pcpu=,rss=,etime=,command=`
+// The listing of shared/process-list.ts.
 export function parsePs(out: string): Row[] {
   const rows: Row[] = []
   for (const line of out.split('\n')) {
@@ -75,7 +76,7 @@ const HELPER_NAMES: Record<string, string> = { renderer: 'Window', 'gpu-process'
 function tools(list: Row[]): Tool[] {
   const by = new Map<string, Tool>()
   for (const r of list) {
-    const name = basename(r.command.split(/\s+/)[0])
+    const name = programOf(r.command)
     const t = by.get(name) ?? { name, count: 0, memMB: 0 }
     t.count++
     t.memMB += r.mem / 1024

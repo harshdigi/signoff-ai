@@ -1,5 +1,6 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { namePathPlainly } from '../shared/system-paths'
 import { userShell } from './user-shell'
 import { execFile } from 'child_process'
 
@@ -19,7 +20,8 @@ export const shellPathKnown = (): Promise<void> => known
 // then: runs once PATH is set (or kept), before anything waiting on it.
 export function loadShellPath(then: () => void = () => {}, env: NodeJS.ProcessEnv = process.env, read: ReadPath = fromLoginShell): Promise<void> {
   known = new Promise<void>((resolve) => {
-    if (process.platform === 'win32') return resolve()
+    // Windows gives every program your PATH already.
+    if (process.platform === 'win32') { namePathPlainly(env); return resolve() }
     read(userShell(env), (e, out) => {
       const path = e ? null : out.split('__PATH__').pop()
       if (e) console.error('could not read PATH from the login shell:', e.message)

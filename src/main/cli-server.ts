@@ -1,17 +1,18 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { chmodSync, existsSync, mkdirSync, rmSync, statSync, unlinkSync, writeFileSync } from 'fs'
+import { existsSync, mkdirSync, rmSync, statSync, unlinkSync, writeFileSync } from 'fs'
 import { connect, createServer, type Server, type Socket } from 'net'
 import { homedir } from 'os'
 import { join } from 'path'
 import { randomBytes } from 'crypto'
 import type { Readable } from 'stream'
+import { listenAt, socketAddress } from '../shared/local-socket'
 import { PERMISSION_WAIT_MS } from '../shared/approvals'
 import { ALIVE_MS, CLIENT_ENV, exitFrame, frame, FRAME, type DeliveryReply, type GateReply, type PermissionAsk, type Request } from '../shared/cli-wire'
 import { PROOF_KINDS, type ProofKind, type Who } from '../shared/proof'
 
 // The app's end of the signoff command (shared/cli-wire.ts; SIGNOFF-61, finding H7).
-// - Listens on a unix socket in the data folder (the folder is 700, the socket 600: your macOS user only).
+// - Listens on a socket in the data folder (the folder is 700, the socket 600: your macOS user only).
 // - A command runs as a child of the app (out/cli/decide.cjs), with the folder the client ran in. Its environment is
 //   the app's, plus the few variables a client may set (CLIENT_ENV).
 // - Done here, without a child: status hooks (they fire on every tool call), the status line (after every reply),
@@ -113,7 +114,7 @@ export class CliServer {
   async start(): Promise<boolean> {
     if (existsSync(this.path)) {
       const taken = await new Promise<boolean>((res) => {
-        const probe = connect(this.path)
+        const probe = connect(socketAddress(this.path))
         probe.once('connect', () => { probe.destroy(); res(true) })
         probe.once('error', () => res(false))
       })
@@ -127,8 +128,7 @@ export class CliServer {
     const server = createServer({ allowHalfOpen: true }, (socket) => this.connect(socket))
     this.server = server
     server.on('error', (e) => this.deps.log(`signoff socket: ${e.message}`))
-    await new Promise<void>((res) => server.listen(this.path, res))
-    chmodSync(this.path, 0o600)
+    await listenAt(server, this.path)
     return true
   }
 
@@ -149,6 +149,8 @@ export class CliServer {
     let request: Request | null = null
     let inputDone: () => void = () => {}
     const input = new Promise<void>((res) => { inputDone = res })
+    // A client that said how much input it sends has sent it all.
+    const counted = (): void => { if (request?.op === 'run' && request.stdinBytes !== undefined && stdinBytes >= request.stdinBytes) inputDone() }
     const fail = (message: string): void => {
       if (socket.destroyed) return
       socket.write(frame(FRAME.err, `signoff: ${message}\n`))
@@ -171,6 +173,7 @@ export class CliServer {
         } catch {
           return fail('bad request')
         }
+        counted()
         void this.serve(socket, request, () => input.then(() => Buffer.concat(stdin).toString('utf8'))).catch((e: unknown) => {
           this.deps.log(`signoff socket: ${(e as Error).message}`)
           fail((e as Error).message)
@@ -180,6 +183,7 @@ export class CliServer {
       stdinBytes += d.length
       if (stdinBytes > MAX_STDIN) return fail('input too long')
       stdin.push(d)
+      counted()
     })
     // A client that went away (Ctrl-C, a hook that timed out) shows only when the app writes to it.
     const beat = setInterval(() => { if (!socket.destroyed) socket.write(frame(FRAME.alive, '')) }, ALIVE_MS)

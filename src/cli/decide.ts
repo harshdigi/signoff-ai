@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { execFileSync, spawnSync } from 'child_process'
 import { existsSync, readFileSync, realpathSync } from 'fs'
-import { basename, dirname, join, relative, resolve } from 'path'
+import { basename, dirname, isAbsolute, join, resolve } from 'path'
 import { parseArgs } from 'util'
 import { openStore, type Store } from '../main/store'
 import { addonsDir, dataDir, dbPath } from './db-path'
@@ -16,6 +16,8 @@ import { search } from '../shared/memory'
 import { syncBoard } from '../main/store/import-board'
 import { getSettings } from '../main/settings'
 import { addedLines, labelledPoints, match, rulesFor, unlabelled, type Hit } from '../shared/sensitive'
+import { processList, programOf } from '../shared/process-list'
+import { isInside, namePathPlainly, relativePath, slashed } from '../shared/system-paths'
 import { GRAPH_FILE, graphBrief, graphifyBin, hasGraph, impactOf, refresh, safeEnv } from '../shared/graph'
 import { acceptByClaude, autonomyBrief, delegate, DISCUSS_BRIEF, getAutonomy, getDiscuss, CHAT_SETTLED_NEEDS_CARD, latestPlan, PLAN_ITEM, whyNotSelfAnswer, type Signed, kindsOf, LOCKED, NO_KIND, PHASES } from '../shared/autonomy'
 import { allowedHere } from '../shared/standing'
@@ -260,6 +262,17 @@ function claudePid(): string | null {
   if (process.env.CLAUDE_PID) return process.env.CLAUDE_PID
   // Run by the app for a client (main/cli-server.ts): the walk starts at the client, not at the app.
   let cur = process.env.SIGNOFF_CLIENT_PID || String(process.ppid)
+  if (process.platform === 'win32') {
+    const listing = processList()
+    const all = new Map(run(listing.command, listing.args).split('\n').map((l) => /^\s*(\d+)\s+(\d+)(?:\s+\S+){3}\s+(.*)$/.exec(l)).flatMap((m) => (m ? [[m[1], { parent: m[2], command: m[3] }]] : [])))
+    for (let i = 0; i < 8; i++) {
+      const at = all.get(cur)
+      if (!at) return null
+      if (programOf(at.command) === 'claude') return cur
+      cur = at.parent
+    }
+    return null
+  }
   for (let i = 0; i < 6; i++) {
     const row = run('ps', ['-o', 'ppid=,comm=', '-p', cur]).trim().split(/\s+(.*)/)
     if (row.length < 2 || !row[0]) return null
@@ -270,6 +283,7 @@ function claudePid(): string | null {
 }
 
 const ttyOf = (pid: string | null): string | null => {
+  if (process.platform === 'win32') return null // no terminal devices there
   const t = pid ? run('ps', ['-o', 'tty=', '-p', pid]) : ''
   return t && t !== '??' && t !== '?' ? '/dev/' + t : null
 }
@@ -415,9 +429,9 @@ async function hook(db: Store, event: string | undefined, terminal = false): Pro
   if (event === 'session-start') {
     if (input.cwd) process.chdir(input.cwd)
     // A folder moved with register --cwd survives restarts while it is inside the folder Claude runs in (SIGNOFF-29/D2).
-    const here = process.cwd()
+    const here = slashed(process.cwd())
     const kept = (db.prepare('SELECT cwd FROM sessions WHERE id = ?').get(input.session_id) as { cwd: string | null } | undefined)?.cwd
-    const inside = !!kept && existsSync(kept) && realpathSync(kept).startsWith(here + '/')
+    const inside = !!kept && existsSync(kept) && isInside(here, realpathSync(kept))
     // $HOME or a folder outside git: Claude Code started away from the session's folder (it was gone). The recorded
     // folder and transcript stay, so the session is not moved to the stand-in.
     const fallback = isFallbackFolder(kept ?? null, here)
@@ -1058,7 +1072,7 @@ ${LOCKED.map((i) => `  ${i.id}: ${i.label}`).join('\n')}
         if (!words[0]) throw new Usage('signoff docs for <file>')
         const abs = resolve(words[0])
         const top = run('git', ['-C', dirname(abs), 'rev-parse', '--show-toplevel'])
-        const file = top ? relative(top, existsSync(abs) ? realpathSync(abs) : abs) : words[0]  // git prints real paths
+        const file = top ? relativePath(top, existsSync(abs) ? realpathSync(abs) : abs) : words[0]  // git prints real paths
         const hits = anchorsFor(indexDocs(dir).anchors, file)
         if (!hits.length) { console.log(`No flow doc is anchored on ${file}. Try: signoff docs find <words>`); return 0 }
         for (const a of hits) console.log(`${a.doc}:${a.docLine}  [${a.heading || 'top'}]  -> ${a.file}${a.start ? `:${a.start}${a.end && a.end !== a.start ? `-${a.end}` : ''}` : ''}`)
@@ -1142,7 +1156,7 @@ function mapCmd(db: Store, sub: string | undefined, o: MapOpts, sid: () => strin
     const line = Number(need('line'))
     if (!Number.isInteger(line) || line < 1) throw new Usage('--line is a line number')
     const given = need('file')
-    const file = given.startsWith('/') ? relative(top, given) : given.replace(/^\.\//, '')
+    const file = isAbsolute(given) ? relativePath(top, given) : slashed(given).replace(/^\.\//, '')
     if (o.reason !== undefined && !o.suggested) throw new Usage('--reason goes with --suggested')
     const suggested = o.suggested ? { reason: need('reason') } : undefined
     const verified = foundAt(top, file, line, need('name'))
@@ -1283,6 +1297,7 @@ function printReview(db: Store, rid: string): void {
 // Ends the process itself, once what it printed is out. Run by the app (an Electron utility process, main/cli-child.ts)
 // the command would otherwise never end: the link to the app keeps such a process alive after its work is done.
 const end = (code: number): void => void process.stdout.write('', () => process.stderr.write('', () => process.exit(code)))
+namePathPlainly()
 main(process.argv.slice(2)).then(end, (e: unknown) => {
   const parseError = String((e as { code?: string }).code || '').startsWith('ERR_PARSE_ARGS')
   if (e instanceof b.BoardError || e instanceof Usage || parseError) {

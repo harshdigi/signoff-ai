@@ -6,6 +6,9 @@ import type { HostKind } from './settings'
 import type { TerminalProcess } from './terminals'
 import { TmuxMissing, type Tmux } from './tmux'
 
+// tmux does not run on Windows: sessions are always on Signoff's own host there, whatever was saved.
+export const sessionHostKind = (saved: HostKind, platform: NodeJS.Platform = process.platform): HostKind => (platform === 'win32' ? 'own' : saved)
+
 // Both hosts as one (SIGNOFF-70). The setting decides only where a new session starts; a running one stays on the host
 // it started on, and is found there by its name.
 export class SessionHosts implements SessionHost {

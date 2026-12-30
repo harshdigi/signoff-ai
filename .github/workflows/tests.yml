@@ -1,0 +1,57 @@
+# Signoff AI · written by harshdigi (https://github.com/harshdigi)
+# SPDX-License-Identifier: FSL-1.1-ALv2
+# Every check on real macOS, Windows and Linux machines: for each pull request, each push to main, and by hand before a release.
+# - A red system stops a release (docs/releasing).
+# - The packages made here only prove that packaging works: they have no sign-in, so they are never the released files.
+name: Tests on macOS, Windows and Linux
+on:
+  pull_request:
+  push:
+    branches: [main, 'SIGNOFF-75-*']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-2025, ubuntu-24.04]
+        part: [1, 2, 3]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq tmux ripgrep
+      - if: runner.os == 'macOS'
+        run: brew install tmux ripgrep
+      - run: npm ci
+      - if: matrix.part == 1
+        run: npm run typecheck
+      - run: npm run build:cli
+      - run: git config --global user.name test && git config --global user.email test@example.invalid && git config --global init.defaultBranch main
+      - run: npx vitest run --shard=${{ matrix.part }}/3
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-2025, build: 'npx electron-vite build && npm run build:cli && node scripts/build-windows-native.mjs && npx electron-builder --win --x64 --publish never && node scripts/check-package.mjs dist/win-unpacked' }
+          - { os: macos-15, build: 'npx electron-vite build && npm run build:cli && npm run build:speech && npx electron-builder --mac dir --publish never && node scripts/check-package.mjs dist' }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: ${{ matrix.build }}
+        shell: bash

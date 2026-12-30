@@ -3,8 +3,9 @@
 import { execFile, execFileSync } from 'child_process'
 import { appendFileSync, existsSync, readFileSync } from 'fs'
 import { homedir } from 'os'
-import { delimiter, join, relative } from 'path'
+import { delimiter, isAbsolute, join } from 'path'
 import { cp } from 'fs/promises'
+import { programName, relativePath } from './system-paths'
 
 // Code graph (SIGNOFF-46-GRAPH): Graphify parses a repo into a local graph (tree-sitter, no model).
 // - Always code-only and local: never a --backend, never Graphify Cloud, never `graphify install` or its git hooks (D3).
@@ -25,7 +26,7 @@ export type Impact = { files: Dependent[]; more: number; note: string; related?:
 export function graphifyBin(env: NodeJS.ProcessEnv = process.env): string | null {
   const dirs = [...(env.PATH ?? '').split(delimiter), join(homedir(), '.local', 'bin')]
   for (const d of dirs) {
-    const p = join(d, 'graphify')
+    const p = join(d, programName('graphify'))
     if (d && existsSync(p)) return p
   }
   return null
@@ -49,8 +50,6 @@ export const buildArgs = (repo: string, mode: 'build' | 'update'): string[] =>
 
 // The environment graphify runs in: no model API keys (a second guard behind --code-only), no query log.
 const MODEL_KEYS = /^(ANTHROPIC|OPENAI|GEMINI|GOOGLE|DEEPSEEK|MOONSHOT|KIMI|AZURE_OPENAI|AWS|OLLAMA)_|^GRAPHIFY_BACKEND$/
-// For a terminal, which can only add variables: `env -u KEY ...` in front of graphify instead.
-export const unsetModelKeys = (env: NodeJS.ProcessEnv): string[] => Object.keys(env).filter((k) => MODEL_KEYS.test(k)).flatMap((k) => ['-u', k])
 export const safeEnv = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv => ({
   ...Object.fromEntries(Object.entries(env).filter(([k]) => !MODEL_KEYS.test(k))), GRAPHIFY_QUERY_LOG_DISABLE: '1'
 })
@@ -81,7 +80,7 @@ export function readGraph(text: string): Graph {
 
 // Each node's repo-relative file (null when it has none) and label, and a path made repo-relative the same way.
 function filesOf(graph: Graph, repo: string): { rel: (f: string) => string; fileOf: Map<string, string | null>; labelOf: Map<string, string> } {
-  const rel = (f: string): string => (f.startsWith('/') ? relative(repo, f) : f).replace(/^\.\//, '')
+  const rel = (f: string): string => (isAbsolute(f) ? relativePath(repo, f) : f).replace(/^\.\//, '')
   return {
     rel,
     fileOf: new Map(graph.nodes.map((n) => [String(n.id), n.source_file ? rel(n.source_file) : null])),

@@ -1,7 +1,8 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
+import { isInside, relativePath } from '../shared/system-paths'
 import { existsSync, readdirSync, readFileSync, statSync } from 'fs'
-import { basename, dirname, join, relative, resolve } from 'path'
+import { basename, dirname, join, resolve } from 'path'
 import { matchScore } from '../shared/search-score'
 
 // Flow docs (IDE/D16 G): Markdown docs whose claims carry `path:line` anchors into the code, like Claude Docs.
@@ -45,8 +46,8 @@ export function indexDocs(dir: string): { anchors: Anchor[]; docs: string[]; sta
   const stamp = files.map((f) => `${f}:${statSync(f).mtimeMs}`).join('|')
   const hit = cache.get(dir)
   if (hit && hit.stamp === stamp) return hit
-  const docs = files.map((f) => relative(dir, f)).sort()
-  const anchors = files.flatMap((f) => parseAnchors(relative(dir, f), readFileSync(f, 'utf8')))
+  const docs = files.map((f) => relativePath(dir, f)).sort()
+  const anchors = files.flatMap((f) => parseAnchors(relativePath(dir, f), readFileSync(f, 'utf8')))
   const v = { stamp, anchors, docs }
   cache.set(dir, v)
   return v
@@ -142,7 +143,7 @@ export function anchorStatus(a: Anchor, root: string): 'ok' | 'stale' | 'elsewhe
 
 export function readDoc(dir: string, rel: string): string {
   const p = resolve(dir, rel)
-  if (!p.startsWith(resolve(dir) + '/') || !p.endsWith('.md')) throw new Error(`not a doc in the flow docs folder: ${rel}`)
+  if (!isInside(resolve(dir), p) || !p.endsWith('.md')) throw new Error(`not a doc in the flow docs folder: ${rel}`)
   return readFileSync(p, 'utf8')
 }
 

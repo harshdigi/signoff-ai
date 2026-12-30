@@ -95,11 +95,13 @@ export const rowOf = (field: string): SettingsRow | null => ROWS.find((r) => (r.
 export const unplaced = (fields: readonly string[]): string[] => fields.filter((f) => !rowOf(f) && !(f in KEPT_BY_APP))
 
 // mac: left out counts as a Mac. macOnly rows are hidden elsewhere: voice typing and Siri have no counterpart there.
-export type Shown = { developer: boolean; mac?: boolean }
+// windows: rows that work through tmux or a login shell's own script are hidden there.
+export type Shown = { developer: boolean; mac?: boolean; windows?: boolean }
 const MAC_ONLY: readonly string[] = ['voice', 'voiceCommands']
+const NOT_ON_WINDOWS: readonly string[] = ['sessionHost', 'ownTerminal']
 const sectionOf = (id: SectionId): (typeof SECTIONS)[number] => SECTIONS.find((s) => s.id === id)!
 // A row is shown unless its section is developer-only and developer tools are off.
-const shown = (r: SettingsRow, o: Shown): boolean => (o.developer || !sectionOf(r.section).developerOnly) && (o.mac !== false || !MAC_ONLY.includes(r.id))
+const shown = (r: SettingsRow, o: Shown): boolean => (o.developer || !sectionOf(r.section).developerOnly) && (o.mac !== false || !MAC_ONLY.includes(r.id)) && !(o.windows && NOT_ON_WINDOWS.includes(r.id))
 
 export const sectionsFor = (o: Shown): (typeof SECTIONS)[number][] => SECTIONS.filter((s) => o.developer || !s.developerOnly)
 export const rowsIn = (section: SectionId, o: Shown): SettingsRow[] => ROWS.filter((r) => r.section === section && shown(r, o))

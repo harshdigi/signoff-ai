@@ -1,6 +1,6 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
-import { userShell } from './user-shell'
+import { openShellArgs, shellCommandArgs, userShell } from './user-shell'
 import { randomUUID } from 'crypto'
 import { homedir } from 'os'
 import * as pty from 'node-pty'
@@ -23,6 +23,8 @@ export interface TerminalProcess {
 }
 
 export interface SpawnOptions {
+  cleanEnv?: NodeJS.ProcessEnv // what the program inherits instead of the app's own environment
+ 
   process?: TerminalProcess // shown as it is, instead of starting command
   command?: string        // default: the user's login shell
   args?: string[]
@@ -113,7 +115,7 @@ export const terminalEnv = (base: NodeJS.ProcessEnv, extra: Record<string, strin
 
 // A command run the way your Terminal runs it: login + interactive, so ~/.zshrc loads too.
 // - rbenv, nvm and the like are often set up only in ~/.zshrc. Without it, `bundle` can pick the wrong Ruby.
-export const inUserShell = (cmd: string): { command: string; args: string[] } => ({ command: userShell(), args: ['-lic', cmd] })
+export const inUserShell = (cmd: string): { command: string; args: string[] } => ({ command: userShell(), args: shellCommandArgs(cmd) })
 
 type Listener<T> = (event: T) => void
 // closeTimer: the grace period after a job exits. closeWhenHidden: it ran out while a view showed the terminal.
@@ -133,13 +135,13 @@ export class TerminalManager {
 
   spawn(opts: SpawnOptions = {}): TerminalInfo {
     const command = opts.command || userShell()
-    const args = opts.args ?? (opts.command ? [] : ['-l'])
+    const args = opts.args ?? (opts.command ? [] : openShellArgs())
     const cwd = opts.cwd || homedir()
     const cols = opts.cols || 100
     const rows = opts.rows || 30
     const proc: TerminalProcess = opts.process ?? pty.spawn(command, args, {
       name: 'xterm-256color', cols, rows, cwd,
-      env: terminalEnv(process.env, opts.env)
+      env: terminalEnv(opts.cleanEnv ?? process.env, opts.env)
     })
     const id = randomUUID()
     const entry: Entry = {
