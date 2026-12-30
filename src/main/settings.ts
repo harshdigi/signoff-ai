@@ -37,6 +37,7 @@ export type Settings = {
   idleSuspendMinutes: number         // default 20: an app session idle this long is suspended to free memory; 0 = never (SIGNOFF-42-IDLE/D1)
   betaGodMode: boolean               // default false: God mode beta (project map) is off; on, each session can still switch it off (SIGNOFF-51)
   keepSessionsOnQuit: boolean        // default false: quitting stops the app's sessions; true: they keep running and are attached again at the next start
+  sessionHost: HostKind              // default own: where new sessions run: Signoff's own host (own-host.ts), or tmux. Running ones stay where they are (SIGNOFF-70)
   tourDone: boolean                  // default false: the walkthrough opens once on start; true after it is finished or skipped
   tourStep: number                   // default 0: the last walkthrough step shown (0 = Setup … 6 = Done)
   layout: Layout                     // default simple: few tabs and plain words; pro: every tab and control
@@ -58,6 +59,9 @@ export type Settings = {
   recordClaudeUsage: boolean         // default true: sessions the app starts get a status line command that records Claude Code's own cost estimate and plan limits (protocol.ts, statusline.ts); false: they start without it and nothing is recorded (SIGNOFF-62/D4)
 }
 
+export const HOST_KINDS = ['tmux', 'own'] as const
+export type HostKind = (typeof HOST_KINDS)[number]
+
 export const FILE_ICONS = ['seti', 'none'] as const
 export type FileIcons = (typeof FILE_ICONS)[number]
 
@@ -71,7 +75,7 @@ export type Layout = (typeof LAYOUTS)[number]
 // A skill on the top bar. key = catalog kind:name; label = what the button says (e.g. "Start my day").
 export type Pin = { key: string; label: string }
 
-export const DEFAULTS: Settings = { sendDailyCounts: true, profile: 'developer', preferences: '', autoHandoff: true, handoffAt: 75, branching: 'main', branchTemplate: '{KEY}-{slug}', flowDocs: '', nearbySkills: true, pins: [], onOpen: null, askTicket: true, docsOffered: [], defaultMode: 'default', tidyDecisions: true, speechLocale: '', speechAutoSend: false, autonomy: ASK, discuss: false, idleSuspendMinutes: 20, funesOriginal: null, defaultEngine: 'claude', sensitiveRules: { default: SUGGESTED, folders: {} }, betaGodMode: false, keepSessionsOnQuit: false, tourDone: false, tourStep: 0, layout: 'simple', showNeedNotices: true, keepTranscriptCopies: true, transcriptCopyDays: null, shareFunes: 'ask', removeDoneWorktrees: false, customizeSession: null, coreSource: PUBLIC_REPO, coreBaseRef: '', look: DEFAULT_LOOK_ID, confirmBeforeSignOff: false, fileIcons: 'seti', fileTypes: DEFAULT_FILE_TYPES, languageServersOff: [], languageServerChoice: {}, recordClaudeUsage: true }
+export const DEFAULTS: Settings = { sessionHost: 'own', sendDailyCounts: true, profile: 'developer', preferences: '', autoHandoff: true, handoffAt: 75, branching: 'main', branchTemplate: '{KEY}-{slug}', flowDocs: '', nearbySkills: true, pins: [], onOpen: null, askTicket: true, docsOffered: [], defaultMode: 'default', tidyDecisions: true, speechLocale: '', speechAutoSend: false, autonomy: ASK, discuss: false, idleSuspendMinutes: 20, funesOriginal: null, defaultEngine: 'claude', sensitiveRules: { default: SUGGESTED, folders: {} }, betaGodMode: false, keepSessionsOnQuit: false, tourDone: false, tourStep: 0, layout: 'simple', showNeedNotices: true, keepTranscriptCopies: true, transcriptCopyDays: null, shareFunes: 'ask', removeDoneWorktrees: false, customizeSession: null, coreSource: PUBLIC_REPO, coreBaseRef: '', look: DEFAULT_LOOK_ID, confirmBeforeSignOff: false, fileIcons: 'seti', fileTypes: DEFAULT_FILE_TYPES, languageServersOff: [], languageServerChoice: {}, recordClaudeUsage: true }
 const KEY = 'app'
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 
@@ -96,6 +100,7 @@ export function saveSettings(db: Store, patch: Partial<Settings>): Settings {
   if (patch.defaultEngine !== undefined && !['claude', 'antigravity'].includes(patch.defaultEngine)) throw new Error(`bad engine ${patch.defaultEngine}`)
   if (patch.betaGodMode !== undefined && typeof patch.betaGodMode !== 'boolean') throw new Error(`bad God mode beta ${String(patch.betaGodMode)}`)
   if (patch.keepSessionsOnQuit !== undefined && typeof patch.keepSessionsOnQuit !== 'boolean') throw new Error(`bad keep sessions on quit ${String(patch.keepSessionsOnQuit)}`)
+  if (patch.sessionHost !== undefined && !(HOST_KINDS as readonly string[]).includes(patch.sessionHost)) throw new Error(`bad session host ${String(patch.sessionHost)}`)
   if (patch.tourDone !== undefined && typeof patch.tourDone !== 'boolean') throw new Error(`bad walkthrough done ${String(patch.tourDone)}`)
   if (patch.tourStep !== undefined && !(Number.isInteger(patch.tourStep) && patch.tourStep >= 0 && patch.tourStep <= 6)) throw new Error(`bad walkthrough step ${String(patch.tourStep)}`)
   if (patch.sendDailyCounts !== undefined && typeof patch.sendDailyCounts !== 'boolean') throw new Error(`bad send daily counts ${String(patch.sendDailyCounts)}`)

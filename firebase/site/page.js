@@ -9,7 +9,10 @@ const say = (text) => { $('say').textContent = text }
 const app = handOver(location.hash)
 history.replaceState(null, '', location.pathname) // the one-time code does not stay in the address or the history
 
-if (!app) say('Open Signoff AI and press Sign in: it brings you here.')
+if (!app) {
+  say('Open Signoff AI and press Sign in: it brings you here. ')
+  $('say').append(Object.assign(document.createElement('a'), { href: 'install/', textContent: 'Do not have it yet?' }))
+}
 else await start()
 
 async function start() {

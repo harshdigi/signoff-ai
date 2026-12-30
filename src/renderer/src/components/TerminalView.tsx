@@ -37,6 +37,7 @@ export default function TerminalView({ id }: { id: string }): React.JSX.Element 
       window.api.terminal.resize(id, term.cols, term.rows)
     }
     let live = true
+    sync() // before the first show, so what it gets already fits
     const offScreen = showWhileOnScreen(id, document, window.api.terminal, (start) => {
       if (!live) return
       term.reset()
@@ -44,6 +45,7 @@ export default function TerminalView({ id }: { id: string }): React.JSX.Element 
     })
     const offBlink = blinkWhileFocused(term, term.textarea!)
     const offData = window.api.terminal.onData((e) => e.id === id && term.write(e.data))
+    const offSize = window.api.terminal.onSize((e) => e.id === id && term.resize(e.cols, e.rows))
     const offExit = window.api.terminal.onExit((e) => e.id === id && term.write(`\r\n[process exited with code ${e.exitCode}]\r\n`))
     const offInput = term.onData((d) => window.api.terminal.write(id, d))
     const ro = new ResizeObserver(sync)
@@ -60,7 +62,6 @@ export default function TerminalView({ id }: { id: string }): React.JSX.Element 
     const looks = new MutationObserver(retheme)
     looks.observe(document.documentElement, { attributes: true })
     looks.observe(document.head, { childList: true })
-    sync()
     term.focus()
     return () => {
       live = false
@@ -71,6 +72,7 @@ export default function TerminalView({ id }: { id: string }): React.JSX.Element 
       looks.disconnect()
       cancelAnimationFrame(recolour)
       offData()
+      offSize()
       offExit()
       offInput.dispose()
       term.dispose()

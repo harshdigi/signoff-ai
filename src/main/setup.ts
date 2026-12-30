@@ -56,7 +56,8 @@ export function parseAuth(stdout: string, code: number): Check & { method: strin
   return { ok, method, plan, detail: ok ? `Signed in with ${method ?? 'an account'}${plan ? ` (${plan} plan)` : ''}` : 'Not signed in' }
 }
 
-export async function checkSetup(): Promise<SetupState> {
+// ownHost: new sessions run on Signoff's own host (Settings), so tmux is not needed.
+export async function checkSetup(ownHost: boolean): Promise<SetupState> {
   const added = ensureInstallDirOnPath()
   const v = await version('claude', ['--version'])
   let auth: Check & { method: string | null; plan: string | null } = { ok: false, method: null, plan: null, detail: 'Install Claude Code first' }
@@ -77,7 +78,7 @@ export async function checkSetup(): Promise<SetupState> {
     claude: { ok: !!v, version: v, detail: v ? `${v}${added ? ' (found in ~/.local/bin, added to PATH)' : ''}` : 'Not installed' },
     auth,
     git: { ok: !!g, detail: g ?? 'Not installed' },
-    tmux: { ok: !!t, brew: !!brew, detail: t ?? (brew ? 'Not installed (Homebrew found)' : 'Not installed') }
+    tmux: ownHost ? { ok: true, brew: !!brew, detail: 'Not needed: sessions run on Signoff\'s own host' } : { ok: !!t, brew: !!brew, detail: t ?? (brew ? 'Not installed (Homebrew found)' : 'Not installed') }
   }
 }
 

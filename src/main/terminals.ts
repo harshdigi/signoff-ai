@@ -8,7 +8,22 @@ import * as pty from 'node-pty'
 // Pseudo-terminals for the embedded terminal tabs. One per tab; output is kept so a reloaded window can replay it.
 // - Output goes to the window only for terminals it shows (show/hide). Main's own listeners (onData) get all of it.
 
+// What a terminal tab shows: a program in a pseudo-terminal (node-pty), or a session on Signoff's own host (own-host.ts).
+export interface TerminalProcess {
+  readonly pid: number
+  write(data: string): void
+  resize(cols: number, rows: number): void
+  kill(): void
+  onData(l: (data: string) => void): unknown
+  onExit(l: (e: { exitCode: number }) => void): unknown
+  // Another window changed the size.
+  onSize?(l: (size: { cols: number; rows: number }) => void): unknown
+  // The screen now, as output that draws it: what a view that opens writes first.
+  snapshot?(): string
+}
+
 export interface SpawnOptions {
+  process?: TerminalProcess // shown as it is, instead of starting command
   command?: string        // default: the user's login shell
   args?: string[]
   cwd?: string            // default: home
@@ -62,6 +77,11 @@ export class PrivateModes {
     for (const [, nums, set] of data.matchAll(PRIVATE_MODE)) for (const n of nums.split(';')) this.modes.set(n, set as 'h' | 'l')
   }
 
+  // Whether the cursor shows: the one mode a snapshot does not carry.
+  cursor(): string {
+    return this.modes.get('25') === 'l' ? '\x1b[?25l' : ''
+  }
+
   preamble(): string {
     return [...this.modes].map(([n, set]) => `\x1b[?${n}${set}`).join('')
   }
@@ -75,7 +95,15 @@ export const SESSION_VARS = [
   'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_CODE_CHILD_SESSION', 'CLAUDE_CODE_SESSION_ATTENDED',
   'CLAUDE_CODE_MESSAGING_SOCKET', 'CLAUDE_CODE_MESSAGING_TOKEN', 'CLAUDE_CODE_EXECPATH', 'CLAUDE_PID', 'CLAUDE_EFFORT', 'AI_AGENT'
 ]
-const INHERITED = new Set(SESSION_VARS)
+// What another terminal app says about itself to the programs in it. The app has these when it was opened from there.
+// - Our terminals are not that app: a claude told it runs in Apple's Terminal asks macOS for permission to control it.
+const OTHER_TERMINAL_VARS = [
+  'TERM_PROGRAM', 'TERM_PROGRAM_VERSION', 'TERM_SESSION_ID', 'TERMINAL_EMULATOR', 'LC_TERMINAL', 'LC_TERMINAL_VERSION',
+  'ITERM_SESSION_ID', 'ITERM_PROFILE', 'KITTY_WINDOW_ID', 'KITTY_PID', 'WEZTERM_PANE', 'ALACRITTY_LOG', 'ZED_TERM',
+  'KONSOLE_VERSION', 'VTE_VERSION', 'GNOME_TERMINAL_SERVICE', 'GNOME_TERMINAL_SCREEN', 'TILIX_ID', 'XTERM_VERSION',
+  'TMUX', 'TMUX_PANE', 'STY'
+]
+const INHERITED = new Set([...SESSION_VARS, ...OTHER_TERMINAL_VARS])
 
 export const terminalEnv = (base: NodeJS.ProcessEnv, extra: Record<string, string> = {}): Record<string, string> => ({
   ...Object.fromEntries(Object.entries(base).filter((e): e is [string, string] => e[1] !== undefined && !INHERITED.has(e[0]))),
@@ -90,7 +118,7 @@ export const inUserShell = (cmd: string): { command: string; args: string[] } =>
 type Listener<T> = (event: T) => void
 // closeTimer: the grace period after a job exits. closeWhenHidden: it ran out while a view showed the terminal.
 type Entry = {
-  proc: pty.IPty; info: TerminalInfo; output: OutputRing; modes: PrivateModes; repaint?: (pid: number) => void
+  proc: TerminalProcess; info: TerminalInfo; output: OutputRing; modes: PrivateModes; repaint?: (pid: number) => void
   closeAfterExit: boolean; closeTimer: ReturnType<typeof setTimeout> | null; closeWhenHidden: boolean
 }
 
@@ -100,6 +128,7 @@ export class TerminalManager {
   private shownDataListeners = new Set<Listener<{ id: string; data: string }>>()
   private shown = new Map<string, number>() // terminal id -> views showing it
   private exitListeners = new Set<Listener<{ id: string; exitCode: number }>>()
+  private sizeListeners = new Set<Listener<{ id: string; cols: number; rows: number }>>()
   private closeListeners = new Set<Listener<{ id: string }>>()
 
   spawn(opts: SpawnOptions = {}): TerminalInfo {
@@ -108,7 +137,7 @@ export class TerminalManager {
     const cwd = opts.cwd || homedir()
     const cols = opts.cols || 100
     const rows = opts.rows || 30
-    const proc = pty.spawn(command, args, {
+    const proc: TerminalProcess = opts.process ?? pty.spawn(command, args, {
       name: 'xterm-256color', cols, rows, cwd,
       env: terminalEnv(process.env, opts.env)
     })
@@ -120,10 +149,11 @@ export class TerminalManager {
     this.terms.set(id, entry)
     proc.onData((data) => {
       entry.output.push(data)
-      if (entry.repaint) entry.modes.read(data)
+      if (entry.repaint || proc.snapshot) entry.modes.read(data)
       this.dataListeners.forEach((l) => l({ id, data }))
       if (this.shown.has(id)) this.shownDataListeners.forEach((l) => l({ id, data }))
     })
+    proc.onSize?.((size) => this.sizeListeners.forEach((l) => l({ id, ...size })))
     proc.onExit(({ exitCode }) => {
       entry.info.exited = true
       entry.info.exitCode = exitCode
@@ -171,6 +201,7 @@ export class TerminalManager {
   show(id: string): string {
     const t = this.get(id)
     this.shown.set(id, (this.shown.get(id) ?? 0) + 1)
+    if (t.proc.snapshot && !t.info.exited) return t.proc.snapshot() + t.modes.cursor()
     if (!t.repaint || t.info.exited) return t.output.text()
     try {
       t.repaint(t.proc.pid)
@@ -234,6 +265,12 @@ export class TerminalManager {
   onShownData(l: Listener<{ id: string; data: string }>): () => void {
     this.shownDataListeners.add(l)
     return () => this.shownDataListeners.delete(l)
+  }
+
+  // The session's size was changed from another window: the view draws at that size until it is typed in again.
+  onSize(l: Listener<{ id: string; cols: number; rows: number }>): () => void {
+    this.sizeListeners.add(l)
+    return () => this.sizeListeners.delete(l)
   }
 
   onExit(l: Listener<{ id: string; exitCode: number }>): () => void {

@@ -36,6 +36,12 @@ describe('process list', () => {
     expect(rows[0]).toEqual({ pid: 100, ppid: 1, cpu: 10, rss: 200000, mem: 200000, etime: '02-22:05:41', command: '/Applications/Signoff AI.app/Contents/MacOS/Signoff AI' })
   })
 
+  it("counts a session's own host with the session", () => {
+    const rows = parsePs(['1 0 0 1 01:00 /sbin/launchd', '300 1 0.5 2048 01:00 /x/signoff-host start /d aaa', '301 300 5 10240 01:00 claude'].join('\n'))
+    const [p] = classify(rows, { ...ctx, panes: [{ name: 'aaa', pid: 301, host: 300 }], terminals: [] })
+    expect([p.kind, p.name, p.count, p.cpu, p.memMB]).toEqual(['session', 'Perf work', 2, 5.5, 12])
+  })
+
   it('says elapsed time and commands in short words', () => {
     expect([since('02-22:05:41'), since('04:41:00'), since('1:02:03'), since('14:23'), since('00:09')]).toEqual(['2d 22h', '4h 41m', '1h 2m', '14m', '9s'])
     expect([shortCommand('/usr/bin/git status --porcelain'), shortCommand('/bin/zsh -l'), shortCommand('gh pr view 12')]).toEqual(['git status', 'zsh', 'gh pr'])

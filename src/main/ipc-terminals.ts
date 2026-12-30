@@ -35,6 +35,7 @@ export function registerTerminalIpc(terms: TerminalManager, window: () => Browse
   ipcMain.handle('term:close', (_e, id: string) => terms.close(id))
   // Only terminals on screen: a hidden one's redraws (Claude's spinner) cost the window nothing.
   terms.onShownData((ev) => sendTo(window(), 'term:data', ev))
+  terms.onSize((ev) => sendTo(window(), 'term:size', ev))
   terms.onExit((ev) => sendTo(window(), 'term:exit', ev))
   terms.onClose((ev) => sendTo(window(), 'term:closed', ev))
 }

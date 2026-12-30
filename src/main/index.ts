@@ -21,6 +21,8 @@ import { registerIntakeIpc } from './ipc-intake'
 import { TestRunner } from './testing'
 import { Pipeline } from './pipeline'
 import { Teams } from './teams'
+import { OwnHost } from './own-host'
+import { SessionHosts } from './session-hosts'
 import { Tmux } from './tmux'
 import { ensureUtf8Locale, loadShellPath, withShellPath } from './shell-env'
 import { holdIpcUntilShellPath } from './ipc-shell-path'
@@ -28,7 +30,7 @@ import { ensureBrewDirsOnPath } from './setup'
 import { changes, getWorkspace, isTrusted, TRUST_FIRST } from './workspace'
 import { adoptFileTypes, getSettings, saveSettings } from './settings'
 import { skillDirs } from './skilldirs'
-import { appFiles, cliClient, pinUserData } from './paths'
+import { appFiles, cliClient, hostFolder, hostProgram, ownHostAt, pinUserData } from './paths'
 import { DEEP_LINK_SCHEMES, parseDeepLink, type DeepLink } from './deeplink'
 import { registerBoardIpc } from './ipc-board'
 import { registerBackgroundIpc, rememberFunesEntry } from './ipc-background'
@@ -324,7 +326,7 @@ app.whenReady().then(() => {
   if (app.isPackaged) {
     try {
       const f = appFiles()
-      if (repairIntegration(homedir(), join(app.getPath('userData'), 'terminal-integration.json'), { client: cliClient(f.resources), resources: f.resources, db: dbPath, shell: userShell() }))
+      if (repairIntegration(homedir(), join(app.getPath('userData'), 'terminal-integration.json'), { client: cliClient(f.resources), resources: f.resources, db: dbPath, shell: userShell(), host: ownHostAt(f.resources, getSettings(store).sessionHost) }))
         console.log('terminal integration now points at this app')
     } catch (e) {
       console.error('could not update terminal integration for this app:', e) // Settings → Terminal integration can redo it
@@ -333,6 +335,7 @@ app.whenReady().then(() => {
   registerTerminalIpc(terminals, () => mainWindow, claude, () => getWorkspace(store).current)
   // chat is made just below; a wake only happens later, from the window.
   const tmux = new Tmux(join(files.resources, 'tmux.conf'))
+  const hosts = new SessionHosts(tmux, new OwnHost(hostProgram(files.resources), hostFolder()), () => getSettings(store).sessionHost)
   const stopBoardWatch = registerBoardIpc(store, () => mainWindow, (s) => chat.wake(s), signer)
   app.on('before-quit', stopBoardWatch)
   // Signoff's own copy of each conversation: Claude Code deletes chats untouched for a while (transcript-copies.ts).
@@ -352,7 +355,7 @@ app.whenReady().then(() => {
     mayStart: access.need,
     files: async (cwd) => (await changes(cwd)).files.map((f) => f.path),
     attachments: join(app.getPath('userData'), 'attachments'),
-    host: tmux,
+    host: hosts,
     copies,
     approvals,
     // The Antigravity brief (agy.ts): the session-start hook, run as a child of the app like any signoff command.
@@ -423,7 +426,7 @@ app.whenReady().then(() => {
   appWorktrees(store)
   const doneWorktrees = startDoneWorktreeSweep(store, { enabled: () => getSettings(store).removeDoneWorktrees, pullRequest: pullRequestOf, runsAnywhere: (s) => chat.runsAnywhere(s), log: (line) => console.log(line) })
   app.on('before-quit', doneWorktrees.stop)
-  registerBackgroundIpc(store, tmux, terminals, (s) => chat.suspend(s), () => chat.agyPanes(), { hub: funesHub, ...funesPaths }, doneWorktrees.kept)
+  registerBackgroundIpc(store, tmux.socket, hosts, terminals, (s) => chat.suspend(s), () => chat.agyPanes(), { hub: funesHub, ...funesPaths }, doneWorktrees.kept)
   const pipeline = new Pipeline(store, chat, () => getSettings(store))
   // Monitors (SIGNOFF-23): GitHub is checked every 2 minutes with gh, at no token cost.
   const tell = (m: Monitor, text: string): void => {
@@ -669,14 +672,14 @@ app.whenReady().then(() => {
       console.error('could not attach to kept sessions:', e)
     }
   })
-  // Restart background sessions (stale-sessions.ts): sessions outlive the app in tmux, so after an update they still
+  // Restart background sessions (stale-sessions.ts): sessions outlive the app, so after an update they still
   // run under the app that was here before. Told once at start; the restart itself only on your click.
   // Installed builds only: a development run is another program each time and would always find them stale.
   if (app.isPackaged) {
     void pathKnown.then(() => {
       try {
         const since = firstSeen(join(userData, 'build-seen.json'), buildId(app.getVersion(), buildInfo().commit, app.getPath('exe')), Date.now())
-        if (serverIsStale(tmux.serverStartedAt(), since)) showNotice(STALE_NOTICE)
+        if (serverIsStale(hosts.serverStartedAt(), since)) showNotice(STALE_NOTICE)
       } catch (e) {
         console.error('could not check whether sessions run under an earlier version:', e) // ⌘K → Restart background sessions still works
       }
