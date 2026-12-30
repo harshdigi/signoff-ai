@@ -25,6 +25,8 @@ Five looks come with the app. Press **Duplicate & edit** to make your own, and s
 
 ## Shortcuts
 
+On Windows and Linux, press Ctrl for ⌘ and Shift for ⇧.
+
 | Keys | What they do |
 |---|---|
 | ⌘N | New session |

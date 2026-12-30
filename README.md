@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/harshdigi/signoff-ai/releases"><img alt="Release" src="https://img.shields.io/github/v/release/harshdigi/signoff-ai?include_prereleases&label=release&color=4F46E5"></a>
-  <img alt="Platform" src="https://img.shields.io/badge/platform-macOS%2013%2B-0D9488">
+  <img alt="Platform" src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-0D9488">
   <a href="LICENSE.md"><img alt="License" src="https://img.shields.io/badge/license-FSL--1.1--ALv2-6366F1"></a>
   <a href="SECURITY.md"><img alt="Security" src="https://img.shields.io/badge/security-internal%20review-14B8A6"></a>
 </p>
@@ -132,7 +132,18 @@ Claude Code sessions run in Signoff's own session host, or in tmux (Settings →
 session works from the app and from a terminal. They talk to the app
 through the `signoff` command (decisions, reviews, test plans, team splits), which the app puts on their path.
 
-## Install (macOS)
+## Install
+
+| System | How |
+|---|---|
+| **macOS** 13 or newer | The command below, or the `.dmg` |
+| **Windows** 10 (1809) or 11 | `signoff-ai-setup.exe`. Windows warns once: **More info → Run anyway** |
+| **Linux**, Intel or ARM | `.deb` for Ubuntu and Debian, AppImage for the others |
+
+[Every step, for your system](https://signoff-ai.web.app/install/). All files are under
+[Releases](https://github.com/harshdigi/signoff-ai/releases), with their SHA-256 list.
+
+On a Mac:
 
 1. In Terminal:
 
@@ -146,7 +157,7 @@ through the `signoff` command (decisions, reviews, test plans, team splits), whi
    launch, because the app is not notarized: [what to press, with pictures](https://signoff-ai.web.app/install/).
 3. The Setup screen checks Claude Code, sign-in and git (and tmux, if you chose it) and installs what is missing.
 
-You need macOS 13 or newer and a Claude plan that includes Claude Code (Pro, Max, Team or Enterprise).
+You need a Claude plan that includes Claude Code (Pro, Max, Team or Enterprise).
 More in [INSTALL.md](INSTALL.md), and in the [documentation](https://signoff-ai.web.app/docs/).
 
 ## Build from source
@@ -155,6 +166,8 @@ More in [INSTALL.md](INSTALL.md), and in the [documentation](https://signoff-ai.
 npm ci
 npm test
 npm run dist:mac:friends    # dist/signoff-ai-<version>.dmg
+npm run build:win           # the Windows installer; on macOS or Linux it needs mingw-w64
+npm run build:linux         # .deb and AppImage, on Linux
 npm run dev                 # run in development
 ```
 

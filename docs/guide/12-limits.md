@@ -13,7 +13,7 @@ The better side is in bold. This is the maker's own judgement, not a measurement
 | Several sessions | **One window shows which one needs you** | You keep track of them yourself |
 | What was decided | **Kept for each ticket: the question, your answer, and when** | Somewhere in the conversation |
 | A one-line fix | Works, but the cards are more than you need | **Faster** |
-| Where it runs | Macs with macOS 13 or newer | **Mac, Windows, Linux and servers** |
+| Where it runs | macOS 13+, Windows 10 and 11, Linux with a desktop | **All of those, and servers** |
 | Use of your Claude plan | A little more: each session gets about 20,000 characters of instructions. A team uses several sessions | **Only your own work** |
 | Who makes it | One independent developer. New, with rough edges | **Anthropic** |
 | Price | Free, on top of your Claude plan | Your Claude plan |
@@ -35,8 +35,9 @@ The better side is in bold. This is the maker's own judgement, not a measurement
 
 ## What it cannot do yet
 
-- **No Windows or Linux download.**
-- **Apple has not checked it.** A browser download needs [a few extra clicks](/install/#browser).
+- **Windows and Linux are new.** Voice input and Shortcuts links work on the Mac only.
+- **On Windows some things are missing.** The memory tool is not shared between sessions, Signoff does not run from your own terminal, and Claude Code installed with npm is not found. [Use Anthropic's installer](https://code.claude.com/docs/en/setup).
+- **Apple and Microsoft have not checked it.** The first start needs a few extra clicks on [macOS](/install/#browser) and [Windows](/install/#windows).
 - **It does not update itself.** You run the install command again.
 - **It is new, and one person makes it.** Expect rough edges. [Tell me about them](https://github.com/harshdigi/signoff-ai/issues)
 

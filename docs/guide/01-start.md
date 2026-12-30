@@ -1,6 +1,6 @@
 # Start here
 
-Signoff AI is a Mac app on top of the Claude Code you already have. Claude does the work. Whatever needs you comes to you as a card to sign.
+Signoff AI is an app for macOS, Windows and Linux, on top of the Claude Code you already have. Claude does the work. Whatever needs you comes to you as a card to sign.
 
 ![Answering a question, start to end](/clips/question.mp4)
 
