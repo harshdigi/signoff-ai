@@ -30,7 +30,7 @@
 #ifdef __APPLE__
 #define DATA_DIR "/Library/Application Support/decision-ide/"
 #else
-#define DATA_DIR "/.config/decision-ide/"
+#define DATA_DIR "/.config/signoff-ai/"
 #endif
 
 static int write_all(int fd, const char *p, size_t n) {
@@ -53,7 +53,7 @@ static int socket_path(char *out, size_t cap) {
   }
 #ifndef __APPLE__
   const char *config = getenv("XDG_CONFIG_HOME"); // Electron keeps the app's data there too
-  if (config && *config) return snprintf(out, cap, "%s/decision-ide/%s", config, SOCKET_NAME) < (int)cap ? 0 : -1;
+  if (config && *config) return snprintf(out, cap, "%s/signoff-ai/%s", config, SOCKET_NAME) < (int)cap ? 0 : -1;
 #endif
   const char *home = getenv("HOME");
   if (!home || !*home) return -1;

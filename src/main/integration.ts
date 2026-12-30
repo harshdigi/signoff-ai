@@ -31,7 +31,10 @@ export type Plan = {
 }
 
 const PROTOTYPE = /(\S*decision-board)\/hooks\/(session-start|stop)\.sh/
-const MARKER = '# Decision IDE terminal integration'
+// The app was called Decision IDE until 1.0: files written then carry its old marks, and are still recognised as ours.
+const MARKER = '# Signoff AI terminal integration'
+const OLD_MARKER = '# Decision IDE terminal integration'
+const isOurs = (text: string): boolean => text.includes(MARKER) || text.includes(OLD_MARKER)
 const EVENTS = [['SessionStart', 'session-start'], ['Stop', 'stop']] as const
 
 // launcher: what the hooks call (decide, the old name). alias: the same launcher under the current name, signoff.
@@ -43,8 +46,10 @@ const readState = (file: string): State | null => (existsSync(file) ? (JSON.pars
 const q = (v: string): string => `'${v.replace(/'/g, `'\\''`)}'`
 
 // ---- the `claude` wrapper in your shell -------------------------------------
-const START = '# >>> Decision IDE: claude runs in a shared tmux session (Settings → Undo removes this) >>>'
-const END = '# <<< Decision IDE <<<'
+const START = '# >>> Signoff AI: claude runs in a shared session (Settings → Undo removes this) >>>'
+const END = '# <<< Signoff AI <<<'
+const OLD_START = '# >>> Decision IDE: claude runs in a shared tmux session (Settings → Undo removes this) >>>'
+const OLD_END = '# <<< Decision IDE <<<'
 // zsh or bash; other shells get no wrapper (their sessions still register, but are not shared).
 const shellFile = (home: string, shell: string): string | null => (shell.endsWith('zsh') ? join(home, '.zshrc') : shell.endsWith('bash') ? join(home, '.bashrc') : null)
 const withoutSessionVars = `env ${SESSION_VARS.map((v) => `-u ${v}`).join(' ')}`
@@ -79,7 +84,8 @@ const ownHostBlock = (host: OwnHostAt): string => [
   '}',
   END
 ].join('\n')
-const withoutBlock = (text: string): string => text.replace(new RegExp(`\\n?${START.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[\\s\\S]*?${END}\\n?`), '')
+const blockOf = (start: string, end: string): RegExp => new RegExp(`\\n?${start.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[\\s\\S]*?${end}\\n?`)
+const withoutBlock = (text: string): string => text.replace(blockOf(START, END), '').replace(blockOf(OLD_START, OLD_END), '')
 
 // The settings with the prototype hooks taken out and ours added (once). Pure: nothing is written.
 function apply(s: Settings, launcher: string, home: string): { next: Settings; removed: Removed[]; board: string | null } {
@@ -125,7 +131,7 @@ export function integrationPlan(home: string, stateFile: string, app: Pick<App, 
 // Writes the launcher and the settings. Refuses to replace a `decide` it did not write.
 export function enableIntegration(home: string, stateFile: string, app: App): Plan {
   const p = paths(home)
-  if (existsSync(p.launcher) && !readFileSync(p.launcher, 'utf8').includes(MARKER)) {
+  if (existsSync(p.launcher) && !isOurs(readFileSync(p.launcher, 'utf8'))) {
     throw new Error(`${p.launcher} already exists and is not Signoff AI's; move it away first`)
   }
   const before = readSettings(p.settings)
@@ -137,7 +143,7 @@ export function enableIntegration(home: string, stateFile: string, app: App): Pl
   ].join('\n'))
   chmodSync(p.launcher, 0o755)
   // signoff: the same launcher under the current name. A `signoff` that is not ours (another tool) is left alone.
-  if (!existsSync(p.alias) || readFileSync(p.alias, 'utf8').includes(MARKER)) {
+  if (!existsSync(p.alias) || isOurs(readFileSync(p.alias, 'utf8'))) {
     copyFileSync(p.launcher, p.alias)
     chmodSync(p.alias, 0o755)
   }
@@ -168,8 +174,8 @@ export function repairIntegration(home: string, stateFile: string, app: App): bo
   // The wrapper in your shell file is there but is another one than this app writes now (Settings → Where sessions run).
   const rc = shellFile(home, app.shell)
   const shell = rc && existsSync(rc) ? readFileSync(rc, 'utf8') : ''
-  const wrapperChanged = shell.includes(START) && !shell.includes(shellBlock(join(app.resources, 'tmux.conf'), app.host))
-  if (!text.includes(MARKER) || (text.includes(`exec ${q(app.client)} `) && !aliasMissing && !wrapperChanged)) return false
+  const wrapperChanged = (shell.includes(START) || shell.includes(OLD_START)) && !shell.includes(shellBlock(join(app.resources, 'tmux.conf'), app.host))
+  if (!isOurs(text) || (text.includes(`exec ${q(app.client)} `) && !aliasMissing && !wrapperChanged)) return false
   enableIntegration(home, stateFile, app)
   return true
 }
@@ -187,9 +193,9 @@ export function disableIntegration(home: string, stateFile: string, app: Pick<Ap
   }
   for (const r of state.removed) (hooks[r.event] ??= []).push({ hooks: [r.hook] })
   writeFileSync(p.settings, show({ ...s, hooks }))
-  if (existsSync(state.launcher) && readFileSync(state.launcher, 'utf8').includes(MARKER)) unlinkSync(state.launcher)
+  if (existsSync(state.launcher) && isOurs(readFileSync(state.launcher, 'utf8'))) unlinkSync(state.launcher)
   const alias = paths(home).alias
-  if (existsSync(alias) && readFileSync(alias, 'utf8').includes(MARKER)) unlinkSync(alias)
+  if (existsSync(alias) && isOurs(readFileSync(alias, 'utf8'))) unlinkSync(alias)
   if (state.shellFile && existsSync(state.shellFile)) writeFileSync(state.shellFile, withoutBlock(readFileSync(state.shellFile, 'utf8')))
   unlinkSync(stateFile)
   return integrationPlan(home, stateFile, app)

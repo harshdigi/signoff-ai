@@ -43,7 +43,7 @@ static int name_file(wchar_t *out, DWORD cap) {
   } else {
     n = GetEnvironmentVariableW(L"APPDATA", out, cap);
     if (!n || n >= cap) return -1;
-    rest = L"\\decision-ide\\signoff.sock";
+    rest = L"\\signoff-ai\\signoff.sock";
   }
   if (n + wcslen(rest) + 1 > cap) return -1;
   wcscpy(out + n, rest);

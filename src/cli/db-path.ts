@@ -1,11 +1,11 @@
 // Signoff AI · written by harshdigi (https://github.com/harshdigi)
 // SPDX-License-Identifier: FSL-1.1-ALv2
 import { dirname, join } from 'path'
-import { appDataFolder } from '../shared/system-paths'
+import { appDataFolder, dataFolderName } from '../shared/system-paths'
 
 // The store path comes from DECISION_IDE_DB, else the app's data folder.
 export const dbPath = (): string =>
-  process.env.DECISION_IDE_DB || join(appDataFolder(), 'decision-ide/board.db')
+  process.env.DECISION_IDE_DB || join(appDataFolder(), dataFolderName(), 'board.db')
 
 // The app's data folder: the store's folder (main/index.ts: <userData>).
 export const dataDir = (): string => dirname(dbPath())

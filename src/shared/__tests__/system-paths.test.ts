@@ -7,7 +7,7 @@ import { join } from 'path'
 import { describe, expect, it } from 'vitest'
 import { listenAt, socketAddress } from '../local-socket'
 import { processList, programOf } from '../process-list'
-import { appDataFolder, isInside, namePathPlainly, programName, slashed } from '../system-paths'
+import { appDataFolder, dataFolderName, isInside, namePathPlainly, programName, slashed } from '../system-paths'
 import { parsePs } from '../../main/processes'
 import { execFileSync } from 'child_process'
 
@@ -28,6 +28,12 @@ describe('paths and names on each system (SIGNOFF-75)', () => {
     expect(appDataFolder({ APPDATA: 'C:\\Users\\a\\AppData\\Roaming' }, 'win32', 'x')).toBe('C:\\Users\\a\\AppData\\Roaming')
     expect(appDataFolder({ XDG_CONFIG_HOME: '/c' }, 'linux', '/home/a')).toBe('/c')
     expect(appDataFolder({}, 'linux', '/home/a')).toBe(join('/home/a', '.config'))
+    expect((['darwin', 'win32', 'linux'] as const).map((p) => dataFolderName(p))).toEqual(['decision-ide', 'signoff-ai', 'signoff-ai'])
+    // The native command finds the app by the same names.
+    const native = (f: string): string => readFileSync(join(__dirname, '../../../native/cli', f), 'utf8')
+    expect(native('signoff-cli.c')).toContain('"/Library/Application Support/decision-ide/"')
+    expect(native('signoff-cli.c')).toContain('"/.config/signoff-ai/"')
+    expect(native('signoff-cli-win.c')).toContain('L"\\\\signoff-ai\\\\signoff.sock"')
     expect([programName('signoff-cli', true), programName('signoff-cli', false)]).toEqual(['signoff-cli.exe', 'signoff-cli'])
   })
   it('renames Path once', () => {

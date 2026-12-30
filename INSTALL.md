@@ -77,7 +77,7 @@ Settings → General only for code you wrote or have read; the app asks you to c
 ## Where your data lives
 
 The app's own data stays on your computer: `~/Library/Application Support/decision-ide/` on a Mac,
-`%APPDATA%\decision-ide` on Windows, `~/.config/decision-ide/` on Linux. That includes a copy of each
+`%APPDATA%\signoff-ai` on Windows, `~/.config/signoff-ai/` on Linux. That includes a copy of each
 conversation, kept until you delete them in Settings → Safety.
 
 Your Claude Code login stays in Claude Code's own files; the app never sees it. The app changes Claude Code's

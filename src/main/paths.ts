@@ -3,7 +3,7 @@
 import { app } from 'electron'
 import { homedir } from 'os'
 import { join } from 'path'
-import { programName } from '../shared/system-paths'
+import { dataFolderName, programName } from '../shared/system-paths'
 import type { OwnHostAt } from './integration'
 import type { HostKind } from './settings'
 
@@ -14,13 +14,12 @@ export function appFiles(): { resources: string; cli: string } {
   return { resources: join(base, 'resources'), cli: join(base, 'out/cli/decide.cjs') }
 }
 
-// One data folder for dev and packaged builds (~/Library/Application Support/decision-ide on macOS),
-// so renaming the app ("Signoff AI") does not start an empty board. decide uses the same folder.
+// One data folder for dev and packaged builds (shared/system-paths.ts dataFolderName). The signoff command uses the same.
 // Development only: SIGNOFF_USER_DATA points a dev run at another data folder (demo data for screenshots, tests).
 // Installed builds ignore it, so the shipped app always uses the folder above.
 export function pinUserData(): void {
   const dev = !app.isPackaged ? process.env.SIGNOFF_USER_DATA : undefined
-  app.setPath('userData', dev || join(app.getPath('appData'), 'decision-ide'))
+  app.setPath('userData', dev || join(app.getPath('appData'), dataFolderName()))
 }
 
 // The signoff command: a small client of this running app (native/cli/signoff-cli.c, built by scripts/build-cli.mjs).

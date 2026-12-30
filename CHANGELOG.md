@@ -15,6 +15,8 @@ the rest of the work since 1.0.8 is described in the pull request and will be wr
 - **Windows.** Signoff AI installs on Windows 10 (1809 or newer) and 11. Sessions run in Signoff's own host and go on when
   the app closes. The installer has no paid certificate yet, so Windows asks once. Not on Windows yet: voice input,
   Shortcuts links, one shared funes, Signoff from your own terminal, tmux, and Claude Code installed with npm.
+- **The old name goes.** On Windows and Linux the app keeps its data in a folder called `signoff-ai`. What it writes into your
+  shell file now says Signoff AI; the older text is found and replaced. On macOS the folder moves in a later version.
 - **Tests on macOS, Windows and Linux** run at GitHub for every pull request.
 - **Linux.** Signoff AI builds as a `.deb` and an AppImage, for Intel and ARM (Ubuntu 22.04, Debian 12 or newer).
   Build it on Linux with `npm run build:linux`. Shortcuts use Ctrl. Voice input, Siri and building your own copy stay
